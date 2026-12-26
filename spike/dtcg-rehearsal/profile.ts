@@ -8,8 +8,10 @@
 //     supports it, because Style Dictionary 5.8.1 builds the group without the inherited tokens;
 //   - custom extensions: `$extensions` must be absent or empty at EVERY node, `$root` included
 //     (the allowed key list is empty);
-//   - control characters or line breaks in a name or in a string value: the native TypeScript literal
-//     serializer only escapes double quotes, so such a string breaks the .d.ts output.
+//   - a backslash, a control character (C0, U+007F, C1) or a line/paragraph separator (U+2028, U+2029) in a
+//     name or in a string value, including strings inside lists: the native TypeScript literal serializer
+//     only escapes double quotes, so such a string breaks the .d.ts output or changes its meaning.
+//     Metadata fields ($description, $deprecated) are NOT checked.
 // Known gaps (not covered by this gate): pointer-like text ("#/a") in the string value of a token with
 // no $type, and a string with an alias embedded after other text ("prefix-{a}"), which Style Dictionary
 // interpolates. Style Dictionary 5.8.1 silently drops a `$ref` token, which is why this runs before the build.
@@ -18,7 +20,9 @@
 export const allowedExtensionKeys: readonly string[] = [];
 
 const resolverRootKeys = ['resolutionOrder', 'sets', 'modifiers'];
-const controlChars = /[\u0000-\u001f\u007f]/;
+// Backslash, C0 (U+0000-U+001F), U+007F, C1 (U+0080-U+009F), U+2028 and U+2029, checked by code point.
+const unsafeCodePoint = (c: number) => c === 0x5c || c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029;
+const unsafeChars = { test: (text: string) => [...text].some((ch) => unsafeCodePoint(ch.codePointAt(0)!)) };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const where = (path: string[]) => (path.length > 0 ? path.join('.') : '(root)');
@@ -51,7 +55,7 @@ function walk(node: Record<string, unknown>, path: string[], label: string): voi
       // $root is a token inside a group: same rules as any node, and the path keeps the "$root" segment.
       if (isObject(value)) walk(value, [...path, key], label);
     } else if (!key.startsWith('$')) {
-      if (controlChars.test(key)) fail(label, [...path, JSON.stringify(key)], 'the name contains a control character or line break');
+      if (unsafeChars.test(key)) fail(label, [...path, JSON.stringify(key)], 'the name contains a backslash, control or separator character');
       if (isObject(value)) walk(value, [...path, key], label);
     }
   }
@@ -60,7 +64,7 @@ function walk(node: Record<string, unknown>, path: string[], label: string): voi
 /** Scans what a token holds in $value (string, color object, font list...) for $ref, $extends and control characters. */
 function scanValue(value: unknown, path: string[], label: string): void {
   if (typeof value === 'string') {
-    if (controlChars.test(value)) fail(label, path, 'a string value contains a control character or line break');
+    if (unsafeChars.test(value)) fail(label, path, 'a string value contains a backslash, control or separator character');
   } else if (Array.isArray(value)) {
     for (const item of value) scanValue(item, path, label);
   } else if (isObject(value)) {

@@ -38,13 +38,13 @@ runs before Style Dictionary and which names the offending token path (`$root` i
   supported by the profile until the pipeline supports it: Style Dictionary 5.8.1 builds the group
   without the inherited tokens;
 - custom extensions at every node, `$root` included: the allowed `$extensions` key list is empty;
-- a control character or line break in a name or in a string value. The native TypeScript literal
-  serializer escapes only double quotes, so a font family with a line break would break the
-  `.d.ts` output. This is a known limit of that serializer, kept out by the profile.
+- a backslash, a control character (C0, U+007F, C1) or U+2028/U+2029 in a name or in a string value,
+  including strings inside font lists. The native TypeScript literal serializer escapes only double
+  quotes, so such a string breaks the `.d.ts` output or changes its meaning. This is a known limit of
+  that serializer, kept out by the profile.
 
-Not covered by this gate (known gaps for F1): pointer-like text (for example `#/a`) in the string
-value of a token with no `$type`, and a string that embeds an alias after other text
-(`prefix-{a}`), which Style Dictionary interpolates.
+Metadata fields (`$description`, `$deprecated`) are not checked. Other gaps of the gate are listed under
+"Requirements for Task 13".
 
 ## Transforms per output
 
@@ -53,42 +53,65 @@ group (everything except the attribute and name transforms, for example `time/se
 `color/css`, `fontFamily/css`). Only the name transform differs: `name/kebab` for the CSS and JSON
 outputs, `name/pascal` for the declarations.
 
-| Output | Format | Color transform | Result for a color |
+| Output | Format | Color transform |
+| --- | --- | --- |
+| `tokens.css` | `css/variables` | `color/css` |
+| `tokens.json` | `json/nested` | `color/css` |
+| `tokens.d.ts` | `typescript/es6-declarations` with `outputStringLiterals: true` | `color/css` |
+
+## Measured cases
+
+This is the complete list of what was measured. Anything not in the table was not measured. Every
+row is demonstrated by the test named in the last column (all in `rehearsal.test.ts`); inputs are
+DTCG color or token objects, results are the exact strings found.
+
+| Input token | Transform and output | Measured result | Test |
 | --- | --- | --- | --- |
-| `tokens.css` | `css/variables` | `color/css` | hex when opaque, `rgba()` with alpha |
-| `tokens.json` | `json/nested` | `color/css` | the same string as the CSS |
-| `tokens.d.ts` | `typescript/es6-declarations` with `outputStringLiterals: true` | `color/css` | the same string as a literal type |
+| oklch `[0.6, 0.1, 250]`, opaque | `color/css`, CSS | `#4f84ba` | color/css writes oklch ... |
+| oklch `[0.6, 0.1, 250]`, alpha 0.5 | `color/css`, CSS | `rgba(79, 132, 186, 0.5)` | color/css writes oklch ... |
+| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 (`color.neutral.translucent`) | `color/css`, all three outputs | `rgba(26, 26, 26, 0.5)` | alias chain resolves ... |
+| Display P3 `[1, 0, 0]`, alpha 0.5, no `hex`, out of sRGB gamut | `color/css`, CSS | `rgba(255, 11, 12, 0.5)` | color/css on an out-of-gamut Display P3 ... |
+| Display P3 `[1, 0, 0]`, alpha 0.5, `hex: '#123456'` | `color/css`, CSS | `#123456` (alpha lost) | color/css uses the hex fallback only ... |
+| sRGB `[1, 0, 0]`, `hex: '#123456'`, in gamut | `color/css`, CSS | `#ff0000` (`hex` ignored) | color/css uses the hex fallback only ... |
+| sRGB `[none, 0.5, 0.5]` | `color/css`, CSS | `#000000` | color/css with a "none" component ... |
+| Display P3 `[none, 0.5, 0.5]` | `color/css`, CSS | `#00807f` | color/css with a "none" component ... |
+| Display P3 `[1, 0, 0]`, alpha 0.5 | `color/hex` (not used by this rehearsal), CSS | `#ff0b0c80` | color/hex (the js group transform) ... |
+| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 | `color/hex`, CSS | `#1a1a1a80` | color/hex (the js group transform) ... |
+| Display P3 `[1, 0, 0]`, alpha 0.5 | no color transform, `json/nested` | the structured object, unchanged | JSON built without a color transform ... |
+| duration `{ value: 250, unit: ms }` | shared transforms, CSS, JSON, `.d.ts` | `0.25s` in CSS and JSON, the same string as a literal type in `.d.ts` | a duration and a font list read the same ... |
+| fontFamily `["Example Sans", "sans-serif"]` | shared transforms, CSS, JSON, `.d.ts` | one identical string in CSS and JSON, the same string as a literal type in `.d.ts` | a duration and a font list read the same ... |
+| token with `$ref: '#/a/$value'` | Style Dictionary directly, CSS | token dropped, no error | a $ref token is dropped ... |
+| `dimension` `{ value: 4, unit: px }` | `typescript/es6-declarations`, `outputStringLiterals` true or false | `"4px"` literal or `string` | typescript/es6-declarations with outputStringLiterals ... |
+| circular alias, missing alias target | build, verbose log | errors naming `{a}` and `{nope.target}` (default log does not name them) | circular alias fails ..., missing alias target fails ... |
 
-A test builds a duration (`250ms`, written `0.25s`) and a font list and checks that the CSS, JSON and
-declaration values agree.
+Also demonstrated: the CSS, JSON and declaration values of every token of the three layers agree
+(`css, json and d.ts carry equivalent values ...`, with a 1/255 alpha tolerance), and the TypeScript
+consumer compiles and reads them.
 
-## Behavior of Style Dictionary 5.8.1 (each statement has a test, for the cases named)
+## Requirements for Task 13
 
-- `color/css`, oklch `[0.6, 0.1, 250]`: opaque gives `#4f84ba`, with alpha 0.5 gives
-  `rgba(79, 132, 186, 0.5)`. Other color spaces were not measured.
-- `color/css`, out-of-gamut Display P3 `[1, 0, 0]` with alpha 0.5 and no `hex`: gamut-mapped to
-  `rgba(255, 11, 12, 0.5)`. With `hex: '#123456'` the same color is written `#123456`: the `hex`
-  fallback is used only when the color is out of the sRGB gamut, and the alpha is lost. With an in-gamut
-  sRGB `[1, 0, 0]` the `hex` is ignored (`#ff0000`).
-- `color/css`, a `none` component: sRGB `[none, 0.5, 0.5]` gives `#000000`, Display P3
-  `[none, 0.5, 0.5]` gives `#00807f`. The result depends on the color space; only these two cases
-  were measured.
-- `color/hex` (used by the `js` transform group, not by this rehearsal) writes alpha colors as 8-digit
-  hex with the alpha quantized to 1/255: Display P3 `[1, 0, 0]` alpha 0.5 gives `#ff0b0c80`, sRGB
-  `[0.1, 0.1, 0.1]` alpha 0.5 gives `#1a1a1a80`. The equivalence test compares colors with a 1/255
-  alpha tolerance.
-- JSON built with no color transform keeps the structured value and the original gamut, so the
-  conversion to sRGB depends on the transform applied to each output, not on Style Dictionary as a whole.
-- A token written with `$ref` is dropped from the output without any error (the reason for
-  `assertProfile`).
-- Alias errors are raised, both for a circular reference and for a missing target, but the default
-  message only says "Some token references (1) could not be found". The token names appear with
-  `log.verbosity: 'verbose'`, which the build sets: `Circular definition cycle for {a} => {a}, {b}, {c},
-  {a}` and `{a} tries to reference {nope.target}, which is not defined`.
-- Style Dictionary does not validate against the DTCG schema; that is the separate Ajv step.
-- Declarations: the native `typescript/es6-declarations` format with `outputStringLiterals: true`
-  writes literal types (`export const DialogPadding: "16px";`) and `name/pascal` gives PascalCase
-  names, so no custom format is needed. For string values, without that option the type is `string`.
+The rehearsal gate is deliberately not widened. The real pipeline must close these points; for each,
+the evidence here and whether the current tests cover it. The evidence for the points below that say "not covered" comes from reproductions made in code review, not from tests in this suite:
+
+- Duplicate JSON keys must be detected before `JSON.parse`, which keeps only the last one: an
+  extension or `$ref` that is overwritten by a later duplicate key passes the gates and never reaches
+  Style Dictionary. Use a streaming parser or a dedicated duplicate-key check. Not covered by tests.
+- `assertProfile` alone does not traverse arrays outside `$value`, nor `$extensions` inside objects or
+  arrays held by `$value`. The gate relies on the Ajv schema for those places (it rejected the samples
+  tried). Not covered by a test here.
+- Metadata fields (`$description`, `$deprecated`) are not checked by the gate; a line break in
+  `$description` passes. Covered by a test that shows it passes.
+- An alias to a token that has a non-empty `$extensions` is rejected at the target, not at the alias.
+  Not covered by a test.
+- Pointer-like text (for example `#/a`) in the string value of a token with no `$type` stays literal.
+  Not covered by a test.
+- A string with an alias embedded after other text (`prefix-{a}`) is interpolated by Style Dictionary.
+  Not covered by a test.
+- Strings: the profile rejects a backslash, C0 controls, U+007F, C1 controls (U+0080 to U+009F),
+  U+2028 and U+2029 in names and in string values, including strings inside font lists. This is a
+  known limit of the native TypeScript literal serializer, which only escapes double quotes. Covered by
+  tests (one-item list ending in a backslash, a backslash followed by `n`, U+0085, U+009F, U+2028,
+  U+2029, a name, and a clean list equal across the outputs).
 
 ## Tests
 

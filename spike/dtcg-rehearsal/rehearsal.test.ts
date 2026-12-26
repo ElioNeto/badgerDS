@@ -230,12 +230,45 @@ describe('DTCG 2025.10 format (schema) and profile', () => {
     const dir = join(sandbox, 'profile-control');
     const family = { font: { body: { $type: 'fontFamily', $value: 'Example\nSans' } } };
     expect(validateTokenDocument(family), 'the schema accepts it').toEqual([]);
-    await expect(buildTokens({ tokens: family, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a control character/);
+    await expect(buildTokens({ tokens: family, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a backslash, control or separator character/);
     const list = { font: { body: { $type: 'fontFamily', $value: ['Example Sans', 'bad\u0007name'] } } };
-    await expect(buildTokens({ tokens: list, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a control character/);
+    await expect(buildTokens({ tokens: list, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a backslash, control or separator character/);
     const name = { 'bad\nname': px };
-    await expect(buildTokens({ tokens: name, outDir: dir })).rejects.toThrow(/the name contains a control character/);
+    await expect(buildTokens({ tokens: name, outDir: dir })).rejects.toThrow(/the name contains a backslash, control or separator character/);
     expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('a backslash, C1 controls and U+2028/U+2029 in a string value fail; a clean list is equal across the outputs', async () => {
+    const dir = join(sandbox, 'profile-unsafe');
+    const bs = String.fromCharCode(92);
+    const cases: Record<string, string[]> = {
+      'one-item list ending in a backslash': [`Example${bs}`],
+      'backslash followed by n': ['Example Sans', `bad${bs}nname`],
+      'U+0085 (NEL)': ['Example Sans', `bad${String.fromCharCode(0x85)}name`],
+      'U+009F': ['Example Sans', `bad${String.fromCharCode(0x9f)}name`],
+      'U+2028': ['Example Sans', `bad${String.fromCharCode(0x2028)}name`],
+      'U+2029': ['Example Sans', `bad${String.fromCharCode(0x2029)}name`],
+    };
+    for (const [label, list] of Object.entries(cases)) {
+      const doc = { font: { body: { $type: 'fontFamily', $value: list } } };
+      expect(validateTokenDocument(doc), `${label}: the schema accepts it`).toEqual([]);
+      await expect(buildTokens({ tokens: doc, outDir: dir }), label).rejects.toThrow(/token "font\.body": a string value contains a backslash, control or separator character/);
+    }
+    await expect(buildTokens({ tokens: { [`bad${String.fromCharCode(0x2028)}name`]: px }, outDir: dir })).rejects.toThrow(/the name contains a backslash, control or separator character/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+
+    // a clean list passes and reads the same in css, json and d.ts
+    await buildTokens({ tokens: { font: { body: { $type: 'fontFamily', $value: ['Example Sans', 'sans-serif'] } } }, outDir: dir });
+    const css = readFileSync(join(dir, 'tokens.css'), 'utf8').match(/--font-body:\s*([^;]+);/)?.[1]?.trim();
+    const json = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8')).font.body;
+    const dts = readFileSync(join(dir, 'tokens.d.ts'), 'utf8').match(/export const FontBody\s*:\s*(.+);/)?.[1]?.trim();
+    expect(css).toBe(json);
+    expect(dts).toBe(JSON.stringify(json));
+  });
+
+  it('metadata fields are not checked by the gate ($description with a line break passes)', () => {
+    const doc = { a: { ...px, $description: 'line one\nline two' } };
+    expect(() => assertProfile(doc)).not.toThrow();
   });
 
   it('valid tokens still pass: $root without extensions, a font list, a duration', () => {
