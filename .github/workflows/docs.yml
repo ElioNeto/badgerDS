@@ -25,7 +25,8 @@ name: docs
 #   verify  contents: read only (no id-token, no pages). Only on workflow_dispatch. Exact,
 #           case-sensitive checks of event, ref and variable; downloads the artifact, recomputes
 #           the digest from the downloaded files and requires input == recomputed == build output.
-#   deploy  pages: write and id-token: write (the only job). Needs verify. Downloads the artifact
+#   deploy  contents: read (checkout of the private repository), pages: write and id-token: write
+#           (the only job with the last two). Needs verify. Downloads the artifact
 #           again and re-verifies the digest as its first step, before uploading to Pages.
 # Any mismatch fails closed. A manual run with the variable unset fails in verify on purpose.
 
@@ -144,6 +145,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
