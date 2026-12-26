@@ -13,24 +13,28 @@ export type DialogProps = Omit<DialogHTMLAttributes<HTMLDialogElement>, 'open' |
 export const Dialog = forwardRef<HTMLDialogElement, DialogProps>(function Dialog({ open, onClose, className, ...rest }, forwardedRef) {
   const el = useRef<HTMLDialogElement | null>(null);
   const ref = useComposedRef(el, forwardedRef);
-  // set when the `open` prop closes the dialog: the close event it queues is not an element-initiated close
-  const closedByProp = useRef(false);
+  // One entry per close started by the `open` prop whose `close` event has not been delivered yet. The
+  // platform delivers the events in order, so each one consumes one entry: origins are kept per close, and
+  // quick true/false/true/false sequences cannot turn a prop-initiated event into an element-initiated one.
+  const pendingPropCloses = useRef(0);
 
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
     if (open && !node.open) node.showModal();
     else if (!open && node.open) {
-      closedByProp.current = true;
+      pendingPropCloses.current++;
       node.close();
     }
   }, [open]);
 
   // The platform queues `close`: ignore a late one that arrives after a quick reopen.
   const handleClose = (event: SyntheticEvent<HTMLDialogElement>): void => {
-    const byProp = closedByProp.current;
-    closedByProp.current = false;
-    if (!byProp && !event.currentTarget.open) onClose?.(event);
+    if (pendingPropCloses.current > 0) {
+      pendingPropCloses.current--;
+      return;
+    }
+    if (!event.currentTarget.open) onClose?.(event);
   };
 
   // At the edges Tab would leave through the browser UI: cycle instead (see wrap.ts). Only for the modal,

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
-    "test": "vitest run && corepack pnpm --workspace-concurrency=1 --filter spike-a-lit-angular --filter spike-b-react --filter spike-b-angular run test:browser",
+    "test": "vitest run && node scripts/run-browser-suites.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p spike/contract/tsconfig.json && corepack pnpm --filter spike-a-lit --filter spike-a-lit-react --filter spike-a-lit-angular --filter spike-b-react --filter spike-b-angular run build && corepack pnpm --filter spike-b-react run typecheck",
     "lint": "node scripts/lint.mjs",
     "licenses": "node scripts/check-licenses.mjs"

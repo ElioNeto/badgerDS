@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Dialog, Input, Tooltip } from '../src/index';
+import { Dialog, Input, Tooltip, type TouchedInput } from '../src/index';
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -24,6 +24,14 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const active = () => document.activeElement?.id ?? null;
 const touched = (id: string) => ($(id) as HTMLInputElement & { touched: boolean }).touched;
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+describe('Input touched during mount', () => {
+  it('a consumer ref callback already reads touched === false when it receives the element', () => {
+    const seen: unknown[] = [];
+    mount(createElement(Input, { ref: (el: TouchedInput | null) => void (el && seen.push(el.touched)) }));
+    expect(seen).toEqual([false]);
+  });
+});
 
 describe('Input touched', () => {
   const fixture = () =>
@@ -186,6 +194,26 @@ describe('Dialog onClose', () => {
     await userEvent.keyboard('{Escape}');
     await tick();
     expect(document.querySelector('dialog')?.open).toBe(false);
+    expect(closes).toEqual([1]);
+  });
+});
+
+describe('Dialog onClose with quick prop sequences', () => {
+  it('true/false/true/false before the browser delivers any close event: zero onClose, then one for Esc', async () => {
+    const closes: number[] = [];
+    const view = (open: boolean) => createElement(Dialog, { open, onClose: () => closes.push(1) }, createElement('button', { id: 'in', type: 'button' }, 'in'));
+    mount(view(true));
+    flushSync(() => root?.render(view(false)));
+    flushSync(() => root?.render(view(true)));
+    flushSync(() => root?.render(view(false)));
+    expect(document.querySelector('dialog')?.open).toBe(false);
+    await new Promise<void>((r) => setTimeout(r, 100)); // both queued close events are delivered here
+    expect(closes).toEqual([]);
+
+    flushSync(() => root?.render(view(true)));
+    await tick();
+    await userEvent.keyboard('{Escape}');
+    await tick();
     expect(closes).toEqual([1]);
   });
 });

@@ -1,4 +1,4 @@
-import { forwardRef, useLayoutEffect, useRef, type FocusEvent, type InputHTMLAttributes } from 'react';
+import { forwardRef, useCallback, useRef, type FocusEvent, type InputHTMLAttributes } from 'react';
 import { useComposedRef } from '../internal.js';
 import '../styles.js';
 
@@ -10,7 +10,6 @@ export type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
 export const Input = forwardRef<TouchedInput, InputProps>(function Input({ className, onBlur, ...rest }, forwardedRef) {
   const el = useRef<TouchedInput | null>(null);
-  const ref = useComposedRef(el, forwardedRef);
   const touched = useRef(false);
   const settleRef = useRef<(() => void) | null>(null);
 
@@ -20,9 +19,9 @@ export const Input = forwardRef<TouchedInput, InputProps>(function Input({ class
   // once the event finished dispatching (eventPhase NONE), so a later listener anywhere in the path that
   // cancels it, or a nested reset of another form, cannot change the outcome. Settling is lazy: it runs when
   // `touched` is read or written and when the next reset starts.
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return;
+  // This runs inside the composed ref, BEFORE the forwarded ref is called, so a consumer ref callback
+  // already reads `touched` (false) during mount.
+  const attach = useCallback((node: TouchedInput): (() => void) => {
     const doc = node.ownerDocument;
     const mine = new WeakMap<Event, boolean>();
     const pending: Event[] = [];
@@ -55,6 +54,7 @@ export const Input = forwardRef<TouchedInput, InputProps>(function Input({ class
       delete (node as { touched?: boolean }).touched;
     };
   }, []);
+  const ref = useComposedRef(el, forwardedRef, attach);
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>): void => {
     settleRef.current?.();
