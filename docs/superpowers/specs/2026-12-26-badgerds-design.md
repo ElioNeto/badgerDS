@@ -34,7 +34,8 @@ MIT (escolha do autor do documento, a confirmar).
 
 - Qualquer nome, dado, e-mail ou referência de empregador ou de terceiros no código, no histórico,
   nas fixtures, nos exemplos, nos metadados do pacote ou no Storybook publicado.
-- Commit com autor ou committer diferente do noreply do ElioNeto.
+- Commit com autor diferente do noreply do ElioNeto, ou com committer fora das exceções
+  explícitas da seção Segurança (merge do GitHub e workflow de release restrito).
 - Estado do agente comunicado só por cor.
 - Dois frameworks com comportamento divergente sem que isso esteja documentado.
 
@@ -133,15 +134,19 @@ limpos, cada um sem exigir o outro framework.
   de ponta a ponta. Sem SSR no contrato, o ADR registra isso como limite conhecido.
 - **Medição:** peso inicial (bytes do bundle por entry point, comprimido) e custo de adaptação
   (linhas e arquivos específicos por framework depois de cumprido o contrato), medidos com a mesma
-  ferramenta nas duas abordagens.
-- **Regra de decisão:** só A e B que passarem em todos os cenários obrigatórios competem. Peso e
-  custo de adaptação são agregados somando todos os entry points de cada abordagem. Vence a de
-  menor custo de adaptação, **desde que** o peso agregado dela não seja pior que o da outra por
-  mais do que a variação medida entre execuções repetidas da mesma medição (a F0 mede essa
-  variação; não há limiar numérico fixado de antemão, porque nenhum tem fonte). Vão ao autor, com
-  a tabela completa: empate dentro da variação, caso em que a opção de menor adaptação tem peso
-  pior além da variação, entry points que divergem no resultado, e caso em que nenhuma abordagem
-  passa. C só entra com autorização explícita do autor.
+  ferramenta nas duas abordagens. **Antes do spike**, o ADR fixa: a ordenação das métricas de
+  adaptação (primeiro linhas, depois arquivos, ou a combinação que o autor escolher; se linhas e
+  arquivos divergirem, o caso vai ao autor) e o método de repetição (número de execuções
+  independentes da mesma medição e como se calcula a variação entre elas).
+- **Regra de decisão:** só A e B que passarem em todos os cenários obrigatórios competem. Se **só
+  uma** for elegível, ela vence. Peso e custo de adaptação são agregados somando todos os entry
+  points de cada abordagem. Entre duas elegíveis, vence a de menor custo de adaptação, **desde que**
+  o peso agregado dela não seja pior que o da outra por mais do que a variação medida entre
+  execuções repetidas da mesma medição (a F0 mede essa variação; não há limiar numérico fixado de
+  antemão, porque nenhum tem fonte). Vão ao autor, com a tabela completa: empate dentro da
+  variação, caso em que a opção de menor adaptação tem peso pior além da variação, indicadores de
+  adaptação que divergem entre si, entry points que divergem no resultado, e caso em que nenhuma
+  abordagem passa. C só entra com autorização explícita do autor.
 - **Entry points e pacotes:** o spike entrega um mapa explícito de workspace para manifest
   publicável (subpaths, `exports`, formatos de tipos, dependências externas e `peerDependencies`
   por pacote, já que peers são definidos por manifest) e prova esse mapa instalando o tarball real
@@ -232,7 +237,10 @@ sem erro de tipos, proveniência verificável e SBOM anexado.
   F0 verifica isso e como a autoaprovação funciona para um mantenedor solo. Se não houver, a
   aprovação é o gatilho manual do release, restrito ao autor e a uma tag protegida cujo SHA é o
   aprovado, e o workflow recusa rodar para qualquer outro ator ou SHA. O release exige também a
-  evidência de que a varredura de termos rodou, com sucesso, **no SHA exato que será publicado**.
+  evidência de que a varredura de termos rodou, com sucesso, **no SHA exato que será publicado** e
+  **nos artefatos efetivamente publicados**: a evidência fica atrelada ao digest do tarball npm e
+  ao digest do build do Storybook, e o job de publicação confere que os digests publicados são
+  iguais aos varridos. Um SHA que gere builds diferentes não herda a evidência.
 - Actions fixadas por SHA, `contents: read` por padrão, nada de `pull_request_target` com código de
   fork.
 - **Identidade.** O hook local `pre-commit` valida a identidade efetiva (`git var GIT_AUTHOR_IDENT`
@@ -242,7 +250,9 @@ sem erro de tipos, proveniência verificável e SBOM anexado.
   sem exceção. O **committer** pode ser, além do noreply, só: (a) a identidade de merge do GitHub
   (`GitHub <noreply@github.com>`, em merge pela interface) e (b) a identidade do workflow de
   release, e esta última apenas em commits que alterem somente os arquivos de versão e de
-  changelog gerados pelo release. Qualquer outra identidade falha o CI. O noreply, por si só, não
+  changelog gerados pelo release. A identidade exata do workflow de release (nome e e-mail) é
+  fixada no ADR da F0, **antes** de configurar o CI, e o CI compara contra esse valor fixo.
+  Qualquer outra identidade falha o CI. O noreply, por si só, não
   autentica autoria. No GitHub, as opções "Keep my email addresses private" e "Block command line
   pushes that expose my email" já estão ligadas.
 - **Contribuições externas.** Na fase inicial o repositório não mescla PR de fork: como o autor é
@@ -256,10 +266,15 @@ sem erro de tipos, proveniência verificável e SBOM anexado.
   SHA) e que trata o conteúdo da mudança estritamente como dado: não executa scripts, hooks nem
   gerenciadores de pacote vindos do conteúdo varrido com acesso à lista. A saída do job é só o
   resultado (passou ou falhou, e contagem), sem reproduzir os termos nem trechos sensíveis, nem em
-  log, artefato ou anotação. Roda em push em `main`, antes de cada release (no SHA exato a publicar)
-  e localmente pelo mantenedor, e falha de forma bloqueante. Cobre tarball, metadados do pacote,
-  histórico git, refs, fixtures, artefatos e logs públicos, e o Storybook. Como o repositório não
-  mescla PR de fork na fase inicial, nenhum código de fork roda com acesso à lista.
+  log, artefato ou anotação. A varredura é **barreira antes da exposição**, não detecção depois
+  dela: (1) roda localmente, pelo mantenedor, no hook `pre-push` e antes de qualquer push que
+  introduza conteúdo, e o push só acontece se passar; (2) roda no CI como check obrigatório
+  **antes do merge** em `main`, enquanto o repositório for privado ou o conteúdo ainda estiver em
+  ramo não público; (3) roda antes de cada release, no SHA exato e nos artefatos a publicar. Uma
+  varredura que só rode depois de um push em `main` não conta como barreira. Falha de forma
+  bloqueante em todos os pontos. Cobre o objeto final, todas as refs, tarball, metadados do pacote,
+  histórico git, fixtures, e tudo que será tornado público (artefatos, logs e Storybook). Como o
+  repositório não mescla PR de fork na fase inicial, nenhum código de fork roda com acesso à lista.
 - **Sequência de abertura:** sanear o histórico, tornar o repositório público, publicar o release com
   proveniência. O repositório é criado **privado** e só se torna público depois da varredura do
   histórico inteiro, de todas as refs e do tarball, porque histórico publicado não se desfaz. O
@@ -337,7 +352,11 @@ repositório público; cota das assinaturas limitando o paralelismo; mantenedor 
 - Confirmar que voltou: a pasta não existe e `gh api repos/ElioNeto/badgerDS` retorna 404.
 - Histórico: em 2026-12-26 o histórico foi reescrito como um único commit raiz para remover um
   caminho local de usuário que aparecia na primeira versão deste documento. Os commits antigos
-  podem continuar alcançáveis pelo SHA no GitHub até a coleta de lixo do servidor. Antes de
-  tornar o repositório público, a opção mais limpa é apagar e recriar o repositório vazio e
-  enviar de novo só o conteúdo saneado (apagar exige `delete_repo`, que o token do ElioNeto não
-  tem, então é uma ação manual do autor).
+  continuam alcançáveis pelo SHA no GitHub (verificado em 2026-12-26) até a coleta de lixo do
+  servidor, e este repositório não tem como forçá-la. **Regra obrigatória antes de tornar o
+  repositório público:** publicar a partir de um remoto novo que nunca recebeu o histórico antigo
+  (apagar `ElioNeto/badgerDS` e recriá-lo vazio, ou usar outro nome), com o conteúdo saneado; ou,
+  se o autor preferir manter o remoto atual, anexar a prova de que os SHAs antigos deixaram de ser
+  acessíveis (por exemplo, a consulta pelo SHA retorna 404) e de que nenhuma ref ou PR os
+  referencia. Sem uma das duas, o repositório não abre. Apagar exige `delete_repo`, que o token do
+  ElioNeto não tem, então é uma ação manual do autor.
