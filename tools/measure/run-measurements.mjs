@@ -32,6 +32,8 @@ import {
   assertInside,
   buildPackages,
   ENV_ALLOWLIST,
+  createConfigIsolation,
+  envIsIsolated,
   envIsSanitized,
   extractSnapshot,
   headOf,
@@ -156,6 +158,7 @@ function parseArgs(argv) {
     else if (a === '--rules-sha') ((args.rulesSha = next()), (args.rulesShaGiven = true));
     else if (a === '--dry-run') args.dryRun = true;
     else if (a === '--official-child') args.child = true;
+    else if (a === '--store-dir') args.storeDir = resolve(next());
     else if (a === '--package-map') throw new Error('--package-map is not accepted: the package map always comes from the measured tree');
     else throw new Error(`unknown argument: ${a}`);
   }
@@ -177,7 +180,12 @@ function loadClassification(root) {
   const inTree = join(root, 'tools', 'measure', 'adaptation-classification.json');
   const file = existsSync(inTree) ? inTree : join(here, 'adaptation-classification.json');
   if (!existsSync(file)) throw new Error('adaptation-classification.json is absent');
-  return { data: JSON.parse(readFileSync(file, 'utf8')), source: file === inTree ? 'measured-tree' : 'harness (pinned by sha256)', sha256: sha256(file) };
+  const bytes = readFileSync(file); // ONE read: the digest is of the very bytes that are parsed
+  return {
+    data: JSON.parse(bytes.toString('utf8')),
+    source: file === inTree ? 'measured-tree' : 'harness (compare sha256 with the versioned reference at the decision step)',
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
 }
 
 /**
@@ -322,6 +330,16 @@ function buildResult({ mode, args, rulesSha, sha, rulesFrozen, root, mapFile, de
       sanitizedEnvKeys: mode === 'official' ? Object.keys(process.env).sort() : null,
       envAllowlist: [...ENV_ALLOWLIST],
       nodeEnv: process.env.NODE_ENV ?? null,
+      isolation:
+        mode === 'official'
+          ? {
+              userConfig:
+                'HOME, USERPROFILE, APPDATA, LOCALAPPDATA and XDG_* point at one fresh empty directory under os.tmpdir(); NPM_CONFIG_USERCONFIG and NPM_CONFIG_GLOBALCONFIG are empty files there',
+              corepackHome: 'explicit location of the corepack cache (pinned package manager), not configuration',
+              store: 'explicit --store-dir of the content-addressed store; integrity comes from the lockfile',
+              installFlags: INSTALL_ARGS.slice(1),
+            }
+          : null,
     },
     tools: {
       pins: PINS,
@@ -378,29 +396,65 @@ export async function runMeasurements(argv, io, deps = {}) {
   }
 }
 
-/** Parent of the official path: preflight, then the same script as a child with the allowlisted environment. */
-function runOfficialParent(args, io) {
-  const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt: RULES_SHA });
-  const childArgs = ['--official-child', '--repo', args.repo, '--sha', pre.sha];
-  for (const [flag, v] of [['--out', args.out], ['--scenarios', args.scenarios], ['--manual', args.manual]]) if (v) childArgs.push(flag, v);
-  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...childArgs], {
-    env: officialEnv(process.env),
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (r.error) throw new Refusal(`could not start the official measurement: ${r.error.message}`, 2);
-  if (r.stderr) io.stderr(r.stderr);
-  if (r.stdout) io.stdout(r.stdout);
-  return r.status ?? 2;
+/**
+ * Parent of the official path: preflight, then the same script as a child with the allowlisted environment and
+ * isolated user-level configuration. Exported for tests only (`seams.receipt`, `seams.storeDir`); the CLI and
+ * runMeasurements never pass seams.
+ * @param {any} args
+ * @param {{stdout: Function, stderr: Function}} io
+ * @param {{receipt?: string, storeDir?: string}} [seams]
+ */
+export function runOfficialParent(args, io, seams = {}) {
+  const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt: seams.receipt ?? RULES_SHA });
+  const storeDir = seams.storeDir ?? storeDirOf(args.repo);
+  const isolation = createConfigIsolation(process.env);
+  try {
+    const childArgs = ['--official-child', '--repo', args.repo, '--sha', pre.sha, '--store-dir', storeDir];
+    for (const [flag, v] of [['--out', args.out], ['--scenarios', args.scenarios], ['--manual', args.manual]]) if (v) childArgs.push(flag, v);
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...childArgs], {
+      env: officialEnv(process.env, isolation),
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (r.error) throw new Refusal(`could not start the official measurement: ${r.error.message}`, 2);
+    if (r.stderr) io.stderr(r.stderr);
+    if (r.stdout) io.stdout(r.stdout);
+    return r.status ?? 2;
+  } finally {
+    removeSnapshot(isolation.dir);
+  }
 }
 
-/** The official measurement itself. Runs only in the child, whose environment must be the sanitized allowlist. */
+/** Content-addressed store of the user's pnpm, passed explicitly to the isolated install (integrity: the lockfile). */
+function storeDirOf(repo) {
+  const r = spawnSync('corepack pnpm store path', { cwd: repo, encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = (r.stdout ?? '').trim().split('\n').pop()?.trim();
+  if (r.status !== 0 || !out || !existsSync(out)) throw new Refusal(`could not locate the pnpm store: ${(r.stderr ?? '').trim().split('\n')[0]}`, 2);
+  return out;
+}
+
+/** The official child: its environment must be the sanitized, isolated allowlist; then the measurement core. */
 async function runOfficialChild(args, io) {
   if (!envIsSanitized(process.env)) {
     throw new Refusal(`refusing: the environment is not the sanitized allowlist with NODE_ENV=production (unexpected: ${unexpectedEnvKeys(process.env).join(', ') || 'none'})`, 2);
   }
-  const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt: RULES_SHA });
+  if (!envIsIsolated(process.env)) throw new Refusal('refusing: user-level configuration is not isolated (fresh HOME and empty npm config files required)', 2);
+  if (!args.storeDir || !existsSync(args.storeDir)) throw new Refusal('refusing: --store-dir is absent', 2);
+  return officialChildCore(args, io);
+}
+
+/**
+ * The official measurement itself: ONE code path for the real child. Exported so tests can drive it past the
+ * install and build steps (`seams`: receipt, install, build, afterBuild); the real child passes none, and then
+ * `official` can only be true with the fixed receipt, real install and real builds.
+ * @param {any} args
+ * @param {{stdout: Function, stderr: Function}} io
+ * @param {{receipt?: string, install?: (root: string) => void, build?: (root: string, names: Record<string, string[]>) => Record<string, string | null>, afterBuild?: (root: string) => void}} [seams]
+ */
+export async function officialChildCore(args, io, seams = {}) {
+  const receipt = seams.receipt ?? RULES_SHA;
+  const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt });
   let root = null;
   try {
     root = extractSnapshot(args.repo, pre.sha);
@@ -413,14 +467,17 @@ async function runOfficialChild(args, io) {
       for (const n of [...names]) for (const [dep, v] of Object.entries(packageMap.packages[n].dependencies ?? {})) if (v === 'workspace') names.add(dep);
       return [...names];
     };
-    installSnapshot(root);
-    const buildFailures = { A: buildPackages(root, namesOf(APPROACHES.A)), B: buildPackages(root, namesOf(APPROACHES.B)) };
+    (seams.install ?? ((r) => installSnapshot(r, args.storeDir)))(root);
+    const names = { A: namesOf(APPROACHES.A), B: namesOf(APPROACHES.B) };
+    const buildFailures = seams.build ? seams.build(root, names) : { A: buildPackages(root, names.A), B: buildPackages(root, names.B) };
     const pkgDirs = Object.values(packageMap.packages).map((p) => join(root, p.workspace));
     const artifactHashes = recordArtifactHashes(root, pkgDirs);
+    const verify = () => verifyArtifactHashes(root, pkgDirs, artifactHashes);
+    seams.afterBuild?.(root);
+    verify(); // before anything is measured, and again before every entry and at the end
     const toolchain = await loadToolchain(root, { confine: root });
     const typescript = createRequire(join(root, 'package.json'))(assertConfined(root, createRequire(join(root, 'package.json')).resolve('typescript'), 'typescript'));
     const classification = loadClassification(root);
-    const verify = () => verifyArtifactHashes(root, pkgDirs, artifactHashes);
     const collected = await collect({
       root,
       packageMap,
@@ -438,7 +495,7 @@ async function runOfficialChild(args, io) {
     const result = buildResult({
       mode: 'official',
       args: { ...args, runs: OFFICIAL_RUNS },
-      rulesSha: RULES_SHA,
+      rulesSha: receipt,
       sha: pre.sha,
       rulesFrozen: pre.rulesFrozen,
       root,
@@ -449,7 +506,7 @@ async function runOfficialChild(args, io) {
       typescript,
       classification,
       // snapshotBound is a fact of this path: marker verified, map hash equal, artifact hashes recorded and re-verified
-      facts: { injected: false, snapshotBound: true, envSanitized: envIsSanitized(process.env), treeClean: true },
+      facts: { injected: false, snapshotBound: true, envSanitized: envIsSanitized(process.env) && envIsIsolated(process.env), treeClean: true },
       extra: { artifactHashes, scenarios: readJsonOpt(args.scenarios), manual: readJsonOpt(args.manual) },
     });
     emit(result, args, io);

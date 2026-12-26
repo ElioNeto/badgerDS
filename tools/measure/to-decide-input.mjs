@@ -2,7 +2,7 @@
 // decide() (tools/measure/decide.mjs).
 //
 //   node tools/measure/to-decide-input.mjs --measurements m.json [--scenarios s.json] [--manual man.json]
-//        [--required-runtimes wkwebview,webkitgtk] [--request-c] [--c-authorized]
+//        --classification-reference tools/measure/classification.sha256 [--required-runtimes wkwebview,webkitgtk] [--request-c] [--c-authorized]
 //
 // scenarios.json: {"A": {"<mode>": {"<scenarioId>": boolean}}, "B": {...}}
 // manual.json:    {"A": {"webview2Smoke": boolean, "screenReaderDialog": boolean, "extraRuntimes": {...}}, "B": {...}}
@@ -14,9 +14,22 @@ import { pathToFileURL } from 'node:url';
  * @param {any} measurements output of run-measurements.mjs
  * @param {{A?: any, B?: any} | undefined} scenarios
  * @param {{A?: any, B?: any} | undefined} manual
- * @param {{requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} [options]
+ * @param {{classificationReference: string, requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} options
  */
 export function toDecideInput(measurements, scenarios, manual, options = {}) {
+  // The classification the adaptation numbers rest on is pinned by a versioned reference supplied as input
+  // (tools/measure/classification.sha256, committed with the official JSON at the decision step).
+  const reference = options.classificationReference;
+  if (typeof reference !== 'string' || !/^[0-9a-f]{64}$/.test(reference)) {
+    throw new TypeError('refusing: a versioned classification reference (64 hex characters) is required');
+  }
+  const measuredDigest = measurements?.provenance?.classification?.sha256;
+  if (typeof measuredDigest !== 'string' || !/^[0-9a-f]{64}$/.test(measuredDigest)) {
+    throw new TypeError('refusing: the measurement carries no valid classification sha256');
+  }
+  if (measuredDigest !== reference) {
+    throw new TypeError(`refusing: the classification used (${measuredDigest}) differs from the versioned reference (${reference})`);
+  }
   if (measurements?.official !== true) {
     const why = (measurements?.officialBlockers ?? []).join('; ');
     throw new TypeError(`refusing a measurement that is not official (official: ${measurements?.official})${why ? `: ${why}` : ''}`);
@@ -91,6 +104,7 @@ function cli(argv) {
     if (a === '--measurements') args.measurements = argv[++i];
     else if (a === '--scenarios') args.scenarios = argv[++i];
     else if (a === '--manual') args.manual = argv[++i];
+    else if (a === '--classification-reference') args.classificationReference = (readFileSync(argv[++i], 'utf8').trim().split(/s+/)[0] ?? '');
     else if (a === '--required-runtimes') args.requiredRuntimes = argv[++i].split(',').filter(Boolean);
     else if (a === '--request-c') args.requestC = true;
     else if (a === '--c-authorized') args.cAuthorized = true;

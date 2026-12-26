@@ -19,10 +19,12 @@
 //      directory (for instance the shared scenario contract) are listed in `outside` and never counted.
 //   6. A file used by several entry points counts once per entry point (the ADR sums per entry point), and once
 //      per package in the single-entry result.
-// Tooling: source files of the package that no entry point reaches (build scripts such as align-exports.mjs)
-// are `unassigned`; those byte-identical to a file in another package (`peerDirs`) are `sharedTooling`
-// (controller's ruling: excluded). A byte-identical copy that IS in an entry graph stays source and is listed in
-// `identicalInGraph` for transparency.
+// Tooling and gaps: a source file of the package that no entry point reaches (a build script such as
+// align-exports.mjs) needs an explicit classification (class and reason) in the classification file, otherwise the
+// run FAILS: there is no automatic exemption, not even for a byte-identical copy. A file classified
+// `sharedTooling` must really have a byte-identical copy in another package (`peerDirs`); it is reported
+// separately and excluded (controller's ruling). A byte-identical copy that IS in an entry graph stays source and
+// is listed in `identicalInGraph` for transparency.
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';

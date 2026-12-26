@@ -3,7 +3,7 @@
 // pre-existing dist/ or node_modules/, and is removed after the run.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -30,7 +30,8 @@ export function resolveSha(repo, rev) {
 
 /** True when the repository has ANY uncommitted change (tracked or untracked): git status --porcelain not empty. */
 export function isDirty(repo) {
-  return git(repo, ['status', '--porcelain']).trim() !== '';
+  // explicit flags and neutralized config: neither status.showUntrackedFiles=no nor a user-level excludes file may hide a file
+  return git(repo, ['-c', 'status.showUntrackedFiles=all', '-c', 'core.excludesFile=', 'status', '--porcelain', '--untracked-files=all']).trim() !== '';
 }
 
 /** Full SHA of the checked-out HEAD. */
@@ -81,11 +82,12 @@ export function runIn(dir, command, args) {
   return out;
 }
 
-export const INSTALL_ARGS = ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts'];
+/** Install flags that matter, explicit (the lockfile decides versions and tarballs; no scripts, no pnpmfile). */
+export const INSTALL_ARGS = ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'];
 
-/** Frozen install of the snapshot's own lockfile. */
-export function installSnapshot(dir) {
-  runIn(dir, 'corepack', INSTALL_ARGS);
+/** Frozen install of the snapshot's own lockfile; the content-addressed store is passed explicitly. */
+export function installSnapshot(dir, storeDir) {
+  runIn(dir, 'corepack', storeDir ? [...INSTALL_ARGS, '--store-dir', storeDir] : INSTALL_ARGS);
 }
 
 /** Builds the given workspace packages in the snapshot. Returns the failure message or null. */
@@ -116,16 +118,81 @@ export function removeSnapshot(dir) {
 export const ENV_ALLOWLIST = Object.freeze([
   'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'HOMEDRIVE', 'HOMEPATH',
   'USERPROFILE', 'LOGONSERVER', 'USERDOMAIN', 'COMPUTERNAME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'USERNAME', 'LANG',
-  'LC_ALL', 'COREPACK_HOME', 'PNPM_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
+  'LC_ALL', 'COREPACK_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_GLOBALCONFIG', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
 ]);
 const FIXED_ENV = Object.freeze({ NODE_ENV: 'production', CI: '1', NG_CLI_ANALYTICS: 'false' });
 
-/** @param {NodeJS.ProcessEnv} parent @returns {Record<string, string>} */
-export function officialEnv(parent) {
+/** Value of an environment variable, case-insensitive (Windows). */
+function envGet(env, name) {
+  const k = Object.keys(env).find((x) => x.toUpperCase() === name.toUpperCase());
+  return k === undefined ? undefined : env[k];
+}
+
+/**
+ * Fresh, empty user-level configuration for the child: a new directory under os.tmpdir() used as HOME, USERPROFILE,
+ * APPDATA, LOCALAPPDATA and XDG_*; empty npm user and global config files; the corepack cache location made
+ * explicit (it is a cache of the pinned package manager, not configuration). Remove with removeSnapshot(dir).
+ * @param {NodeJS.ProcessEnv} parent
+ */
+export function createConfigIsolation(parent) {
+  const dir = mkdtempSync(join(tmpdir(), `${PREFIX}cfg-`));
+  const userConfig = join(dir, 'npmrc-user');
+  const globalConfig = join(dir, 'npmrc-global');
+  writeFileSync(userConfig, '');
+  writeFileSync(globalConfig, '');
+  const corepackHome =
+    envGet(parent, 'COREPACK_HOME') ??
+    (process.platform === 'win32' ? join(envGet(parent, 'LOCALAPPDATA') ?? '', 'node', 'corepack') : join(envGet(parent, 'HOME') ?? '', '.cache', 'node', 'corepack'));
+  return { dir, userConfig, globalConfig, corepackHome };
+}
+
+/** Environment overlay that points every user-level configuration location at the isolation directory. */
+export function isolationEnv({ dir, userConfig, globalConfig, corepackHome }) {
+  // Windows derives HOMEDRIVE and HOMEPATH from the profile directory: they follow the isolated home too
+  const drive = /^([A-Za-z]:)(.*)$/.exec(dir);
+  return {
+    ...(process.platform === 'win32' && drive ? { HOMEDRIVE: drive[1], HOMEPATH: drive[2] } : {}),
+    HOME: dir,
+    USERPROFILE: dir,
+    APPDATA: dir,
+    LOCALAPPDATA: dir,
+    XDG_CONFIG_HOME: dir,
+    XDG_DATA_HOME: dir,
+    XDG_CACHE_HOME: dir,
+    NPM_CONFIG_USERCONFIG: userConfig,
+    NPM_CONFIG_GLOBALCONFIG: globalConfig,
+    COREPACK_HOME: corepackHome,
+  };
+}
+
+/** True when the child's environment really is the isolated one (fresh dir under tmpdir, empty npm config files). */
+export function envIsIsolated(env) {
+  try {
+    const home = envGet(env, 'HOME');
+    const user = envGet(env, 'NPM_CONFIG_USERCONFIG');
+    const glob = envGet(env, 'NPM_CONFIG_GLOBALCONFIG');
+    if (!home || !user || !glob) return false;
+    const tmp = resolve(tmpdir());
+    if (dirname(resolve(home)) !== tmp || !basename(resolve(home)).startsWith(PREFIX)) return false;
+    for (const k of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) {
+      if (envGet(env, k) !== home) return false;
+    }
+    return statSync(user).size === 0 && statSync(glob).size === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {NodeJS.ProcessEnv} parent
+ * @param {ReturnType<typeof createConfigIsolation>} [isolation] when given, user-level configuration is isolated
+ * @returns {Record<string, string>}
+ */
+export function officialEnv(parent, isolation) {
   const allowed = new Set(ENV_ALLOWLIST.map((k) => k.toUpperCase()));
   const env = {};
   for (const [k, v] of Object.entries(parent)) if (v !== undefined && allowed.has(k.toUpperCase())) env[k] = v;
-  return { ...env, ...FIXED_ENV };
+  return { ...env, ...(isolation ? isolationEnv(isolation) : {}), ...FIXED_ENV };
 }
 
 /** Keys of `env` that are neither allowlisted nor fixed. */

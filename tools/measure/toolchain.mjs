@@ -2,6 +2,7 @@
 // measured SHA in official mode), never from a global location, and its installed version must equal the ADR pin
 // ("Versoes fixadas"): a missing or different package fails the run. With `confine` (the snapshot root) the REAL
 // path of every resolved tool must lie inside that snapshot's own node_modules (the frozen install).
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
@@ -71,6 +72,30 @@ export function toolPath(name, contextDir, confine) {
 }
 
 /**
+ * The esbuild vite will load (module) and the executable that module will run (the platform binary package),
+ * both resolved from vite's location inside the measured snapshot: the REAL path of each must be inside the
+ * snapshot's node_modules, and the executable must report the module's version.
+ * @param {string} viteDir directory of the vite package of the snapshot
+ * @param {string} confine snapshot root
+ * @param {{checkVersion?: boolean, binaryRel?: string}} [options] binaryRel: executable location inside the platform package (test seam)
+ * @returns {{module: string, executable: string, version: string}} real paths relative to the snapshot, and the version
+ */
+export function validateEsbuild(viteDir, confine, { checkVersion = true, binaryRel } = {}) {
+  const { file: pkgFile, json } = packageJsonOf('esbuild', viteDir, confine);
+  const esbuildDir = dirname(pkgFile);
+  const main = assertConfined(confine, join(esbuildDir, json.main ?? 'lib/main.js'), 'esbuild module');
+  const platformPkg = `@esbuild/${process.platform}-${process.arch}`;
+  const { file: platFile } = packageJsonOf(platformPkg, esbuildDir, confine);
+  const exe = assertConfined(confine, join(dirname(platFile), binaryRel ?? (process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild'))), 'esbuild executable');
+  if (checkVersion) {
+    const reported = execFileSync(exe, ['--version'], { encoding: 'utf8', env: {} }).trim();
+    if (reported !== json.version) throw new Error(`the esbuild executable reports ${reported}, the module is ${json.version}`);
+  }
+  const rel = (p) => relative(realpathSync(confine), p).split(sep).join('/');
+  return { module: rel(main), executable: rel(exe), version: json.version };
+}
+
+/**
  * @param {string} contextDir directory whose node_modules provide the tools
  * @param {{confine?: string}} [options] confine: the snapshot root; every tool must resolve inside its node_modules
  * @returns {Promise<{vite: any, sizeLimit: Function, filePlugin: any, versions: Record<string, string>, paths: Record<string, string>}>}
@@ -90,11 +115,10 @@ export async function loadToolchain(contextDir, { confine } = {}) {
   if (confine) {
     // the bundler's own dependencies as vite resolves them: esbuild and its platform binary package
     const viteDir = dirname(packageJsonOf('vite', contextDir, confine).file);
-    paths.esbuild = toolPath('esbuild', viteDir, confine);
-    versions.esbuild = installedVersion('esbuild', viteDir, confine);
-    const platformPkg = `@esbuild/${process.platform}-${process.arch}`;
-    const esbuildDir = dirname(packageJsonOf('esbuild', viteDir, confine).file);
-    paths[platformPkg] = toolPath(platformPkg, esbuildDir, confine);
+    const esbuild = validateEsbuild(viteDir, confine);
+    paths['esbuild (module)'] = esbuild.module;
+    paths['esbuild (executable)'] = esbuild.executable;
+    versions.esbuild = esbuild.version;
     paths.rollup = toolPath('rollup', viteDir, confine);
   }
   return { vite, sizeLimit, filePlugin, versions, paths };
