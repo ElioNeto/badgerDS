@@ -176,45 +176,36 @@ describe('Dialog Tab cycle', () => {
   });
 });
 
-describe('Dialog onClose', () => {
-  it('fires for a user Esc but not when the open prop becomes false', async () => {
-    const closes: number[] = [];
-    const view = (open: boolean) => createElement(Dialog, { open, onClose: () => closes.push(1) }, createElement('button', { id: 'in', type: 'button' }, 'in'));
-    mount(view(true));
-    await tick();
-    expect(document.querySelector('dialog')?.open).toBe(true);
-    flushSync(() => root?.render(view(false)));
-    await new Promise<void>((r) => setTimeout(r, 100)); // the platform queues the close event
-    expect(document.querySelector('dialog')?.open).toBe(false);
-    expect(closes).toEqual([]);
+describe('Dialog onClose is the native close event', () => {
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const view = (open: boolean, closes: number[]) =>
+    createElement(Dialog, { open, onClose: () => closes.push(1) }, createElement('button', { id: 'in', type: 'button' }, 'in'));
 
-    flushSync(() => root?.render(view(true)));
+  it('notifies once per actual close: prop close, then Esc; nothing for a close that never happened', async () => {
+    const closes: number[] = [];
+    mount(view(false, closes));
+    await wait(50);
+    expect(closes).toEqual([]); // never opened, never closed
+    flushSync(() => root?.render(view(true, closes)));
     await tick();
-    expect(document.querySelector('dialog')?.open).toBe(true);
+    flushSync(() => root?.render(view(false, closes)));
+    await wait(100);
+    expect(closes).toEqual([1]); // the open prop closing the dialog is a native close
+    flushSync(() => root?.render(view(true, closes)));
+    await tick();
     await userEvent.keyboard('{Escape}');
-    await tick();
-    expect(document.querySelector('dialog')?.open).toBe(false);
-    expect(closes).toEqual([1]);
+    await wait(100);
+    expect(closes).toEqual([1, 1]);
   });
-});
 
-describe('Dialog onClose with quick prop sequences', () => {
-  it('true/false/true/false before the browser delivers any close event: zero onClose, then one for Esc', async () => {
+  it('true/false/true/false in quick succession: one notification per real close, no duplicates', async () => {
     const closes: number[] = [];
-    const view = (open: boolean) => createElement(Dialog, { open, onClose: () => closes.push(1) }, createElement('button', { id: 'in', type: 'button' }, 'in'));
-    mount(view(true));
-    flushSync(() => root?.render(view(false)));
-    flushSync(() => root?.render(view(true)));
-    flushSync(() => root?.render(view(false)));
-    expect(document.querySelector('dialog')?.open).toBe(false);
-    await new Promise<void>((r) => setTimeout(r, 100)); // both queued close events are delivered here
-    expect(closes).toEqual([]);
-
-    flushSync(() => root?.render(view(true)));
-    await tick();
-    await userEvent.keyboard('{Escape}');
-    await tick();
-    expect(closes).toEqual([1]);
+    mount(view(true, closes));
+    flushSync(() => root?.render(view(false, closes)));
+    flushSync(() => root?.render(view(true, closes)));
+    flushSync(() => root?.render(view(false, closes)));
+    await wait(100);
+    expect(closes).toEqual([1, 1]); // two real closes, two native events
   });
 });
 
