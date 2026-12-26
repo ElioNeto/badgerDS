@@ -35,13 +35,15 @@ runs before Style Dictionary and which names the offending token path (`$root` i
 - `$ref` (JSON Pointer) anywhere, including inside a value such as a color: aliases use only
   `{group.token}`;
 - `$extends` in any form (`#/base` or `{base}`), at the root and in groups. Group inheritance is not
-  supported by the profile until the pipeline supports it: Style Dictionary 5.8.1 builds the group
-  without the inherited tokens;
+  supported by the profile until the pipeline supports it. A code review reproduced that Style
+  Dictionary 5.8.1 builds the group without the inherited tokens; no test in this suite covers that;
 - custom extensions at every node, `$root` included: the allowed `$extensions` key list is empty;
 - a backslash, a control character (C0, U+007F, C1) or U+2028/U+2029 in a name or in a string value,
   including strings inside font lists. The native TypeScript literal serializer escapes only double
-  quotes, so such a string breaks the `.d.ts` output or changes its meaning. This is a known limit of
-  that serializer, kept out by the profile.
+  quotes. Only two cases were reproduced as a problem: a line feed breaks the `.d.ts` output
+  (unterminated string literal) and a backslash breaks it or changes the literal's meaning. The other
+  characters (tab, U+007F, C1 controls, U+2028, U+2029) did not break the formatter in the probes; the
+  profile rejects them as a conservative choice, not because a failure was shown.
 
 Metadata fields (`$description`, `$deprecated`) are not checked. Other gaps of the gate are listed under
 "Requirements for Task 13".
@@ -61,15 +63,17 @@ outputs, `name/pascal` for the declarations.
 
 ## Measured cases
 
-This is the complete list of what was measured. Anything not in the table was not measured. Every
-row is demonstrated by the test named in the last column (all in `rehearsal.test.ts`); inputs are
-DTCG color or token objects, results are the exact strings found.
+This table covers: color conversion by transform, the `hex` fallback, `none` components, JSON without a
+color transform, shared value transforms for a duration and a font list, a dropped `$ref` token, the
+declaration literal option, and alias error messages. Anything not in it and not in the list below
+was not measured. Every row is demonstrated by the test named in the last column (all in
+`rehearsal.test.ts`); results are the exact strings found.
 
 | Input token | Transform and output | Measured result | Test |
 | --- | --- | --- | --- |
 | oklch `[0.6, 0.1, 250]`, opaque | `color/css`, CSS | `#4f84ba` | color/css writes oklch ... |
 | oklch `[0.6, 0.1, 250]`, alpha 0.5 | `color/css`, CSS | `rgba(79, 132, 186, 0.5)` | color/css writes oklch ... |
-| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 (`color.neutral.translucent`) | `color/css`, all three outputs | `rgba(26, 26, 26, 0.5)` | alias chain resolves ... |
+| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 (`color.neutral.translucent`) | `color/css`, the resolved token (the test checks the flat token, not the three outputs) | `rgba(26, 26, 26, 0.5)` | alias chain resolves ... |
 | Display P3 `[1, 0, 0]`, alpha 0.5, no `hex`, out of sRGB gamut | `color/css`, CSS | `rgba(255, 11, 12, 0.5)` | color/css on an out-of-gamut Display P3 ... |
 | Display P3 `[1, 0, 0]`, alpha 0.5, `hex: '#123456'` | `color/css`, CSS | `#123456` (alpha lost) | color/css uses the hex fallback only ... |
 | sRGB `[1, 0, 0]`, `hex: '#123456'`, in gamut | `color/css`, CSS | `#ff0000` (`hex` ignored) | color/css uses the hex fallback only ... |
@@ -82,11 +86,15 @@ DTCG color or token objects, results are the exact strings found.
 | fontFamily `["Example Sans", "sans-serif"]` | shared transforms, CSS, JSON, `.d.ts` | one identical string in CSS and JSON, the same string as a literal type in `.d.ts` | a duration and a font list read the same ... |
 | token with `$ref: '#/a/$value'` | Style Dictionary directly, CSS | token dropped, no error | a $ref token is dropped ... |
 | `dimension` `{ value: 4, unit: px }` | `typescript/es6-declarations`, `outputStringLiterals` true or false | `"4px"` literal or `string` | typescript/es6-declarations with outputStringLiterals ... |
-| circular alias, missing alias target | build, verbose log | errors naming `{a}` and `{nope.target}` (default log does not name them) | circular alias fails ..., missing alias target fails ... |
+| circular alias, missing alias target | build, verbose log | errors naming `{a}` and `{nope.target}` | circular alias fails ..., missing alias target fails ... |
 
-Also demonstrated: the CSS, JSON and declaration values of every token of the three layers agree
-(`css, json and d.ts carry equivalent values ...`, with a 1/255 alpha tolerance), and the TypeScript
-consumer compiles and reads them.
+Measured outside the table, one test each: the CSS, JSON and declaration values of the eight tokens of
+the three layers agree (`css, json and d.ts carry equivalent values ...`, with a 1/255 alpha
+tolerance, which also checks that the TypeScript consumer compiles and reads them); the `4px`
+dimension of the table row is the only dimension measured by itself; the `typescript/es6-declarations`
+literal row is in the table. The message of the default (non-verbose) log, which does not name the
+token, was seen in a manual probe and is not covered by any test: the tests run only with verbose
+logging (`build.ts` sets it).
 
 ## Requirements for Task 13
 

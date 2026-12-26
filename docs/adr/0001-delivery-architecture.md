@@ -112,10 +112,11 @@ de qualquer fabricante, então as regras do **perfil** são verificadas à parte
 `resolutionOrder`, `sets` e `modifiers` na raiz (nomes do Resolver Module, reservados pelo projeto de
 propósito porque o perfil não tem Resolver, mesmo que o Format permitisse um grupo com esse nome);
 `$ref` (JSON Pointer) em qualquer lugar, inclusive dentro de um valor; `$extends` em qualquer forma,
-na raiz e em grupos, porque a herança de grupo não é suportada até o pipeline suportá-la; `$extensions`
+na raiz e em grupos, porque a herança de grupo não é suportada até o pipeline suportá-la (a revisão
+reproduziu que o Style Dictionary 5.8.1 monta o grupo sem os tokens herdados; nenhum teste cobre isso); `$extensions`
 não vazio em qualquer nó, `$root` incluído (lista permitida vazia); e barra invertida, caractere de
 controle (C0, U+007F, C1) ou U+2028/U+2029 em nome ou em valor de texto, inclusive em listas de fontes,
-limite conhecido do serializador de literais TypeScript nativo, que só escapa aspas duplas. Campos de
+o serializador de literais TypeScript nativo só escapa aspas duplas e só foram reproduzidos como problema o LF (literal não terminado) e a barra invertida; os demais caracteres não quebraram o formatador nas sondagens e são rejeitados por escolha conservadora do perfil. Campos de
 metadados (`$description`, `$deprecated`) não são verificados. As demais lacunas do portão (chaves JSON
 duplicadas, arrays fora de `$value`, `$extensions` dentro de `$value`, alias para extensão, texto
 parecido com ponteiro sem `$type`, alias embutido `prefix-{a}`) estão em "Requirements for Task 13" no
@@ -127,16 +128,17 @@ Ajv 8.20.0): cor com alfa estruturado, cadeia de alias em três camadas e saída
 funcionam. As três saídas usam os mesmos transforms de valor (os do grupo `css`, sem os de atributo e
 nome); só o transform de nome muda (`name/kebab` em CSS e JSON, `name/pascal` nas declarações). O
 formato nativo `typescript/es6-declarations` com `outputStringLiterals: true` gera os tipos literais
-e é o usado. O Style Dictionary não valida contra o schema e só nomeia o token nos erros de alias com
-`log.verbosity: 'verbose'`. Casos medidos, e **nada fora desta tabela foi medido**; cada linha é
-demonstrada por teste em `spike/dtcg-rehearsal/rehearsal.test.ts` (nomes na tabela do README do
+e é o usado. O Style Dictionary não valida contra o schema. A tabela cobre conversão de cor por transform, `hex` de fallback, componente `none`,
+JSON sem transform de cor, transforms compartilhados para duração e lista de fontes, token `$ref`
+descartado e mensagens de erro de alias; o que não está nela nem na frase após a tabela não foi medido.
+Cada linha é demonstrada por teste em `spike/dtcg-rehearsal/rehearsal.test.ts` (nomes na tabela do README do
 ensaio):
 
 | Entrada | Transform e saída | Resultado medido |
 | --- | --- | --- |
 | oklch `[0.6, 0.1, 250]`, opaco | `color/css`, CSS | `#4f84ba` |
 | oklch `[0.6, 0.1, 250]`, alfa 0,5 | `color/css`, CSS | `rgba(79, 132, 186, 0.5)` |
-| sRGB `[0.1, 0.1, 0.1]`, alfa 0,5 | `color/css`, CSS, JSON e `.d.ts` | `rgba(26, 26, 26, 0.5)` |
+| sRGB `[0.1, 0.1, 0.1]`, alfa 0,5 | `color/css`, token resolvido (o teste confere o token plano, não as três saídas) | `rgba(26, 26, 26, 0.5)` |
 | Display P3 `[1, 0, 0]`, alfa 0,5, sem `hex`, fora do gamut sRGB | `color/css`, CSS | `rgba(255, 11, 12, 0.5)` |
 | Display P3 `[1, 0, 0]`, alfa 0,5, `hex: '#123456'` | `color/css`, CSS | `#123456` (alfa perdido) |
 | sRGB `[1, 0, 0]`, `hex: '#123456'`, dentro do gamut | `color/css`, CSS | `#ff0000` (`hex` ignorado) |
@@ -149,6 +151,13 @@ ensaio):
 | fontFamily `["Example Sans", "sans-serif"]` | transforms compartilhados, CSS, JSON e `.d.ts` | mesma string em CSS e JSON, literal igual no `.d.ts` |
 | token com `$ref` | Style Dictionary direto, CSS | token descartado, sem erro |
 | alias circular, alvo de alias ausente | build com log verbose | erros que nomeiam `{a}` e `{nope.target}` |
+
+Medido fora da tabela, um teste cada: os valores dos oito tokens das três camadas coincidem em CSS, JSON e
+`.d.ts` (teste `css, json and d.ts carry equivalent values ...`, que também compila o consumidor
+TypeScript); a dimensão `4px` e a opção de literais de `typescript/es6-declarations` (teste
+`typescript/es6-declarations with outputStringLiterals ...`). A mensagem do log padrão, que não nomeia o
+token (só o log `verbose` o faz), foi vista em sondagem manual e nenhum teste a cobre: os testes só
+usam o log verbose.
 
 ### Instalação e licenças
 
