@@ -85,6 +85,14 @@ Convenção de `peerDependencies`: faixa caret da versão fixada nesta seção (
 por pacote em `spike/package-map.json`; as dependências de desenvolvimento e dos consumidores seguem
 exatas.
 
+Mundo fechado dos consumidores: o lockfile resolvido passa por uma lista de permissão que falha
+fechada (`spike/consumers/closed-world.mjs`), lida com um parser YAML de verdade, dependência de
+desenvolvimento da raiz:
+
+| Item | Versão | Fonte |
+| --- | --- | --- |
+| `yaml` | 2.9.1 (ISC, sem dependências; `js-yaml` 5.6.1 é MIT, mas traz `argparse` com PSF-2.0, fora da allowlist) | <https://www.npmjs.com/package/yaml> |
+
 ### Perfil DTCG adotado
 
 Perfil: **DTCG Format Module 2025.10, sem o Resolver Module e sem extensões próprias**. Os tokens são

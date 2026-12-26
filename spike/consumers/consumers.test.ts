@@ -81,88 +81,173 @@ describe('closed world for external dependencies', () => {
     }
   });
 
-  it('parses registry name@version from packages, leaving file: entries and snapshots out', () => {
-    const lock = [
-      'lockfileVersion: 1',
-      'packages:',
-      '',
-      "  '@scope/a@1.0.0':",
-      '    resolution: {integrity: x}',
-      '  lit@3.3.3:',
-      '    resolution: {integrity: y}',
-      '  spike-x-core@file:../t/spike-x-core-1.0.0.tgz:',
-      '    resolution: {tarball: file:../t/spike-x-core-1.0.0.tgz}',
-      'snapshots:',
-      '  ghost@9.9.9: {}',
-      '',
-    ].join('\n');
-    expect([...externalPackages(lock)].sort()).toEqual(['@scope/a@1.0.0', 'lit@3.3.3']);
-  });
-
   // the runner validates and pins these tarballs; the lock sits in `lockDir` and names them relatively
-  const lockDir = join(tmpdir(), 'badgerds-cw', 'consumer');
+  const base = join(tmpdir(), 'badgerds-cw');
+  const lockDir = join(base, 'consumer');
   const internal = {
     lockDir,
     tarballs: {
-      'spike-a-lit': join(tmpdir(), 'badgerds-cw', 'tarballs', 'spike-a-lit-1.0.0.tgz'),
-      'spike-a-lit-react': join(tmpdir(), 'badgerds-cw', 'tarballs', 'spike-a-lit-react-1.0.0.tgz'),
+      'spike-a-lit': join(base, 'tar balls', 'spike-a-lit-1.0.0.tgz'),
+      'spike-a-lit-react': join(base, 'tar balls', 'spike-a-lit-react-1.0.0.tgz'),
     },
   };
-  const committed = 'packages:\n  lit@3.3.3:\n    resolution: {integrity: y}\n';
-  const withPackage = (key: string, resolution: string) => `${committed}  ${key}:\n    resolution: ${resolution}\n`;
-  const internalEntries = [
-    "  spike-a-lit@file:../tarballs/spike-a-lit-1.0.0.tgz:",
-    '    resolution: {integrity: a, tarball: file:../tarballs/spike-a-lit-1.0.0.tgz}',
-    "  spike-a-lit-react@file:../tarballs/spike-a-lit-react-1.0.0.tgz:",
-    '    resolution: {integrity: b, tarball: file:../tarballs/spike-a-lit-react-1.0.0.tgz}',
-  ].join('\n');
+  const none = { lockDir, tarballs: {} };
   const closed = { added: [], removed: [], unvalidated: [] };
 
-  it('fails when an internal tarball brings a new or changed external package', () => {
-    expect(diffExternal(committed, committed, internal)).toEqual(closed);
-    const extra = `${committed}  left-pad@1.3.0:\n    resolution: {integrity: z}\n`;
-    expect(diffExternal(committed, extra, internal)).toEqual({ ...closed, added: ['left-pad@1.3.0'] });
-    const changed = 'packages:\n  lit@3.3.4:\n    resolution: {integrity: y}\n';
-    expect(diffExternal(committed, changed, internal)).toEqual({ ...closed, added: ['lit@3.3.4'], removed: ['lit@3.3.3'] });
-  });
-
-  it('passes the internal tarballs at the exact paths the runner validated', () => {
-    expect(diffExternal(committed, `${committed}${internalEntries}\n`, internal)).toEqual(closed);
-  });
-
-  it('fails a third-party package supplied as a file: tarball', () => {
-    const lock = withPackage('third-party@file:../tarballs/third-party-1.0.0.tgz', '{integrity: t, tarball: file:../tarballs/third-party-1.0.0.tgz}');
-    expect(diffExternal(committed, lock, internal).unvalidated).toEqual([
-      'third-party@file:../tarballs/third-party-1.0.0.tgz (resolution: {integrity: t, tarball: file:../tarballs/third-party-1.0.0.tgz})',
-    ]);
-  });
-
-  it('fails an internal package name at a different tarball path than the validated one', () => {
-    const lock = withPackage('spike-a-lit@file:../elsewhere/spike-a-lit-1.0.0.tgz', '{integrity: e, tarball: file:../elsewhere/spike-a-lit-1.0.0.tgz}');
-    expect(diffExternal(committed, lock, internal).unvalidated).toEqual([
-      'spike-a-lit@file:../elsewhere/spike-a-lit-1.0.0.tgz (resolution: {integrity: e, tarball: file:../elsewhere/spike-a-lit-1.0.0.tgz})',
-    ]);
-    // the right path under the name of another internal package is not validated either
-    const swapped = withPackage('spike-a-lit-react@file:../tarballs/spike-a-lit-1.0.0.tgz', '{integrity: a}');
-    expect(diffExternal(committed, swapped, internal).unvalidated).toHaveLength(1);
-  });
-
-  it('fails git, URL and link sources of any package, internal names included', () => {
-    const git = withPackage('lit@https://codeload.github.com/lit/lit/tar.gz/abc123', '{tarball: https://codeload.github.com/lit/lit/tar.gz/abc123}');
-    const gitRepo = withPackage("'x@git+https://github.com/o/x.git#abc'", '{commit: abc, repo: https://github.com/o/x.git, type: git}');
-    const url = withPackage('spike-a-lit@https://example.test/spike-a-lit-1.0.0.tgz', '{tarball: https://example.test/spike-a-lit-1.0.0.tgz}');
-    for (const lock of [git, gitRepo, url]) expect(diffExternal(committed, lock, internal).unvalidated, lock).toHaveLength(1);
-    const link = [
+  // a v9 lockfile: committed third-party tree (lit) plus, when given, extra packages/snapshots/edges
+  function lock(o: { packages?: string[]; snapshots?: string[]; litDeps?: string[]; importerDeps?: string[]; head?: string[] } = {}) {
+    return [
+      ...(o.head ?? ["lockfileVersion: '9.0'"]),
+      '',
       'importers:',
       '',
       '  .:',
       '    dependencies:',
-      '      spike-a-lit:',
-      '        specifier: link:../tarballs',
-      '        version: link:../tarballs',
-      committed,
+      '      lit:',
+      '        specifier: 3.3.3',
+      '        version: 3.3.3',
+      ...(o.importerDeps ?? []),
+      '',
+      'packages:',
+      '',
+      '  lit@3.3.3:',
+      '    resolution: {integrity: sha512-lit}',
+      ...(o.packages ?? []),
+      '',
+      'snapshots:',
+      '',
+      '  lit@3.3.3:',
+      ...(o.litDeps ?? ['    dependencies: {}']),
+      ...(o.snapshots ?? []),
+      '',
     ].join('\n');
-    expect(diffExternal(committed, link, internal).unvalidated).toEqual(['spike-a-lit@link:../tarballs (resolution: link)']);
+  }
+  const committed = lock();
+  const internalPackages = [
+    "  spike-a-lit@file:../tar balls/spike-a-lit-1.0.0.tgz:",
+    "    resolution: {integrity: sha512-a, tarball: 'file:../tar balls/spike-a-lit-1.0.0.tgz'}",
+    '    version: 1.0.0',
+    "  spike-a-lit-react@file:../tar balls/spike-a-lit-react-1.0.0.tgz:",
+    "    resolution: {integrity: sha512-b, tarball: 'file:../tar balls/spike-a-lit-react-1.0.0.tgz'}",
+    '    version: 1.0.0',
+  ];
+  const internalSnapshots = [
+    "  spike-a-lit@file:../tar balls/spike-a-lit-1.0.0.tgz:",
+    '    dependencies:',
+    '      lit: 3.3.3',
+    "  spike-a-lit-react@file:../tar balls/spike-a-lit-react-1.0.0.tgz:",
+    '    dependencies:',
+    "      spike-a-lit: 'file:../tar balls/spike-a-lit-1.0.0.tgz'",
+  ];
+  const internalImporters = [
+    '      spike-a-lit-react:',
+    "        specifier: 'file:../tar balls/spike-a-lit-react-1.0.0.tgz'",
+    "        version: 'file:../tar balls/spike-a-lit-react-1.0.0.tgz'",
+  ];
+  const withInternal = (extra: { packages?: string[]; snapshots?: string[] } = {}, aLitDeps: string[] = []) =>
+    lock({
+      packages: [...internalPackages, ...(extra.packages ?? [])],
+      snapshots: [
+        "  spike-a-lit@file:../tar balls/spike-a-lit-1.0.0.tgz:",
+        '    dependencies:',
+        '      lit: 3.3.3',
+        ...aLitDeps,
+        ...internalSnapshots.slice(3),
+        ...(extra.snapshots ?? []),
+      ],
+      importerDeps: internalImporters,
+    });
+
+  it('passes the committed lockfile of each consumer against itself', () => {
+    for (const fw of ['react', 'angular']) expect(diffExternal(lockOf(fw), lockOf(fw), none), fw).toEqual(closed);
+  });
+
+  it('passes the internal tarballs at the exact paths the runner validated (path with a space)', () => {
+    expect(diffExternal(committed, withInternal(), internal)).toEqual(closed);
+  });
+
+  it('reports a new or changed registry package as added/removed', () => {
+    const extra = lock({ packages: ['  left-pad@1.3.0:', '    resolution: {integrity: sha512-lp}'], snapshots: ['  left-pad@1.3.0: {}'] });
+    expect(diffExternal(committed, extra, none)).toEqual({ ...closed, added: ['left-pad@1.3.0'] });
+    const changed = committed.replaceAll('3.3.3', '3.3.4');
+    expect(diffExternal(committed, changed, none)).toEqual({ ...closed, added: ['lit@3.3.4'], removed: ['lit@3.3.3'] });
+  });
+
+  it('fails a registry package whose integrity differs from the committed one', () => {
+    const r = diffExternal(committed, committed.replace('sha512-lit', 'sha512-other'), none);
+    expect(r.unvalidated).toHaveLength(1);
+    expect(r.unvalidated[0]).toContain('lit@3.3.3');
+  });
+
+  it('fails a transitive third-party tarball whose path contains a space', () => {
+    const tp = "third-party@file:../my tarballs/third-party-1.0.0.tgz";
+    const r = diffExternal(
+      committed,
+      withInternal(
+        {
+          packages: [`  '${tp}':`, "    resolution: {integrity: sha512-t, tarball: 'file:../my tarballs/third-party-1.0.0.tgz'}", '    version: 1.0.0'],
+          snapshots: [`  '${tp}': {}`],
+        },
+        ["      third-party: 'file:../my tarballs/third-party-1.0.0.tgz'"],
+      ),
+      internal,
+    );
+    expect(r.unvalidated.length).toBeGreaterThan(0);
+    expect(r.unvalidated.join('\n')).toContain(tp);
+    expect(r.unvalidated.join('\n')).toContain('tarball');
+  });
+
+  it('fails an internal package name at a different tarball path than the validated one', () => {
+    const moved = withInternal().replaceAll('../tar balls/spike-a-lit-1.0.0.tgz', '../elsewhere/spike-a-lit-1.0.0.tgz');
+    expect(diffExternal(committed, moved, internal).unvalidated.join('\n')).toContain('spike-a-lit@file:../elsewhere/spike-a-lit-1.0.0.tgz');
+    // the right path under the name of another internal package is not validated either
+    const swapped = withInternal().replaceAll('spike-a-lit-react@file:../tar balls/spike-a-lit-react-1.0.0.tgz', 'spike-a-lit-react@file:../tar balls/spike-a-lit-1.0.0.tgz');
+    expect(diffExternal(committed, swapped, internal).unvalidated.length).toBeGreaterThan(0);
+  });
+
+  it('fails a link: that appears only on a snapshots edge', () => {
+    const r = diffExternal(committed, lock({ litDeps: ['    dependencies:', '      local-thing: link:../local-thing'] }), none);
+    expect(r).toMatchObject({ added: [], removed: [] });
+    expect(r.unvalidated).toHaveLength(1);
+    expect(r.unvalidated[0]).toContain('lit@3.3.3');
+    expect(r.unvalidated[0]).toContain('local-thing');
+    expect(r.unvalidated[0]).toContain('link:../local-thing');
+  });
+
+  it('fails a link: or file: importer dependency and an edge to a package missing from packages:', () => {
+    const link = lock({ importerDeps: ['      spike-a-lit:', '        specifier: link:../x', '        version: link:../x'] });
+    expect(diffExternal(committed, link, internal).unvalidated.join('\n')).toContain('link:../x');
+    const dangling = lock({ litDeps: ['    dependencies:', '      ghost: 9.9.9'] });
+    expect(diffExternal(committed, dangling, none).unvalidated.join('\n')).toContain('ghost@9.9.9');
+  });
+
+  it('fails git, URL and directory sources of any package, internal names included', () => {
+    const cases = [
+      ['  lit@https://codeload.github.com/lit/lit/tar.gz/abc123:', '    resolution: {tarball: https://codeload.github.com/lit/lit/tar.gz/abc123}'],
+      ["  'x@git+https://github.com/o/x.git#abc':", '    resolution: {commit: abc, repo: https://github.com/o/x.git, type: git}'],
+      ['  spike-a-lit@https://example.test/spike-a-lit-1.0.0.tgz:', '    resolution: {tarball: https://example.test/spike-a-lit-1.0.0.tgz}'],
+      ['  spike-a-lit@file:../tar balls:', "    resolution: {directory: '../tar balls', type: directory}"],
+      // a registry-shaped key whose resolution points at a tarball is not a registry resolution
+      ['  left-pad@1.3.0:', '    resolution: {integrity: sha512-lp, tarball: https://example.test/left-pad.tgz}'],
+    ];
+    for (const packages of cases) expect(diffExternal(committed, lock({ packages }), internal).unvalidated, packages[0]).toHaveLength(1);
+  });
+
+  it('fails unknown key shapes instead of skipping them', () => {
+    const shapes = [
+      lock({ packages: ['  left-pad@1.3.0:', '    resolution: {integrity: sha512-lp}', '    futureField: x'] }),
+      lock({ litDeps: ['    futureEdges:', '      left-pad: 1.3.0'] }),
+      lock({ head: ["lockfileVersion: '9.0'", 'catalogs:', '  default: {}'] }),
+      lock({ head: ["lockfileVersion: '10.0'"] }),
+      lock({ packages: ['  not-a-key:', '    resolution: {integrity: sha512-x}'] }),
+    ];
+    for (const s of shapes) expect(diffExternal(committed, s, none).unvalidated.length, s).toBeGreaterThan(0);
+  });
+
+  it('fails on invalid YAML, in the final or in the committed lockfile', () => {
+    const broken = "lockfileVersion: '9.0'\npackages:\n  lit@3.3.3: {resolution: [\n";
+    expect(diffExternal(committed, broken, none).unvalidated.join('\n')).toMatch(/parse error/);
+    expect(diffExternal(broken, committed, none).unvalidated.join('\n')).toMatch(/parse error/);
   });
 });
 
