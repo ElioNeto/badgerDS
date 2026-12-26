@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=24.18.1 <25",
+    "node": "24.18.1",
     "pnpm": "12.31.0"
   },
   "scripts": {},
@@ -22,7 +22,8 @@
     "size-limit": "14.3.0",
     "style-dictionary": "5.8.1",
     "turbo": "2.11.17",
-    "typescript": "7.1.2",
+    "typescript": "6.0.3",
+    "vite": "7.3.8",
     "vitest": "5.1.2"
   }
 }
