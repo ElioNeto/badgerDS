@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Button, Dialog, Input, Tooltip } from '../src/index';
 import { css, injectStyles } from '../src/styles';
+import { checkTokens } from './tokens';
 
 describe('static markup', () => {
   it('Tooltip: aria-describedby on the trigger points to a real tooltip id in the same scope, hidden at rest', () => {
@@ -48,21 +49,34 @@ describe('injectStyles', () => {
     expect(appended).toHaveLength(1);
     expect((appended[0] as { textContent: string }).textContent).toBe(css);
   });
+});
 
-  it('takes every color, radius and spacing from declared spike variables, with no fallbacks or literals', () => {
-    const block = /:where\(:root\)\s*\{[^}]*\}/;
-    const declared = [...(block.exec(css)?.[0] ?? '').matchAll(/(--bds-[\w-]+)\s*:/g)].map((m) => m[1]);
-    expect(declared.length).toBeGreaterThan(5);
-    const rules = css.replace(block, '');
-    const used = [...rules.matchAll(/var\((--[\w-]+)([^)]*)\)/g)];
-    expect(used.length).toBeGreaterThan(5);
-    for (const [, name, rest] of used) {
-      expect(declared).toContain(name);
-      expect(rest, `fallback on ${name}`).toBe('');
-    }
-    expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(|color-mix|CanvasText|Canvas\b|GrayText|Highlight/i);
-    for (const [, prop, value] of rules.matchAll(/(padding|border-radius|color|background):([^;}]*)/g)) {
-      expect(value, prop).toContain('var(');
-    }
+describe('spike CSS tokens', () => {
+  it('declares each variable once with a neutral default and reads every value from them', () => {
+    expect(checkTokens(css)).toEqual([]);
+  });
+
+  it('rejects a literal spacing mixed with a variable', () => {
+    const bad = css.replace('padding: var(--bds-space);', 'padding: 3px var(--bds-space);');
+    expect(bad).not.toBe(css);
+    expect(checkTokens(bad).join(' ')).toMatch(/padding.*3px/);
+  });
+
+  it('rejects a literal border width and color', () => {
+    const bad = css.replace('.bds-button, .bds-input { font: inherit; }', '.bds-button, .bds-input { font: inherit; border: 1px solid red; }');
+    expect(bad).not.toBe(css);
+    const found = checkTokens(bad).join(' ');
+    expect(found).toMatch(/border.*1px/);
+    expect(found).toMatch(/border.*red/);
+  });
+
+  it('rejects a fallback inside var(), an undeclared variable and a duplicate declaration', () => {
+    expect(checkTokens(css.replace('var(--bds-radius)', 'var(--bds-radius, 4px)')).join(' ')).toMatch(/fallback/);
+    expect(checkTokens(css.replace('var(--bds-radius)', 'var(--bds-nope)')).join(' ')).toMatch(/undeclared/);
+    expect(checkTokens(css.replace('--bds-radius: 4px;', '--bds-radius: 4px; --bds-radius: 5px;')).join(' ')).toMatch(/declared twice/);
+  });
+
+  it('rejects a non-neutral default (brand color)', () => {
+    expect(checkTokens(css.replace('--bds-color-focus: Highlight;', '--bds-color-focus: #0a7cff;')).join(' ')).toMatch(/neutral/);
   });
 });

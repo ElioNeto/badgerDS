@@ -9,14 +9,18 @@ export const css = `
   --bds-color-border: GrayText;
   --bds-color-focus: Highlight;
   --bds-color-backdrop: color-mix(in srgb, CanvasText 40%, transparent);
+  --bds-border-width: 1px;
+  --bds-focus-width: 2px;
+  --bds-focus-offset: 1px;
+  --bds-disabled-opacity: 0.6;
   --bds-radius: 4px;
   --bds-space: 0.25rem 0.5rem;
 }
-.bds-button, .bds-input, .bds-dialog, .bds-tooltip-bubble { color: var(--bds-color-text); background: var(--bds-color-surface); border: 1px solid var(--bds-color-border); border-radius: var(--bds-radius); }
+.bds-button, .bds-input, .bds-dialog, .bds-tooltip-bubble { color: var(--bds-color-text); background: var(--bds-color-surface); border: var(--bds-border-width) solid var(--bds-color-border); border-radius: var(--bds-radius); }
 .bds-button, .bds-input, .bds-tooltip-bubble { padding: var(--bds-space); }
 .bds-button, .bds-input { font: inherit; }
-.bds-input:focus-visible, .bds-button:focus-visible { outline: 2px solid var(--bds-color-focus); outline-offset: 1px; }
-.bds-input:disabled, .bds-button:disabled { opacity: 0.6; }
+.bds-input:focus-visible, .bds-button:focus-visible { outline: var(--bds-focus-width) solid var(--bds-color-focus); outline-offset: var(--bds-focus-offset); }
+.bds-input:disabled, .bds-button:disabled { opacity: var(--bds-disabled-opacity); }
 .bds-dialog::backdrop { background: var(--bds-color-backdrop); }
 .bds-tooltip { position: relative; display: inline-block; }
 .bds-tooltip-bubble { position: absolute; top: 100%; left: 0; z-index: 1; white-space: nowrap; }

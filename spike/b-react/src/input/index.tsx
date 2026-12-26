@@ -12,34 +12,52 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ c
   const el = useRef<HTMLInputElement | null>(null);
   const ref = useComposedRef(el, forwardedRef);
   const touched = useRef(false);
+  const settleRef = useRef<(() => void) | null>(null);
 
   // The platform has no "touched": expose it on the element and clear it when a reset of the CURRENT form
   // owner (the `form` attribute may change) was not cancelled. The native value reset is left to the platform.
+  // Each reset event keeps its own verdict (a WeakMap keyed by the event, no shared flag) and is only settled
+  // once the event finished dispatching (eventPhase NONE), so a later listener anywhere in the path that
+  // cancels it, or a nested reset of another form, cannot change the outcome. Settling is lazy: it runs when
+  // `touched` is read or written and when the next reset starts.
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    Object.defineProperty(node, 'touched', { configurable: true, get: () => touched.current });
     const doc = node.ownerDocument;
-    const win = doc.defaultView;
-    let mine = false;
-    // capture: who owns the input at event time; window bubble: after every handler, cancellation is known
-    const begin = (event: Event): void => {
-      mine = node.form !== null && event.target === node.form;
+    const mine = new WeakMap<Event, boolean>();
+    const pending: Event[] = [];
+    const settle = (): void => {
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const event = pending[i] as Event;
+        if (event.eventPhase !== Event.NONE) continue; // still dispatching: not decided yet
+        pending.splice(i, 1);
+        if (mine.get(event) && !event.defaultPrevented) touched.current = false;
+      }
     };
-    const end = (event: Event): void => {
-      if (mine && !event.defaultPrevented) touched.current = false;
-      mine = false;
+    settleRef.current = settle;
+    Object.defineProperty(node, 'touched', {
+      configurable: true,
+      get: () => {
+        settle();
+        return touched.current;
+      },
+    });
+    // capture on the document: it sees the event first, so the owner is read at event time
+    const begin = (event: Event): void => {
+      settle();
+      mine.set(event, node.form !== null && event.target === node.form);
+      pending.push(event);
     };
     doc.addEventListener('reset', begin, true);
-    win?.addEventListener('reset', end);
     return () => {
       doc.removeEventListener('reset', begin, true);
-      win?.removeEventListener('reset', end);
+      settleRef.current = null;
       delete (node as { touched?: boolean }).touched;
     };
   }, []);
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>): void => {
+    settleRef.current?.();
     touched.current = true;
     onBlur?.(event);
   };

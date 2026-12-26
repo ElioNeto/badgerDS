@@ -47,6 +47,42 @@ describe('Input touched', () => {
     expect(touched('f')).toBe(false);
   });
 
+  it('keeps touched when a LATER window listener cancels the reset', async () => {
+    mount(fixture());
+    await userEvent.type($('f'), 'x');
+    $('f').blur();
+    const cancel = (e: Event): void => e.preventDefault();
+    window.addEventListener('reset', cancel); // runs after every listener on the form and the document
+    try {
+      $('reset-a').click();
+      expect(touched('f')).toBe(true);
+      expect(($('f') as HTMLInputElement).value).toBe('x');
+    } finally {
+      window.removeEventListener('reset', cancel);
+    }
+  });
+
+  it('a synchronous reset of ANOTHER form inside the first handler does not change the outcome', async () => {
+    mount(fixture());
+    $('f').focus();
+    $('f').blur();
+    $('a').addEventListener('reset', () => $('reset-b').click(), { once: true });
+    $('reset-a').click();
+    expect(touched('f')).toBe(false); // a's own reset was effective; b's nested one is not ours
+  });
+
+  it('a nested reset of another form does not clear touched when ours is cancelled', async () => {
+    mount(fixture());
+    $('f').focus();
+    $('f').blur();
+    $('a').addEventListener('reset', (e) => {
+      $('reset-b').click();
+      e.preventDefault();
+    }, { once: true });
+    $('reset-a').click();
+    expect(touched('f')).toBe(true);
+  });
+
   it('keeps touched (and the value) when the reset is cancelled', async () => {
     mount(fixture());
     await userEvent.type($('f'), 'x');
