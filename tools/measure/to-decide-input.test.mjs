@@ -11,6 +11,12 @@ const entry = (base, lines, files) => ({
   files,
 });
 const measurements = (bytes, lines) => ({
+  official: true,
+  runs: 5,
+  mode: 'official',
+  rulesSha: 'r'.repeat(40),
+  measuredShas: { A: 's'.repeat(40), B: 's'.repeat(40) },
+  provenance: { sha: 's'.repeat(40), packageMapSha256: 'm', lockfileSha256: 'l' },
   approaches: {
     A: { entryPoints: { 'react:.': entry(bytes, lines, 2), 'angular:./input': entry(bytes, lines, 1) }, aggregate: {} },
     B: { entryPoints: { 'react:.': entry(bytes + 50, lines + 5, 3), 'angular:./input': entry(bytes + 50, lines + 5, 2) }, aggregate: {} },
@@ -46,6 +52,34 @@ describe('toDecideInput', () => {
   });
 
   it('rejects measurements without both approaches', () => {
-    expect(() => toDecideInput({ approaches: { A: { entryPoints: {} } } }, {}, {})).toThrow(/approach/);
+    expect(() => toDecideInput({ official: true, runs: 5, approaches: { A: { entryPoints: {} } } }, {}, {})).toThrow(/approach/);
+  });
+
+  it('refuses anything that is not official, a dry run included, and says why', () => {
+    const dry = { ...measurements(1000, 10), official: false, officialBlockers: ['dry run: not a clean snapshot'] };
+    expect(() => toDecideInput(dry, {}, {})).toThrow(/not official.*dry run/);
+    expect(() => toDecideInput({ ...measurements(1000, 10), official: undefined }, {}, {})).toThrow(/not official/);
+    expect(() => toDecideInput({ ...measurements(1000, 10), runs: 3 }, {}, {})).toThrow(/N = 3/);
+  });
+
+  it('preserves the validity metadata of the measurement', () => {
+    const input = toDecideInput(measurements(1000, 10), {}, {});
+    expect(input.provenance).toMatchObject({ official: true, sha: 's'.repeat(40), rulesSha: 'r'.repeat(40), runs: 5, mode: 'official', packageMapSha256: 'm' });
+  });
+
+  it('accepts a variant without measurements (evidence only) and decide takes the measurable one when the other is ineligible', () => {
+    const m = measurements(1000, 10);
+    m.approaches.B = { unmeasured: 'build failed: boom' };
+    const input = toDecideInput(m, { A: allPass(), B: {} }, { A: manualOk, B: {} });
+    expect(input.B).toEqual({ scenarios: {}, manual: {} });
+    expect(input.provenance.unmeasured).toEqual({ B: 'build failed: boom' });
+    expect(decide(input)).toMatchObject({ outcome: 'winner', approach: 'A', reason: 'only-eligible' });
+  });
+
+  it('keeps the error for an eligible variant without complete measurements', () => {
+    const m = measurements(1000, 10);
+    m.approaches.B = { unmeasured: 'build failed: boom' };
+    const input = toDecideInput(m, { A: allPass(), B: allPass() }, { A: manualOk, B: manualOk });
+    expect(() => decide(input)).toThrow(/entry points/);
   });
 });

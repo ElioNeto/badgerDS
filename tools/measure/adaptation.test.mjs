@@ -126,17 +126,60 @@ describe('measureAdaptation', () => {
   it('reports byte-identical tooling copies shared between packages as sharedTooling, excluded', () => {
     const align = 'import fs from "node:fs";\nfs.x();\n';
     const root = tree({
-      'one/package.json': pkgJson(),
+      'one/package.json': pkgJson({ exports: { '.': { import: './dist/index.js' } } }),
       'one/src/index.ts': 'export {};\n',
       'one/align.mjs': align,
       'one/other.mjs': 'only here\n',
       'two/package.json': pkgJson(),
       'two/align.mjs': align,
     });
-    const r = measureAdaptation(join(root, 'one'), { entry: '.', peerDirs: [join(root, 'two')] });
+    const opts = { peerDirs: [join(root, 'two')] };
+    // a source file with no owner and no classification fails the run (all-entries mode)
+    expect(() => measureAdaptation(join(root, 'one'), opts)).toThrow(/without an owner.*other\.mjs/);
+    const classification = { 'other.mjs': { class: 'ignored', reason: 'local helper script, not shipped' } };
+    const r = measureAdaptation(join(root, 'one'), { ...opts, classification });
     expect(r.sharedTooling).toEqual({ lines: 2, files: 1, paths: ['align.mjs'] });
-    expect(r.unassigned).toEqual(['other.mjs']);
+    expect(r.classified).toEqual(['other.mjs']);
+    expect(r.unassigned).toEqual([]);
     expect(r).toMatchObject({ lines: 1, files: 1 });
+  });
+
+  it('rejects a classification without a valid class and reason', () => {
+    const root = tree({ 'package.json': pkgJson({ exports: { '.': { import: './dist/index.js' } } }), 'src/index.ts': 'export {};\n', 'x.mjs': 'x\n' });
+    expect(() => measureAdaptation(root, { classification: { 'x.mjs': { class: 'ignored' } } })).toThrow(/reason/);
+    expect(() => measureAdaptation(root, { classification: { 'x.mjs': { class: 'whatever', reason: 'r' } } })).toThrow(/class/);
+  });
+
+  it('fails on an unresolved local import instead of dropping it', () => {
+    const root = tree({ ...base, 'src/input/index.ts': "import './missing.js';\nexport const b = 1;\n" });
+    expect(() => measureAdaptation(root, { entry: './input' })).toThrow(/unresolved local import.*missing/);
+  });
+
+  it('fails on a bare import that is not a declared dependency, builtin or alias', () => {
+    const root = tree({ ...base, 'src/input/index.ts': "import 'mystery-pkg';\nexport const b = 1;\n" });
+    expect(() => measureAdaptation(root, { entry: './input' })).toThrow(/mystery-pkg/);
+  });
+
+  it('resolves tsconfig paths aliases (TypeScript module resolution) and counts the target as source', () => {
+    const root = tree({
+      ...base,
+      'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@lib/*': ['src/lib/*'] }, moduleResolution: 'bundler', module: 'esnext' } }),
+      'src/input/index.ts': "import { v } from '@lib/value';\nexport const b = v;\n",
+      'src/lib/value.ts': 'export const v = 1;\n',
+    });
+    const r = measureAdaptation(root, { entry: './input' });
+    expect(r.sourceFiles).toEqual(['src/input/index.ts', 'src/lib/value.ts']);
+  });
+
+  it('follows re-exports through a generated intermediary without counting it', () => {
+    const root = tree({
+      ...base,
+      'src/input/index.ts': "export * from '../barrel.generated.js';\n",
+      'src/barrel.generated.ts': "export * from './real.js';\n",
+      'src/real.ts': 'export const r = 1;\n',
+    });
+    const r = measureAdaptation(root, { entry: './input' });
+    expect(r.sourceFiles).toEqual(['src/input/index.ts', 'src/real.ts']);
   });
 
   it('counts a shared helper file as source (not tooling) when it is in the graph', () => {

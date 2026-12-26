@@ -17,18 +17,43 @@ import { pathToFileURL } from 'node:url';
  * @param {{requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} [options]
  */
 export function toDecideInput(measurements, scenarios, manual, options = {}) {
+  if (measurements?.official !== true) {
+    const why = (measurements?.officialBlockers ?? []).join('; ');
+    throw new TypeError(`refusing a measurement that is not official (official: ${measurements?.official})${why ? `: ${why}` : ''}`);
+  }
+  if (measurements.runs !== 5) throw new TypeError(`refusing a measurement with N = ${measurements.runs}; the ADR value is 5`);
   const approaches = measurements?.approaches;
   if (!approaches?.A || !approaches?.B) throw new TypeError('measurements must contain both approach A and approach B');
   /** @param {'A' | 'B'} key */
   const side = (key) => {
+    const evidence = { scenarios: scenarios?.[key] ?? {}, manual: manual?.[key] ?? {} };
+    // An unmeasured variant (for instance it failed before producing a bundle) carries no entryPoints: decide
+    // accepts that only for an ineligible variant and rejects an eligible one without complete measurements.
+    if (!approaches[key].entryPoints) return evidence;
     /** @type {Record<string, {compressedBytes: number[], lines: number, files: number}>} */
     const entryPoints = {};
-    for (const [name, ep] of Object.entries(approaches[key].entryPoints ?? {})) {
+    for (const [name, ep] of Object.entries(approaches[key].entryPoints)) {
       entryPoints[name] = { compressedBytes: ep.runsBytes, lines: ep.lines, files: ep.files };
     }
-    return { scenarios: scenarios?.[key] ?? {}, manual: manual?.[key] ?? {}, entryPoints };
+    return { ...evidence, entryPoints };
   };
-  const input = { A: side('A'), B: side('B'), requiredRuntimes: options.requiredRuntimes ?? [] };
+  const input = {
+    A: side('A'),
+    B: side('B'),
+    requiredRuntimes: options.requiredRuntimes ?? [],
+    // validity metadata of the measurement, preserved for the record (decide ignores it)
+    provenance: {
+      official: true,
+      sha: measurements.provenance?.sha,
+      measuredShas: measurements.measuredShas,
+      rulesSha: measurements.rulesSha,
+      runs: measurements.runs,
+      mode: measurements.mode,
+      packageMapSha256: measurements.provenance?.packageMapSha256,
+      lockfileSha256: measurements.provenance?.lockfileSha256,
+      unmeasured: Object.fromEntries(Object.entries(approaches).filter(([, v]) => v.unmeasured).map(([k, v]) => [k, v.unmeasured])),
+    },
+  };
   if (options.requestC !== undefined) input.requestC = options.requestC;
   if (options.cAuthorized !== undefined) input.cAuthorized = options.cAuthorized;
   return input;

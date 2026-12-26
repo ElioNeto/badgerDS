@@ -1,9 +1,14 @@
 // measureBundle, summarizeRuns and aggregateEntries. Real bundling runs only on a tiny fixture in os.tmpdir().
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { aggregateEntries, brotliSize, measureBundle, summarizeRuns } from './measure.mjs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { aggregateEntries, listFiles, measureBundle, summarizeRuns } from './measure.mjs';
+import { loadToolchain, PINS } from './toolchain.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 let fixture;
 let entry;
@@ -57,10 +62,79 @@ describe('measureBundle (real bundle of a fixture)', () => {
     expect(m.output).toMatch(/from\s*["']react["']/); // react left as an import
   }, 60000);
 
-  it('compresses with Brotli quality 11 (the ADR rule), not gzip', async () => {
+  it('matches the pinned size-limit + @size-limit/file called independently on the emitted bytes', async () => {
     const m = await measureBundle(entry, 1, { keepOutput: true });
-    expect(m.compressedBytes).toBe(brotliSize(Buffer.from(m.output)));
+    const file = join(fixture, 'emitted.js');
+    writeFileSync(file, m.output);
+    const tc = await loadToolchain(repoRoot);
+    const [{ size }] = await tc.sizeLimit([tc.filePlugin], [file]);
+    expect(m.compressedBytes).toBe(size);
+    // and with a literal Brotli quality 11 call (gzip would be larger or different)
+    expect(size).toBe(brotliCompressSync(Buffer.from(m.output), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length);
   }, 60000);
+
+  it('links Angular partial declarations when asked, and the weight differs from the unlinked one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'badgerds-linker-test-'));
+    try {
+      writeFileSync(
+        join(dir, 'svc.js'),
+        [
+          "import * as i0 from '@angular/core';",
+          'export class Svc {}',
+          "Svc.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: '12.0.0', version: '22.3.4', ngImport: i0, type: Svc, deps: [], target: i0.ɵɵFactoryTarget.Injectable });",
+          "Svc.ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: '12.0.0', version: '22.3.4', ngImport: i0, type: Svc, providedIn: 'root' });",
+          '',
+        ].join('\n'),
+      );
+      const linkerContext = join(repoRoot, 'spike', 'b-angular');
+      const plain = await measureBundle(join(dir, 'svc.js'), 1, { keepOutput: true });
+      const linked = await measureBundle(join(dir, 'svc.js'), 1, { keepOutput: true, link: true, linkerContext });
+      expect(plain.output).toContain('ngDeclare');
+      expect(linked.output).not.toContain('ngDeclare');
+      expect(linked.output).toMatch(/from\s*["']@angular\/core["']/); // peers stay external
+      expect(linked.compressedBytes).not.toBe(plain.compressedBytes);
+      // A and B Angular entries go through the same function and options: same input, same bytes
+      const again = await measureBundle(join(dir, 'svc.js'), 1, { link: true, linkerContext: join(repoRoot, 'spike', 'a-lit-angular') });
+      expect(again.compressedBytes).toBe(linked.compressedBytes);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120000);
+
+  it('requires linkerContext when link is requested', async () => {
+    await expect(measureBundle(entry, 1, { link: true })).rejects.toThrow(/linkerContext/);
+  });
+});
+
+describe('toolchain and artifacts', () => {
+  it('fails when a pinned package is absent or its version differs from the ADR pin', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'badgerds-tc-test-'));
+    try {
+      await expect(loadToolchain(dir)).rejects.toThrow(/not installed|size-limit|vite/);
+      for (const [name] of Object.entries(PINS)) {
+        const p = join(dir, 'node_modules', ...name.split('/'));
+        mkdirSync(p, { recursive: true });
+        writeFileSync(join(p, 'package.json'), JSON.stringify({ name, version: '0.0.1', main: 'index.js' }));
+        writeFileSync(join(p, 'index.js'), '');
+      }
+      await expect(loadToolchain(dir)).rejects.toThrow(/ADR pins/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('enumerates artifacts in subdirectories too', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'badgerds-list-test-'));
+    try {
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'x.js'), '1');
+      writeFileSync(join(dir, 'a', 'y.js'), '2');
+      writeFileSync(join(dir, 'a', 'b', 'z.css'), '3');
+      expect(listFiles(dir).map((f) => f.slice(dir.length + 1).split(sep).join('/'))).toEqual(['a/b/z.css', 'a/y.js', 'x.js']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('summarizeRuns', () => {

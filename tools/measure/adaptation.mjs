@@ -24,12 +24,14 @@
 // (controller's ruling: excluded). A byte-identical copy that IS in an entry graph stays source and is listed in
 // `identicalInGraph` for transparency.
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const CODE_EXT = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const RESOLVE_EXT = ['.ts', '.tsx', '.mts', '.js', '.mjs'];
 const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'test', 'tests', '__tests__', '__mocks__', 'generated', '.turbo', '.angular']);
+const CLASSES = new Set(['sharedTooling', 'ignored', 'test', 'generated']);
 const LOCKFILES = new Set(['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lockb', 'npm-shrinkwrap.json']);
 
 const posix = (p) => p.split(sep).join('/');
@@ -75,19 +77,36 @@ function specifiersOf(text, file) {
   return [...found];
 }
 
-function withExtensions(base) {
-  const out = [];
-  const noJs = base.replace(/\.(m?js|cjs)$/, '');
-  for (const stem of new Set([noJs, base])) for (const e of RESOLVE_EXT) out.push(stem + e);
-  return out;
+const nodeRequire = createRequire(import.meta.url);
+
+/** Compiler options of the package (tsconfig.build.json or tsconfig.json: paths, baseUrl, resolution mode). */
+function compilerOptionsOf(ts, root) {
+  const defaults = { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
+  for (const name of ['tsconfig.build.json', 'tsconfig.json']) {
+    const file = join(root, name);
+    if (!isFile(file)) continue;
+    const read = ts.readConfigFile(file, ts.sys.readFile);
+    if (read.error) throw new Error(`cannot read ${file}: ${ts.flattenDiagnosticMessageText(read.error.messageText, '\n')}`);
+    const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root, undefined, file);
+    return { ...defaults, ...parsed.options };
+  }
+  return defaults;
 }
 
-function resolveRelative(fromFile, spec) {
+/**
+ * TypeScript-compatible resolution of a specifier (relative, paths/baseUrl alias, ".js" -> ".ts", index files).
+ * @returns {{file: string | null, external: boolean}} file null = not resolved
+ */
+function resolveWithTs(ts, options, fromFile, spec) {
+  const r = ts.resolveModuleName(spec, fromFile, { ...options, allowJs: true }, ts.sys);
+  const m = r.resolvedModule;
+  if (!m) return { file: null, external: false };
+  return { file: resolve(m.resolvedFileName), external: !!m.isExternalLibraryImport };
+}
+
+function resolveAsset(fromFile, spec) {
   const base = resolve(dirname(fromFile), spec);
-  if (isFile(base) && CODE_EXT.concat(['.css', '.html', '.scss']).some((e) => base.endsWith(e))) return base;
-  for (const c of withExtensions(base)) if (isFile(c)) return c;
-  for (const e of RESOLVE_EXT) if (isFile(join(base, `index${e}`))) return join(base, `index${e}`);
-  return null;
+  return isFile(base) && ['.css', '.html', '.scss'].some((e) => base.endsWith(e)) ? base : null;
 }
 
 /** Source file of an exports key: "./dist/input/index.js" -> src/input/index.* or input/index.*. */
@@ -137,6 +156,8 @@ const linesOf = (file) => countLines(readFileSync(file, 'utf8'));
  *   entry: one exports key; absent = every entry point of the package, summed (ADR: sum per entry point).
  *   workspaceDirs: workspace dependency name -> directory (the shared core of approach A).
  *   peerDirs: other packages' directories, to detect byte-identical shared tooling.
+ *   classification: {"<path relative to dir>": {class: sharedTooling|ignored|test|generated, reason}} for source files no entry
+ *   point reaches; any other unowned source file FAILS the run (all-entries mode). Unresolved local imports fail too.
  */
 export function measureAdaptation(dir, options = {}) {
   const root = resolve(dir);
@@ -149,6 +170,20 @@ export function measureAdaptation(dir, options = {}) {
   const outside = new Set();
   const coreRootOf = (file) => Object.values(workspaceDirs).map((d) => resolve(d)).find((d) => file === d || file.startsWith(d + sep));
 
+  const ts = options.typescript ?? nodeRequire('typescript');
+  /** @type {Map<string, {opts: any, declared: Set<string>}>} */
+  const pkgInfo = new Map();
+  const infoOf = (pkgRoot) => {
+    if (!pkgInfo.has(pkgRoot)) {
+      const m = readJson(join(pkgRoot, 'package.json'));
+      const declared = new Set(
+        ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies'].flatMap((k) => Object.keys(m[k] ?? {})),
+      );
+      pkgInfo.set(pkgRoot, { opts: compilerOptionsOf(ts, pkgRoot), declared });
+    }
+    return pkgInfo.get(pkgRoot);
+  };
+
   /** @returns {{own: Set<string>, core: Set<string>}} absolute paths */
   function graph(key) {
     const own = new Set();
@@ -160,28 +195,48 @@ export function measureAdaptation(dir, options = {}) {
       if (seen.has(file)) continue;
       seen.add(file);
       const rel = posix(relative(pkgRoot, file));
-      if (isExcluded(rel)) continue;
-      (isCore ? core : own).add(file);
+      // Generated intermediaries (re-export barrels, *.generated.*) are walked through but never counted.
+      const generated = /\.generated\./.test(rel);
+      if (isExcluded(rel) && !generated) continue;
+      if (!generated) (isCore ? core : own).add(file);
       if (!CODE_EXT.some((e) => file.endsWith(e))) continue;
+      const info = infoOf(pkgRoot);
+      const push = (target) => stack.push({ file: target, pkgRoot, name, exportsMap: ex, isCore });
       for (const spec of specifiersOf(readFileSync(file, 'utf8'), file)) {
-        if (spec.startsWith('.')) {
-          const target = resolveRelative(file, spec);
-          if (!target) continue;
-          if (target !== pkgRoot && !target.startsWith(pkgRoot + sep)) {
-            outside.add(posix(relative(root, target)));
-            continue;
-          }
-          stack.push({ file: target, pkgRoot, name, exportsMap: ex, isCore });
+        const where = `${posix(relative(pkgRoot, file))} (${spec})`;
+        const { name: dep, sub } = splitBare(spec);
+        // own sibling entry point by package name, then workspace dependency (the shared core)
+        if (!spec.startsWith('.') && dep === name && sub in ex) {
+          push(entrySource(pkgRoot, ex, sub));
           continue;
         }
-        const { name: dep, sub } = splitBare(spec);
-        if (dep === name && sub in ex) {
-          stack.push({ file: entrySource(pkgRoot, ex, sub), pkgRoot, name, exportsMap: ex, isCore });
-        } else if (workspaceDirs[dep]) {
+        if (!spec.startsWith('.') && workspaceDirs[dep]) {
           const depRoot = resolve(workspaceDirs[dep]);
           const depExports = readJson(join(depRoot, 'package.json')).exports ?? {};
-          if (sub in depExports) stack.push({ file: entrySource(depRoot, depExports, sub), pkgRoot: depRoot, name: dep, exportsMap: depExports, isCore: true });
+          if (!(sub in depExports)) throw new Error(`unresolved import ${where}: ${dep} has no export ${sub}`);
+          stack.push({ file: entrySource(depRoot, depExports, sub), pkgRoot: depRoot, name: dep, exportsMap: depExports, isCore: true });
+          continue;
         }
+        if (spec.startsWith('.')) {
+          const asset = resolveAsset(file, spec);
+          const r = asset ? { file: asset, external: false } : resolveWithTs(ts, info.opts, file, spec);
+          if (!r.file) throw new Error(`unresolved local import in ${where}`);
+          if (r.file !== pkgRoot && !r.file.startsWith(pkgRoot + sep)) {
+            outside.add(posix(relative(root, r.file)));
+            continue;
+          }
+          push(r.file);
+          continue;
+        }
+        // other bare specifiers: tsconfig alias (paths/baseUrl) into this package, node builtin, or a declared dependency
+        const r = resolveWithTs(ts, info.opts, file, spec);
+        if (r.file && !r.external && (r.file === pkgRoot || r.file.startsWith(pkgRoot + sep))) {
+          push(r.file);
+          continue;
+        }
+        if (spec.startsWith('node:') || info.declared.has(dep) || info.declared.has(`@types/${dep.replace('@', '').replace('/', '__')}`)) continue;
+        if (r.file && r.external) continue;
+        throw new Error(`unresolved bare import in ${where}: not a declared dependency, builtin or tsconfig alias`);
       }
     }
     return { own, core };
@@ -220,9 +275,25 @@ export function measureAdaptation(dir, options = {}) {
   for (const p of options.peerDirs ?? []) for (const f of codeFilesOf(resolve(p))) peerHashes.add(sha(f));
   const tooling = [];
   const unassigned = [];
+  const ignored = [];
+  const classification = options.classification ?? {};
   for (const f of codeFilesOf(root)) {
     if (inGraph.has(f)) continue;
-    (peerHashes.has(sha(f)) ? tooling : unassigned).push(f);
+    const c = classification[posix(relative(root, f))];
+    if (c) {
+      if (!CLASSES.has(c.class) || typeof c.reason !== 'string' || c.reason.trim() === '') {
+        throw new Error(`classification of ${posix(relative(root, f))} needs a class (${[...CLASSES].join(', ')}) and a reason`);
+      }
+      (c.class === 'sharedTooling' ? tooling : ignored).push(f);
+    } else if (peerHashes.has(sha(f))) tooling.push(f);
+    else unassigned.push(f);
+  }
+  // Every framework-specific-looking source file needs an owner. Only checkable when all entry points were walked.
+  if (options.entry === undefined && unassigned.length > 0) {
+    throw new Error(
+      `source files without an owner in ${root}: ${relOwn(unassigned).join(', ')}; ` +
+        'assign them to an entry point or classify them (class and reason) in the classification file',
+    );
   }
   const identicalInGraph = [...inGraph].filter((f) => peerHashes.has(sha(f)));
 
@@ -237,6 +308,7 @@ export function measureAdaptation(dir, options = {}) {
       : { lines: sharedCoreLines, files: sharedCoreFiles, paths: [...corePaths].sort() },
     sharedTooling: { ...sum(tooling), paths: relOwn(tooling) },
     unassigned: relOwn(unassigned),
+    classified: relOwn(ignored),
     identicalInGraph: relOwn(identicalInGraph),
     outside: [...outside].sort(),
     entries,
