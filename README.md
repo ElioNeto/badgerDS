@@ -39,7 +39,8 @@ These are planned, not published, and may change with the phase F0 decision:
   keyboard operation, minimum target size and alternatives to dragging are requirements, not
   extras.
 - **Tokens.** Tokens are the only source of color, typography and spacing. Token names are
-  semantic, never based on the value. Contrast is computed and tested for every declared pair.
+  semantic, never based on the value. A contrast helper (WCAG ratio with alpha compositing) and
+  its tests exist today; per-pair validation of the published tokens is planned.
 - **Security.** Content received by components (transcripts, diffs, terminal output) is treated
   as data, not markup. In place today: lockfile with frozen installs, license check, local hooks
   for commit identity, secret scanning (gitleaks) and the forbidden-terms scan, and local tests

@@ -41,7 +41,8 @@ Estes pacotes são planejados, não publicados, e podem mudar com a decisão da 
 - **Acessibilidade.** O estado de um agente nunca é comunicado só por cor. Foco visível, operação
   por teclado, tamanho mínimo de alvo e alternativas ao arrastar são requisitos, não extras.
 - **Tokens.** Tokens são a única origem de cor, tipografia e espaçamento. Os nomes são semânticos,
-  nunca pelo valor. O contraste é calculado e testado para cada par declarado.
+  nunca pelo valor. Um auxiliar de contraste (razão WCAG com composição alfa) e seus testes já
+  existem; a validação por par dos tokens publicados é planejada.
 - **Segurança.** O conteúdo recebido pelos componentes (transcrições, diffs, saída de terminal) é
   tratado como dado, não como marcação. Já em vigor: lockfile com instalação congelada, verificação
   de licenças, hooks locais de identidade de commit, varredura de segredos (gitleaks) e de termos
