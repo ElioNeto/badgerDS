@@ -1,131 +1,141 @@
 # DTCG rehearsal
 
-Throwaway rehearsal of the future tokens pipeline (F1). It is private, never published, and its
-token values are neutral examples, not real design decisions.
+Throwaway rehearsal of the future tokens pipeline (F1); private package (`package.json`), not published.
+Token values are neutral examples.
 
-## What it contains
+Labels used below: **A** = measured case with the test that demonstrates it; **B** = observed in review
+or by manual probe, NOT covered by a test; **C** = requirement for Task 13. Test references are to
+`rehearsal.test.ts` unless another file is named.
 
-- `tokens/primitive.json`, `tokens/semantic.json`, `tokens/component.json`: three layers in the DTCG
-  Format Module 2025.10 form. One color has structured alpha (`colorSpace`, `components`, `alpha`),
-  and one alias chain runs primitive to semantic to component (`dialog.backdrop.color` to
-  `color.overlay.scrim` to `color.neutral.translucent`).
-- `build.ts`: validates the input (schema, then profile), then runs Style Dictionary and writes
-  `tokens.css` (custom properties), `tokens.json` and `tokens.d.ts` (literal-typed declarations) to
-  `dist/` by default.
-- `validate.ts` and `schema/format-2025.10.json`: validation of the FORMAT against the official 2025.10
-  JSON Schema, copied from <https://www.designtokens.org/schemas/2025.10/format.json> (draft-07, one
-  bundled file).
-- `profile.ts`: the PROFILE rules the schema does not enforce (see below).
-- `consumer/use-tokens.ts` and `consumer/dialog.css`: a TypeScript consumer of the emitted JSON and
-  declarations, and a CSS consumer of the emitted variables.
+## Files
 
-## Pinned versions and profile
+| File | Content |
+| --- | --- |
+| `tokens/primitive.json`, `tokens/semantic.json`, `tokens/component.json` | eight tokens in three layers |
+| `build.ts` | `buildTokens`: schema check, then `assertProfile`, then Style Dictionary; writes `tokens.css`, `tokens.json`, `tokens.d.ts` |
+| `validate.ts`, `schema/format-2025.10.json` | Ajv check against the 2025.10 format schema, copied from <https://www.designtokens.org/schemas/2025.10/format.json> |
+| `profile.ts` | `assertProfile` |
+| `consumer/use-tokens.ts`, `consumer/dialog.css` | TypeScript and CSS consumers |
 
-Style Dictionary 5.8.1, Ajv 8.20.0, TypeScript 6.0.3, Vitest 5.1.2, Node 24.18.1, as in ADR-0001
-("Versoes fixadas"). Profile: DTCG Format Module 2025.10, no Resolver Module, no custom extensions,
-validated against the 2025.10 schema.
+## Pinned versions
 
-Ajv validates the format only. The schema accepts a `$ref` token, `$extends` and any `$extensions`
-key, so the additional profile rules are checked by `assertProfile` in `profile.ts`, which `build.ts`
-runs before Style Dictionary and which names the offending token path (`$root` included). It rejects:
+Style Dictionary 5.8.1, Ajv 8.20.0, TypeScript 6.0.3 (`package.json`); Vitest 5.1.2 and Node 24.18.1 as
+in ADR-0001 ("Versoes fixadas").
 
-- the root names `resolutionOrder`, `sets` and `modifiers`. They are Resolver Module names, reserved
-  by the profile at the root on purpose (the profile has no Resolver), even though Format would allow
-  a group with such a name;
-- `$ref` (JSON Pointer) anywhere, including inside a value such as a color: aliases use only
-  `{group.token}`;
-- `$extends` in any form (`#/base` or `{base}`), at the root and in groups. Group inheritance is not
-  supported by the profile until the pipeline supports it. A code review reproduced that Style
-  Dictionary 5.8.1 builds the group without the inherited tokens; no test in this suite covers that;
-- custom extensions at every node, `$root` included: the allowed `$extensions` key list is empty;
-- a backslash, a control character (C0, U+007F, C1) or U+2028/U+2029 in a name or in a string value,
-  including strings inside font lists. The native TypeScript literal serializer escapes only double
-  quotes. Only two cases were reproduced as a problem: a line feed breaks the `.d.ts` output
-  (unterminated string literal) and a backslash breaks it or changes the literal's meaning. The other
-  characters (tab, U+007F, C1 controls, U+2028, U+2029) did not break the formatter in the probes; the
-  profile rejects them as a conservative choice, not because a failure was shown.
+## Build configuration (`build.ts`)
 
-Metadata fields (`$description`, `$deprecated`) are not checked. Other gaps of the gate are listed under
-"Requirements for Task 13".
-
-## Transforms per output
-
-All three outputs use the same value transforms, taken from the Style Dictionary `css` transform
-group (everything except the attribute and name transforms, for example `time/seconds`, `size/rem`,
-`color/css`, `fontFamily/css`). Only the name transform differs: `name/kebab` for the CSS and JSON
-outputs, `name/pascal` for the declarations.
-
-| Output | Format | Color transform |
-| --- | --- | --- |
-| `tokens.css` | `css/variables` | `color/css` |
-| `tokens.json` | `json/nested` | `color/css` |
-| `tokens.d.ts` | `typescript/es6-declarations` with `outputStringLiterals: true` | `color/css` |
-
-## Measured cases
-
-This table covers: color conversion by transform, the `hex` fallback, `none` components, JSON without a
-color transform, shared value transforms for a duration and a font list, a dropped `$ref` token, the
-declaration literal option, and alias error messages. Anything not in it and not in the list below
-was not measured. Every row is demonstrated by the test named in the last column (all in
-`rehearsal.test.ts`); results are the exact strings found.
-
-| Input token | Transform and output | Measured result | Test |
+| Output | Format | Name transform | Value transforms |
 | --- | --- | --- | --- |
-| oklch `[0.6, 0.1, 250]`, opaque | `color/css`, CSS | `#4f84ba` | color/css writes oklch ... |
-| oklch `[0.6, 0.1, 250]`, alpha 0.5 | `color/css`, CSS | `rgba(79, 132, 186, 0.5)` | color/css writes oklch ... |
-| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 (`color.neutral.translucent`) | `color/css`, the resolved token (the test checks the flat token, not the three outputs) | `rgba(26, 26, 26, 0.5)` | alias chain resolves ... |
-| Display P3 `[1, 0, 0]`, alpha 0.5, no `hex`, out of sRGB gamut | `color/css`, CSS | `rgba(255, 11, 12, 0.5)` | color/css on an out-of-gamut Display P3 ... |
-| Display P3 `[1, 0, 0]`, alpha 0.5, `hex: '#123456'` | `color/css`, CSS | `#123456` (alpha lost) | color/css uses the hex fallback only ... |
-| sRGB `[1, 0, 0]`, `hex: '#123456'`, in gamut | `color/css`, CSS | `#ff0000` (`hex` ignored) | color/css uses the hex fallback only ... |
-| sRGB `[none, 0.5, 0.5]` | `color/css`, CSS | `#000000` | color/css with a "none" component ... |
-| Display P3 `[none, 0.5, 0.5]` | `color/css`, CSS | `#00807f` | color/css with a "none" component ... |
-| Display P3 `[1, 0, 0]`, alpha 0.5 | `color/hex` (not used by this rehearsal), CSS | `#ff0b0c80` | color/hex (the js group transform) ... |
-| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 | `color/hex`, CSS | `#1a1a1a80` | color/hex (the js group transform) ... |
-| Display P3 `[1, 0, 0]`, alpha 0.5 | no color transform, `json/nested` | the structured object, unchanged | JSON built without a color transform ... |
-| duration `{ value: 250, unit: ms }` | shared transforms, CSS, JSON, `.d.ts` | `0.25s` in CSS and JSON, the same string as a literal type in `.d.ts` | a duration and a font list read the same ... |
-| fontFamily `["Example Sans", "sans-serif"]` | shared transforms, CSS, JSON, `.d.ts` | one identical string in CSS and JSON, the same string as a literal type in `.d.ts` | a duration and a font list read the same ... |
-| token with `$ref: '#/a/$value'` | Style Dictionary directly, CSS | token dropped, no error | a $ref token is dropped ... |
-| `dimension` `{ value: 4, unit: px }` | `typescript/es6-declarations`, `outputStringLiterals` true or false | `"4px"` literal or `string` | typescript/es6-declarations with outputStringLiterals ... |
-| circular alias, missing alias target | build, verbose log | errors naming `{a}` and `{nope.target}` | circular alias fails ..., missing alias target fails ... |
+| `tokens.css` | `css/variables` | `name/kebab` | `valueTransforms` (`build.ts:17`) |
+| `tokens.json` | `json/nested` | `name/kebab` | `valueTransforms` |
+| `tokens.d.ts` | `typescript/es6-declarations`, `outputStringLiterals: true` | `name/pascal` | `valueTransforms` |
 
-Measured outside the table, one test each: the CSS, JSON and declaration values of the eight tokens of
-the three layers agree (`css, json and d.ts carry equivalent values ...`, with a 1/255 alpha
-tolerance, which also checks that the TypeScript consumer compiles and reads them); the `4px`
-dimension of the table row is the only dimension measured by itself; the `typescript/es6-declarations`
-literal row is in the table. The message of the default (non-verbose) log, which does not name the
-token, was seen in a manual probe and is not covered by any test: the tests run only with verbose
-logging (`build.ts` sets it).
+`valueTransforms` is the Style Dictionary `css` transform group without the `attribute/` and `name/`
+transforms (`build.ts:17`); `buildTokens` sets `log.verbosity` to `verbose` (`build.ts:51-52`).
 
-## Requirements for Task 13
+## A. Measured cases: Style Dictionary 5.8.1 called directly (no gate, `log.verbosity` `silent`)
 
-The rehearsal gate is deliberately not widened. The real pipeline must close these points; for each,
-the evidence here and whether the current tests cover it. The evidence for the points below that say "not covered" comes from reproductions made in code review, not from tests in this suite:
+These tests build with `rawBuild` (`rehearsal.test.ts:308-318`) or, for the last row, an equivalent
+inline call (`:376-391`); both set `log.verbosity` to `silent` (`:313`, `:384`). Each row's result is
+the exact string the test asserts with `toContain`, the regular expression it asserts with `toMatch`,
+or the object where the row says so.
 
-- Duplicate JSON keys must be detected before `JSON.parse`, which keeps only the last one: an
-  extension or `$ref` that is overwritten by a later duplicate key passes the gates and never reaches
-  Style Dictionary. Use a streaming parser or a dedicated duplicate-key check. Not covered by tests.
-- `assertProfile` alone does not traverse arrays outside `$value`, nor `$extensions` inside objects or
-  arrays held by `$value`. The gate relies on the Ajv schema for those places (it rejected the samples
-  tried). Not covered by a test here.
-- Metadata fields (`$description`, `$deprecated`) are not checked by the gate; a line break in
-  `$description` passes. Covered by a test that shows it passes.
-- An alias to a token that has a non-empty `$extensions` is rejected at the target, not at the alias.
-  Not covered by a test.
-- Pointer-like text (for example `#/a`) in the string value of a token with no `$type` stays literal.
-  Not covered by a test.
-- A string with an alias embedded after other text (`prefix-{a}`) is interpolated by Style Dictionary.
-  Not covered by a test.
-- Strings: the profile rejects a backslash, C0 controls, U+007F, C1 controls (U+0080 to U+009F),
-  U+2028 and U+2029 in names and in string values, including strings inside font lists. This is a
-  known limit of the native TypeScript literal serializer, which only escapes double quotes. Covered by
-  tests (one-item list ending in a backslash, a backslash followed by `n`, U+0085, U+009F, U+2028,
-  U+2029, a name, and a clean list equal across the outputs).
+| Input token | Transforms, format | Exact result | Test and what it checks |
+| --- | --- | --- | --- |
+| oklch `[0.6, 0.1, 250]`, no alpha | `color/css`, `css/variables` | `--c: #4f84ba;` | `:323-328`, the CSS line |
+| oklch `[0.6, 0.1, 250]`, alpha 0.5 | `color/css`, `css/variables` | `--c: rgba(79, 132, 186, 0.5);` | `:323-328`, the CSS line |
+| Display P3 `[1, 0, 0]`, alpha 0.5, no `hex` | `color/css`, `css/variables` | `--c: rgba(255, 11, 12, 0.5);` | `:330-333`, the CSS line |
+| Display P3 `[1, 0, 0]`, alpha 0.5, `hex: '#123456'` | `color/css`, `css/variables` | `--c: #123456;` | `:343-352`, the CSS line |
+| sRGB `[1, 0, 0]`, `hex: '#123456'` | `color/css`, `css/variables` | `--c: #ff0000;`, and `123456` absent | `:343-352`, the CSS text |
+| sRGB `[none, 0.5, 0.5]` | `color/css`, `css/variables` | `--c: #000000;` | `:354-359`, the CSS line |
+| Display P3 `[none, 0.5, 0.5]` | `color/css`, `css/variables` | `--c: #00807f;` | `:354-359`, the CSS line |
+| Display P3 `[1, 0, 0]`, alpha 0.5 | `color/hex`, `css/variables` | `--c: #ff0b0c80;` | `:335-341`, the CSS line |
+| sRGB `[0.1, 0.1, 0.1]`, alpha 0.5 | `color/hex`, `css/variables` | `--c: #1a1a1a80;` | `:335-341`, the CSS line |
+| Display P3 `[1, 0, 0]`, alpha 0.5 | `attribute/cti` only, `json/nested` | object equal to the input `$value` | `:361-368`, the parsed JSON |
+| same input | `color/css`, `css/variables` | text without `display-p3` | `:361-368`, the CSS text |
+| `a` dimension 1px, `b` with `$ref: '#/a/$value'` | `size/rem`, `css/variables` | `--a:` present, `--b` absent, build resolves | `:370-374`, the CSS text |
+| dimension `{ value: 4, unit: px }` | `size/rem`, `typescript/es6-declarations`, `outputStringLiterals: true` | `/export const D\s*:\s*"4px";/` | `:376-391`, the declaration line |
+| same input | same, `outputStringLiterals: false` | `/export const D\s*:\s*string;/` | `:376-391`, the declaration line |
 
-## Tests
+`color/hex` is not in `valueTransforms` (`build.ts:17`).
 
-The tests build into a fresh directory under the OS temp dir on every run, check that the three
-outputs were emitted by that build, and read only that directory. They do not share `dist/` with the
-package typecheck, which writes `dist/`.
+## A. Measured cases: `buildTokens` (gate, then Style Dictionary, `log.verbosity` `verbose`)
+
+| Input | Exact result | Test and what it checks |
+| --- | --- | --- |
+| the three token files | `dialog.backdrop.color` and `color.overlay.scrim` keep their alias in `original.$value`; `color.neutral.translucent` (sRGB `[0.1, 0.1, 0.1]`, alpha 0.5) and both aliases resolve to `rgba(26, 26, 26, 0.5)` | `:41-57`, the resolved flat tokens returned by `buildTokens`, not the output files |
+| the three token files | the files `tokens.css`, `tokens.json`, `tokens.d.ts` exist in the fresh directory with mtime at least the build start minus 2 s; the JSON has at least 8 entries; CSS and `.d.ts` have the same count as the JSON; each JSON value equals the CSS and `.d.ts` value (colors parsed, alpha tolerance 1/255) | `:104-131`, a comparison between the three files |
+| the three token files | `consumer/dialog.css` references exactly `--dialog-backdrop-color` and `--dialog-padding`, both present in the CSS file | `:133-137` |
+| the three token files | `consumer/use-tokens.ts` run against the built files returns the two values it reads from the JSON (`dialog.backdrop.color`, `dialog.padding`), equal to the two CSS variables; `tsc --noEmit` passes on it plus `tokens.d.ts` (it references two declaration types) | `:139-155` |
+| circular alias `a -> b -> c -> a` | rejection matching `Circular definition cycle for {a} => {a}, {b}, {c}, {a}` | `:60-69` |
+| `a` aliasing `{nope.target}` | rejection matching `{a} tries to reference {nope.target}, which is not defined` | `:71-76` |
+| duration `{ value: 250, unit: ms }` | JSON `"0.25s"` (a string), CSS value equal to it, `.d.ts` literal `"0.25s"` | `:283-304` |
+| fontFamily `["Example Sans", "sans-serif"]` | JSON value is a string, CSS value equal to it, `.d.ts` literal equal to its `JSON.stringify` | `:283-304` |
+
+The test setup builds into a new directory under `os.tmpdir()` and asserts it is empty before the
+build (`:20-38`).
+
+## A. Measured cases: the gate (Ajv schema check, then `assertProfile`)
+
+| Input | Exact result | Test |
+| --- | --- | --- |
+| the three token files | schema: no errors; `assertProfile`: no throw | `:162-166` |
+| color `srgb` `[0.1, 0.1, 0.1]`, alpha 0.5 | schema: no errors | `:168-170` |
+| component 1.5; colorSpace `cmyk`; alpha 1.5; string `'#1a1a1a'` | schema: errors (each) | `:172-176` |
+| token with `$ref`; token with `$extensions` `com.example.tool` | schema: no errors (each) | `:179-184` |
+| `$ref` token at `group.b` | `buildTokens` rejects with `profile violation at token "group.b": uses $ref`; no output directory | `:186-191` |
+| `$extensions` `com.example.tool` at `x.y` | rejects naming `x.y`; no output directory | `:193-198` |
+| `$ref` inside a color component | `assertProfile` throws naming `c` | `:200-202` |
+| root keys `sets` and `resolutionOrder` | `assertProfile` throws (reserved at the root) | `:203` |
+| `$extensions` `com.example.tool` at `outer.group.$root` | schema: no errors; `buildTokens` rejects naming `outer.group.$root` | `:208-215` |
+| `$ref` at `g.$root` | `assertProfile` throws naming `g.$root` | `:213` |
+| `$extends: '#/base'` at the root; `$extends: '{base}'` in group `derived` | schema: no errors; `buildTokens` rejects naming `(root)` and `derived` | `:217-224` |
+| `$extends: '#/base'` in group `derived` | `assertProfile` throws naming `derived` | `:225` |
+| fontFamily string with LF | schema: no errors; `buildTokens` rejects naming `font.body` | `:229-233` |
+| font list item with U+0007 | rejects naming `font.body` | `:234-235` |
+| name with LF | rejects (name rule) | `:236-237` |
+| font lists: one item ending in a backslash; backslash followed by `n`; U+0085; U+009F; U+2028; U+2029 | schema: no errors (each); `buildTokens` rejects naming `font.body` (each) | `:241-256` |
+| name with U+2028 | rejects (name rule) | `:257` |
+| font list `["Example Sans", "sans-serif"]` | builds; CSS value equals the JSON value; `.d.ts` literal equals its `JSON.stringify` | `:260-266` |
+| `$description` with LF | `assertProfile`: no throw (the character rule is not applied to `$description`) | `:269-272` |
+| `$root` without extensions, a font list, a duration | schema: no errors; `assertProfile`: no throw | `:274-277` |
+| `$root` with empty `$extensions` | `assertProfile`: no throw | `:278` |
+
+## B. Observed in review or by manual probe, NOT covered by a test
+
+- Code reading: the rule in `profile.ts:105-107` also rejects the root name `modifiers` and, by code
+  point, U+007F and the C0 controls other than LF and U+0007 (TAB and CR included); no test feeds these
+  inputs to the gate.
+- Manual probe of the native `typescript/es6-declarations` output with `outputStringLiterals: true`,
+  without the gate: a font list item with LF or with CR (U+000D) and a one-item list ending in a
+  backslash failed with `Unterminated string literal`; the items `bad\name` and `bad\nname` (each with
+  one backslash) were written unescaped, and the parsed literal held a line feed in both. These are the
+  reproduced breakages. TAB, U+007F, U+0085, U+009F, U+2028, U+2029, U+0000, U+0007 and U+001F did not
+  make the formatter fail in the probes; the profile rejects them as a conservative choice.
+- Manual probe with the default log level: both alias errors (circular, missing target) reported
+  `Some token references (1) could not be found.` without naming the token. The tests use `verbose`.
+- Manual probe and code review: with `$extends: '#/base'` or `$extends: '{base}'` on group `derived`,
+  Style Dictionary 5.8.1 built only `--base-a`, with no inherited token under `derived`. The tests check
+  only that the gate rejects both spellings (`:217-227`).
+- Code review (round 1): `schema/format-2025.10.json` is byte-identical to the official file.
+- Code review (round 2): `assertProfile` does not traverse arrays outside `$value` nor `$extensions`
+  inside objects or arrays held by `$value`; Ajv rejected the samples tried there.
+
+## C. Requirements for Task 13
+
+- Detect duplicate JSON keys before `JSON.parse`, which keeps the last one (review reproduced an
+  overwritten extension passing the gate).
+- Cover the traversal places listed in B (arrays outside `$value`, `$extensions` inside `$value`) in the
+  pipeline's own check or by test.
+- Decide and check a policy for metadata fields (`$description`, `$deprecated`).
+- Handle an alias to a token with a non-empty `$extensions` (review: rejected at the target, not at the
+  alias).
+- Handle pointer-like text (for example `#/a`) in the string value of a token with no `$type` (review:
+  stays literal).
+- Handle an alias embedded after other text (`prefix-{a}`) (review: interpolated by Style Dictionary).
+- Add an explicit test for U+007F (DEL) and the other B-listed characters if the character rule is kept.
+
+## Commands
 
 From the repository root:
 

@@ -98,66 +98,62 @@ desenvolvimento da raiz:
 
 ### Perfil DTCG adotado
 
-Perfil: **DTCG Format Module 2025.10, sem o Resolver Module e sem extensões próprias**. Os tokens são
-escritos em JSON conforme o formato estável (`$type`, `$value`, `$description`, `$extensions`,
-aliases `{grupo.token}`) e validados contra o schema oficial
-<https://www.designtokens.org/schemas/2025.10/format.json>. Fonte do perfil:
-<https://www.designtokens.org/tr/2025.10/>, consultada em 2026-12-26. O Style Dictionary 5.8.1
-consome esse formato; o perfil não depende de transformações que não estejam no Style Dictionary
-instalado.
+Rótulos: **A** = caso medido, com o teste que o demonstra (linhas de
+`spike/dtcg-rehearsal/rehearsal.test.ts`); **B** = observado em revisão ou em sondagem manual, NÃO
+coberto por teste; **C** = requisito para a Tarefa 13. As tabelas de casos medidos estão no
+README do ensaio (`spike/dtcg-rehearsal/README.md`).
 
-O Ajv valida apenas o **formato** (schema 2025.10). O schema aceita `$ref`, `$extends` e `$extensions`
-de qualquer fabricante, então as regras do **perfil** são verificadas à parte, antes do build, por
-`assertProfile` no ensaio, que nomeia o caminho do token (inclusive `$root`). Rejeita: os nomes
-`resolutionOrder`, `sets` e `modifiers` na raiz (nomes do Resolver Module, reservados pelo projeto de
-propósito porque o perfil não tem Resolver, mesmo que o Format permitisse um grupo com esse nome);
-`$ref` (JSON Pointer) em qualquer lugar, inclusive dentro de um valor; `$extends` em qualquer forma,
-na raiz e em grupos, porque a herança de grupo não é suportada até o pipeline suportá-la (a revisão
-reproduziu que o Style Dictionary 5.8.1 monta o grupo sem os tokens herdados; nenhum teste cobre isso); `$extensions`
-não vazio em qualquer nó, `$root` incluído (lista permitida vazia); e barra invertida, caractere de
-controle (C0, U+007F, C1) ou U+2028/U+2029 em nome ou em valor de texto, inclusive em listas de fontes,
-o serializador de literais TypeScript nativo só escapa aspas duplas e só foram reproduzidos como problema o LF (literal não terminado) e a barra invertida; os demais caracteres não quebraram o formatador nas sondagens e são rejeitados por escolha conservadora do perfil. Campos de
-metadados (`$description`, `$deprecated`) não são verificados. As demais lacunas do portão (chaves JSON
-duplicadas, arrays fora de `$value`, `$extensions` dentro de `$value`, alias para extensão, texto
-parecido com ponteiro sem `$type`, alias embutido `prefix-{a}`) estão em "Requirements for Task 13" no
-README do ensaio, para a Tarefa 13 fechar; o Style Dictionary 5.8.1 descarta sem erro um token
-escrito com `$ref`, por isso o portão roda antes do build.
+**C.** O pipeline da Tarefa 13 adota o perfil **DTCG Format Module 2025.10, sem o Resolver Module e
+sem extensões próprias**, validado contra o schema <https://www.designtokens.org/schemas/2025.10/format.json>
+(fonte: <https://www.designtokens.org/tr/2025.10/>, consultada em 2026-12-26), com Style Dictionary
+5.8.1 e Ajv 8.20.0.
 
-Ensaio (`spike/dtcg-rehearsal`, Style Dictionary 5.8.1, schema 2025.10 vendorizado e validado com
-Ajv 8.20.0): cor com alfa estruturado, cadeia de alias em três camadas e saídas CSS, JSON e `.d.ts`
-funcionam. As três saídas usam os mesmos transforms de valor (os do grupo `css`, sem os de atributo e
-nome); só o transform de nome muda (`name/kebab` em CSS e JSON, `name/pascal` nas declarações). O
-formato nativo `typescript/es6-declarations` com `outputStringLiterals: true` gera os tipos literais
-e é o usado. O Style Dictionary não valida contra o schema. A tabela cobre conversão de cor por transform, `hex` de fallback, componente `none`,
-JSON sem transform de cor, transforms compartilhados para duração e lista de fontes, token `$ref`
-descartado e mensagens de erro de alias; o que não está nela nem na frase após a tabela não foi medido.
-Cada linha é demonstrada por teste em `spike/dtcg-rehearsal/rehearsal.test.ts` (nomes na tabela do README do
-ensaio):
+**A.** Casos medidos selecionados (Style Dictionary 5.8.1 chamado direto, log `silent`, exceto as
+duas últimas linhas, que passam por `buildTokens` com log `verbose`):
 
-| Entrada | Transform e saída | Resultado medido |
-| --- | --- | --- |
-| oklch `[0.6, 0.1, 250]`, opaco | `color/css`, CSS | `#4f84ba` |
-| oklch `[0.6, 0.1, 250]`, alfa 0,5 | `color/css`, CSS | `rgba(79, 132, 186, 0.5)` |
-| sRGB `[0.1, 0.1, 0.1]`, alfa 0,5 | `color/css`, token resolvido (o teste confere o token plano, não as três saídas) | `rgba(26, 26, 26, 0.5)` |
-| Display P3 `[1, 0, 0]`, alfa 0,5, sem `hex`, fora do gamut sRGB | `color/css`, CSS | `rgba(255, 11, 12, 0.5)` |
-| Display P3 `[1, 0, 0]`, alfa 0,5, `hex: '#123456'` | `color/css`, CSS | `#123456` (alfa perdido) |
-| sRGB `[1, 0, 0]`, `hex: '#123456'`, dentro do gamut | `color/css`, CSS | `#ff0000` (`hex` ignorado) |
-| sRGB `[none, 0.5, 0.5]` | `color/css`, CSS | `#000000` |
-| Display P3 `[none, 0.5, 0.5]` | `color/css`, CSS | `#00807f` |
-| Display P3 `[1, 0, 0]`, alfa 0,5 | `color/hex` (grupo `js`, não usado no ensaio), CSS | `#ff0b0c80` |
-| sRGB `[0.1, 0.1, 0.1]`, alfa 0,5 | `color/hex`, CSS | `#1a1a1a80` |
-| Display P3 `[1, 0, 0]`, alfa 0,5 | sem transform de cor, `json/nested` | objeto estruturado preservado |
-| duração `{ value: 250, unit: ms }` | transforms compartilhados, CSS, JSON e `.d.ts` | `0.25s` em CSS e JSON, mesma string como tipo literal no `.d.ts` |
-| fontFamily `["Example Sans", "sans-serif"]` | transforms compartilhados, CSS, JSON e `.d.ts` | mesma string em CSS e JSON, literal igual no `.d.ts` |
-| token com `$ref` | Style Dictionary direto, CSS | token descartado, sem erro |
-| alias circular, alvo de alias ausente | build com log verbose | erros que nomeiam `{a}` e `{nope.target}` |
+| Entrada | Transform e formato | Resultado exato | Teste e o que confere |
+| --- | --- | --- | --- |
+| oklch `[0.6, 0.1, 250]`, sem alfa | `color/css`, `css/variables` | `--c: #4f84ba;` | `:323-328`, a linha CSS |
+| oklch `[0.6, 0.1, 250]`, alfa 0,5 | `color/css`, `css/variables` | `--c: rgba(79, 132, 186, 0.5);` | `:323-328`, a linha CSS |
+| Display P3 `[1, 0, 0]`, alfa 0,5, sem `hex` | `color/css`, `css/variables` | `--c: rgba(255, 11, 12, 0.5);` | `:330-333`, a linha CSS |
+| Display P3 `[1, 0, 0]`, alfa 0,5, `hex: '#123456'` | `color/css`, `css/variables` | `--c: #123456;` | `:343-352`, a linha CSS |
+| sRGB `[1, 0, 0]`, `hex: '#123456'` | `color/css`, `css/variables` | `--c: #ff0000;`, sem `123456` | `:343-352`, o texto CSS |
+| sRGB `[none, 0.5, 0.5]` | `color/css`, `css/variables` | `--c: #000000;` | `:354-359`, a linha CSS |
+| Display P3 `[none, 0.5, 0.5]` | `color/css`, `css/variables` | `--c: #00807f;` | `:354-359`, a linha CSS |
+| Display P3 `[1, 0, 0]`, alfa 0,5 | só `attribute/cti`, `json/nested` | objeto igual ao `$value` de entrada | `:361-368`, o JSON lido |
+| `a` dimensão 1px, `b` com `$ref: '#/a/$value'` | `size/rem`, `css/variables` | `--a:` presente, `--b` ausente, build sem rejeição | `:370-374`, o texto CSS |
+| dimensão `{ value: 4, unit: px }` | `typescript/es6-declarations`, `outputStringLiterals` `true` / `false` | `/export const D\s*:\s*"4px";/` / `/export const D\s*:\s*string;/` | `:376-391`, a linha da declaração |
+| os três arquivos de tokens | `buildTokens` | os três arquivos existem, gerados por este build; o JSON tem ao menos 8 entradas; cada valor do JSON é igual ao do CSS e ao do `.d.ts` (cores com tolerância de alfa 1/255) | `:104-131`, comparação entre os três arquivos, não um consumidor em execução |
+| os três arquivos de tokens | `buildTokens` | o consumidor TypeScript lê dois valores do JSON, iguais às duas variáveis CSS, e passa em `tsc --noEmit` com `tokens.d.ts` | `:139-155` |
 
-Medido fora da tabela, um teste cada: os valores dos oito tokens das três camadas coincidem em CSS, JSON e
-`.d.ts` (teste `css, json and d.ts carry equivalent values ...`, que também compila o consumidor
-TypeScript); a dimensão `4px` e a opção de literais de `typescript/es6-declarations` (teste
-`typescript/es6-declarations with outputStringLiterals ...`). A mensagem do log padrão, que não nomeia o
-token (só o log `verbose` o faz), foi vista em sondagem manual e nenhum teste a cobre: os testes só
-usam o log verbose.
+**A.** O portão (schema, depois `assertProfile`) rejeita antes do Style Dictionary, nomeando o caminho,
+as entradas listadas no README do ensaio: `$ref` (`:186-191`, `:200-202`, `:213`), `$extensions`
+`com.example.tool` (`:193-198`, `:208-215`), `sets` e `resolutionOrder` na raiz (`:203`), `$extends`
+nas duas grafias (`:217-225`), LF, U+0007, barra invertida, U+0085, U+009F, U+2028 e U+2029 em valor ou
+nome (`:229-257`). O schema sozinho aceita `$ref`, `$extensions` `com.example.tool`, `$extends` e os
+valores de texto desses testes (`:179-184`, `:211`, `:221-222`, `:232`, `:254`). `assertProfile` não
+rejeita `$description` com LF (`:269-272`).
+
+**B.** Sondagem manual do formato `typescript/es6-declarations` com `outputStringLiterals: true`, sem o
+portão: LF, CR (U+000D) e uma lista de um item terminada em barra invertida fizeram o formatador falhar
+com `Unterminated string literal`; a barra invertida seguida de `n` foi escrita sem escape e o literal
+lido passou a conter uma quebra de linha. Essas são as quebras reproduzidas. TAB, U+007F, U+0085,
+U+009F, U+2028, U+2029, U+0000, U+0007 e U+001F não fizeram o formatador falhar nas sondagens; o perfil
+os rejeita por escolha conservadora. Pela leitura de `profile.ts:105-107`, a regra também rejeita
+`modifiers` na raiz, U+007F, TAB e CR, sem teste que os exercite.
+
+**B.** Sondagem manual com o log padrão: os dois erros de alias (circular e alvo ausente) informaram
+`Some token references (1) could not be found.` sem nomear o token; os testes de alias usam o log
+`verbose` (`build.ts:51-52`).
+
+**B.** Sondagem manual e revisão: com `$extends: '#/base'` ou `$extends: '{base}'`, o Style Dictionary
+5.8.1 gerou só `--base-a`, sem token herdado no grupo derivado; os testes conferem só a rejeição pelo
+portão (`:217-227`).
+
+**C.** Requisitos para a Tarefa 13, detalhados no README do ensaio: chaves JSON duplicadas detectadas
+antes do `JSON.parse`; arrays fora de `$value` e `$extensions` dentro de `$value`; política de
+metadados (`$description`, `$deprecated`); alias para token com extensão; texto parecido com ponteiro
+em token sem `$type`; alias embutido `prefix-{a}`; teste explícito de U+007F.
 
 ### Instalação e licenças
 
