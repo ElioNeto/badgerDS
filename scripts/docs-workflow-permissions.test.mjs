@@ -1,179 +1,86 @@
-// Asserts the per-job permissions of .github/workflows/docs.yml with a strict, fail-closed reader.
+// Asserts the per-job permissions and checkouts of .github/workflows/docs.yml on the parsed
+// workflow (yaml 2.9.1, strict: duplicate keys, parse errors and warnings, anchors and aliases fail).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isAlias, parseDocument, visit } from 'yaml';
 
 const real = readFileSync(fileURLToPath(new URL('../.github/workflows/docs.yml', import.meta.url)), 'utf8');
 
-// Strict reader for the YAML subset the workflow uses, with no dependency. It fails closed: any
-// form it cannot read with confidence (flow maps, anchors, aliases, merge or complex keys,
-// expressions, write-all/read-all, duplicate keys, tabs, odd or unexpected indentation, a
-// permissions/scope key or a checkout outside the places it parses) throws instead of being skipped.
+// https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#permissions
+const SCOPES = new Set([
+  'actions',
+  'attestations',
+  'checks',
+  'contents',
+  'deployments',
+  'discussions',
+  'id-token',
+  'issues',
+  'models',
+  'packages',
+  'pages',
+  'pull-requests',
+  'repository-projects',
+  'security-events',
+  'statuses',
+]);
+const LEVELS = new Set(['read', 'write', 'none']);
 
-/** @returns {never} */
-function fail(n, why) {
-  throw new Error(`docs.yml line ${n}: ${why}`);
-}
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// Removes a trailing comment (a # at the start or after whitespace, outside quotes).
-function stripComment(s) {
-  let q = null;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) {
-      if (c === q) q = null;
-    } else if (c === '"' || c === "'") q = c;
-    else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) return s.slice(0, i).trimEnd();
-  }
-  return s.trimEnd();
-}
-
-const KEY = /^(["']?)([A-Za-z0-9_.-]+)\1\s*:(?:\s+(.*))?$/;
-const unquote = (v) => (/^(["'])(.*)\1$/.exec(v)?.[2] ?? v);
-
-// Lines that carry structure: no blanks, no comments, no block scalar content.
-function structuralLines(text) {
-  const out = [];
-  let scalar = null; // indent of the key that opened a block scalar
-  text.split('\n').forEach((raw, i) => {
-    const n = i + 1;
-    const line = raw.replace(/\r$/, '');
-    const indent = line.length - line.replace(/^ +/, '').length;
-    const rest = line.slice(indent);
-    if (scalar !== null) {
-      if (rest.trim() === '' || indent > scalar) return;
-      scalar = null;
-    }
-    if (rest.trim() === '' || rest.trimStart().startsWith('#')) return;
-    if (/^[ \t]*\t/.test(line)) fail(n, 'tab in indentation');
-    if (indent % 2) fail(n, 'odd indentation');
-    const t = stripComment(rest);
-    if (/^\?(\s|$)/.test(t) || /^(-\s+)*<<\s*:/.test(t)) fail(n, 'complex or merge key is not supported');
-    if (/^(-\s+)*(&|\*)\S/.test(t) || /:\s+(&|\*)\S/.test(t)) fail(n, 'anchor or alias is not supported');
-    if (/^(-\s+)*(["']?)[A-Za-z0-9_.-]+\2\s*:\s*[|>][-+0-9]*$/.test(t)) scalar = indent;
-    out.push({ n, indent, text: t });
+function load(text) {
+  const doc = parseDocument(text, { uniqueKeys: true, merge: false, prettyErrors: true });
+  const problems = [...doc.errors, ...doc.warnings].map((e) => e.message);
+  if (problems.length) throw new Error(`docs.yml YAML error: ${problems.join('; ')}`);
+  visit(doc, {
+    Node(_key, node) {
+      if (isAlias(node) || ('anchor' in node && node.anchor)) throw new Error('docs.yml: anchor or alias is not supported');
+    },
   });
-  return out;
+  const wf = doc.toJS({ maxAliasCount: 0 });
+  if (!isPlainObject(wf)) throw new Error('docs.yml: the workflow must be a mapping');
+  return wf;
 }
 
-// Index just past the lines nested under ls[i].
-function end(ls, i) {
-  let j = i + 1;
-  while (j < ls.length && ls[j].indent > ls[i].indent) j++;
-  return j;
-}
-
-function key(l, what) {
-  const m = KEY.exec(l.text);
-  if (!m) fail(l.n, `expected a ${what} key, got "${l.text}"`);
-  return { name: m[2], value: m[3] ?? '' };
-}
-
-function readPermissions(ls, i, used) {
-  const l = ls[i];
-  used.add(l.n);
-  const { value } = key(l, 'permissions');
-  if (/^(["']?)(read-all|write-all)\1$/.test(value)) fail(l.n, `permissions: ${unquote(value)} is not accepted`);
-  if (value !== '') fail(l.n, `unsupported permissions form "${value}" (only a block map is read)`);
-  /** @type {Record<string, string>} */
-  const p = {};
-  const stop = end(ls, i);
-  if (stop === i + 1) fail(l.n, 'empty permissions block');
-  for (let j = i + 1; j < stop; j++) {
-    const e = ls[j];
-    if (e.indent !== l.indent + 2) fail(e.n, 'unexpected indentation in permissions block');
-    const m = /^(["']?)([a-z-]+)\1\s*:\s+(["']?)(read|write|none)\3$/.exec(e.text);
-    if (!m) fail(e.n, `unsupported permission entry "${e.text}"`);
-    if (m[2] in p) fail(e.n, `duplicate permission key ${m[2]}`);
-    p[m[2]] = m[4];
-    used.add(e.n);
+// A permissions value as a mapping of known scopes; undefined means "not declared".
+function permissions(where, value) {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    throw new Error(`${where}: permissions must be a mapping of scopes, got ${JSON.stringify(value)}`);
   }
-  return p;
-}
-
-function readCheckouts(ls, i, used) {
-  const steps = ls[i];
-  if (key(steps, 'steps').value !== '') fail(steps.n, 'steps must be a block sequence');
-  const out = [];
-  const stop = end(ls, i);
-  for (let j = i + 1; j < stop; j = end(ls, j)) {
-    const item = ls[j];
-    if (item.indent !== steps.indent + 2 || !item.text.startsWith('- ')) fail(item.n, 'unexpected step layout');
-    // The step's own keys: the item line (after "- ") and lines at item indent + 2.
-    const props = [{ ...item, text: item.text.slice(2), indent: item.indent + 2 }];
-    const last = end(ls, j);
-    for (let k = j + 1; k < last; k++) if (ls[k].indent === item.indent + 2) props.push({ ...ls[k], idx: k });
-    props[0].idx = j;
-    const usesLines = props.filter((p) => KEY.exec(p.text)?.[2] === 'uses');
-    if (usesLines.length > 1) fail(usesLines[1].n, 'duplicate uses key');
-    const uses = usesLines[0];
-    if (!uses || !/^actions\/checkout@/.test(unquote(KEY.exec(uses.text)?.[3] ?? ''))) continue;
-    used.add(uses.n);
-    const withs = props.filter((p) => KEY.exec(p.text)?.[2] === 'with');
-    if (withs.length > 1) fail(withs[1].n, 'duplicate with key');
-    let persist = null;
-    if (withs.length) {
-      const w = withs[0];
-      if (key(w, 'with').value !== '') fail(w.n, 'checkout with: must be a block map');
-      for (let k = w.idx + 1; k < end(ls, w.idx); k++) {
-        if (ls[k].indent !== w.indent + 2) fail(ls[k].n, 'unexpected indentation in checkout with');
-        const { name, value } = key(ls[k], 'input');
-        if (name !== 'persist-credentials') continue;
-        if (persist !== null) fail(ls[k].n, 'duplicate persist-credentials');
-        persist = value;
-        used.add(ls[k].n);
-      }
-    }
-    out.push({ n: item.n, persistCredentials: persist });
+  for (const [scope, level] of Object.entries(value)) {
+    if (!SCOPES.has(scope)) throw new Error(`${where}: unknown permission scope ${JSON.stringify(scope)}`);
+    if (!LEVELS.has(level)) throw new Error(`${where}: ${scope} must be read, write or none, got ${JSON.stringify(level)}`);
   }
-  return out;
+  return /** @type {Record<string, string>} */ (value);
 }
 
 function parseWorkflow(text) {
-  const ls = structuralLines(text);
-  const used = new Set();
-  const seen = new Set();
-  /** @type {Record<string, string> | null} */
-  let top = null;
-  /** @type {Record<string, { permissions: Record<string, string> | null, checkouts: { n: number, persistCredentials: string | null }[] }>} */
+  const wf = load(text);
+  const top = permissions('workflow', wf.permissions) ?? null;
+  if (!isPlainObject(wf.jobs)) throw new Error('docs.yml: jobs must be a mapping');
+  /** @type {Record<string, { permissions: Record<string, string> | null, checkouts: { persistCredentials: unknown }[] }>} */
   const jobs = {};
-  for (let i = 0; i < ls.length; i = end(ls, i)) {
-    const l = ls[i];
-    if (l.indent !== 0) fail(l.n, 'unexpected indentation at top level');
-    const { name, value } = key(l, 'top-level');
-    if (seen.has(name)) fail(l.n, `duplicate top-level key ${name}`);
-    seen.add(name);
-    if (name === 'permissions') top = readPermissions(ls, i, used);
-    if (name !== 'jobs') continue;
-    if (value !== '') fail(l.n, 'jobs must be a block map');
-    for (let j = i + 1; j < end(ls, i); j = end(ls, j)) {
-      const jl = ls[j];
-      if (jl.indent !== 2) fail(jl.n, 'unexpected indentation for a job');
-      const job = key(jl, 'job');
-      if (job.name in jobs) fail(jl.n, `duplicate job ${job.name}`);
-      if (job.value !== '') fail(jl.n, `job ${job.name} must be a block map`);
-      /** @type {(typeof jobs)[string]} */
-      const entry = { permissions: null, checkouts: [] };
-      jobs[job.name] = entry;
-      const props = new Set();
-      for (let k = j + 1; k < end(ls, j); k = end(ls, k)) {
-        const pl = ls[k];
-        if (pl.indent !== 4) fail(pl.n, `unexpected indentation in job ${job.name}`);
-        const p = key(pl, 'job property');
-        if (props.has(p.name)) fail(pl.n, `duplicate key ${p.name} in job ${job.name}`);
-        props.add(p.name);
-        if (p.name === 'permissions') entry.permissions = readPermissions(ls, k, used);
-        if (p.name === 'steps') entry.checkouts = readCheckouts(ls, k, used);
-      }
+  for (const [name, job] of Object.entries(wf.jobs)) {
+    if (!isPlainObject(job)) throw new Error(`${name}: job must be a mapping`);
+    const steps = job.steps ?? [];
+    if (!Array.isArray(steps)) throw new Error(`${name}: steps must be a sequence`);
+    const checkouts = [];
+    for (const step of steps) {
+      if (!isPlainObject(step)) throw new Error(`${name}: every step must be a mapping`);
+      if (step.uses === undefined) continue;
+      if (typeof step.uses !== 'string') throw new Error(`${name}: uses must be a string, got ${JSON.stringify(step.uses)}`);
+      if (!step.uses.trim().startsWith('actions/checkout')) continue;
+      if (step.with !== undefined && !isPlainObject(step.with)) throw new Error(`${name}: checkout with must be a mapping`);
+      checkouts.push({ persistCredentials: step.with?.['persist-credentials'] });
     }
+    jobs[name] = { permissions: permissions(name, job.permissions) ?? null, checkouts };
   }
-  // Anything that looks like permissions, a scope key or a checkout and was not read above.
-  for (const l of ls) {
-    if (used.has(l.n)) continue;
-    if (/\bpermissions\b/.test(l.text)) fail(l.n, 'permissions in a form or place that is not read');
-    if (/(^|[\s{,"'])(pages|id-token|contents)["']?\s*:/.test(l.text)) fail(l.n, 'permission scope outside a permissions block');
-    if (/actions\/checkout@/.test(l.text) || /persist-credentials/.test(l.text)) fail(l.n, 'checkout in a form that is not read');
-  }
+  // Independent cross-check: every raw occurrence must be a checkout step read above.
+  const raw = text.match(/actions\/checkout/g)?.length ?? 0;
+  const found = Object.values(jobs).reduce((n, j) => n + j.checkouts.length, 0);
+  if (raw !== found) throw new Error(`docs.yml: ${raw} occurrences of actions/checkout but ${found} checkout steps parsed`);
   return { top, jobs };
 }
 
@@ -199,7 +106,9 @@ function violations(text) {
     }
     if (job.checkouts.length && eff?.contents !== 'read') v.push(`${name}: checks out without contents: read`);
     for (const c of job.checkouts) {
-      if (c.persistCredentials !== 'false') v.push(`${name}: checkout must set persist-credentials: false`);
+      if (c.persistCredentials !== false && c.persistCredentials !== 'false') {
+        v.push(`${name}: checkout must set persist-credentials: false`);
+      }
     }
   }
   return v;
@@ -228,7 +137,7 @@ describe('docs.yml permissions', () => {
 
   it('every job that checks out has contents: read and persist-credentials: false', () => {
     for (const [name, job] of Object.entries(jobs)) {
-      for (const c of job.checkouts) expect(c.persistCredentials, name).toBe('false');
+      for (const c of job.checkouts) expect(c.persistCredentials, name).toBe(false);
       if (job.checkouts.length) expect((job.permissions ?? top)?.contents, name).toBe('read');
     }
     expect(Object.values(jobs).flatMap((j) => j.checkouts)).toHaveLength(3);
@@ -280,6 +189,10 @@ jobs:
           persist-credentials: false
 `;
 
+const CHECKOUT = 'actions/checkout@0000000000000000000000000000000000000000';
+// Appended to the last job's steps (deploy, in the fixture and in the real file).
+const extraCheckout = `      - name: >-\n          Checkout\n          again\n        uses: ${CHECKOUT}\n`;
+
 function mutate(from, to) {
   if (!base.includes(from)) throw new Error(`fixture anchor not found: ${from}`);
   return base.replace(from, to);
@@ -302,7 +215,7 @@ describe('workflow permissions checker fails closed', () => {
     [
       'build declares id-token: write in an inline map',
       mutate('  build:\n    runs-on: ubuntu-24.04\n', '  build:\n    runs-on: ubuntu-24.04\n    permissions: { contents: read, id-token: write }\n'),
-      /unsupported permissions form/,
+      /build: only deploy may have pages or id-token/,
     ],
     [
       'a job uses permissions: write-all',
@@ -333,32 +246,35 @@ describe('workflow permissions checker fails closed', () => {
     [
       'permissions from an expression',
       mutate(verifyPerms, '    permissions: ${{ fromJSON(vars.P) }}\n    steps:\n      - name: Checkout'),
-      /unsupported permissions form/,
+      /verify: permissions must be a mapping of scopes/,
     ],
     [
       'a duplicate permission key',
       mutate(deployPerms, '      contents: read\n      pages: write\n      id-token: write\n      pages: none\n'),
-      /duplicate/,
+      /YAML error: Map keys must be unique/,
     ],
     [
       'a duplicate job permissions block',
       mutate(verifyPerms, '    permissions:\n      contents: read\n    permissions:\n      pages: write\n    steps:\n      - name: Checkout'),
-      /duplicate/,
+      /YAML error: Map keys must be unique/,
     ],
     [
       'a tab in the indentation',
       mutate(deployPerms, '      contents: read\n\t     pages: write\n      id-token: write\n'),
-      /tab/,
+      /YAML error: Tabs/,
     ],
     [
       'an odd indentation in a permissions block',
       mutate(deployPerms, '      contents: read\n       pages: write\n      id-token: write\n'),
-      /indentation/,
+      /YAML error/,
     ],
     [
-      'job properties at a non-standard indentation',
-      mutate('  build:\n    runs-on: ubuntu-24.04\n', '  build:\n      permissions:\n        id-token: write\n      runs-on: ubuntu-24.04\n'),
-      /unexpected indentation in job build/,
+      'a job written at a non-standard (valid) indentation grants id-token',
+      base.replace(
+        /(?<=\n {2}build:\n)[\s\S]*?(?= {2}verify:)/,
+        (b) => `      permissions:\n        id-token: write\n${b.replace(/^(?=.)/gm, '  ')}`,
+      ),
+      /build: only deploy may have pages or id-token/,
     ],
     [
       'a quoted permission key and value',
@@ -371,9 +287,36 @@ describe('workflow permissions checker fails closed', () => {
         '      - uses: actions/checkout@0000000000000000000000000000000000000000\n        with:\n          persist-credentials: false\n',
         '      - { uses: actions/checkout@0000000000000000000000000000000000000000 }\n',
       ),
-      /checkout in a form that is not read/,
+      /deploy: checkout must set persist-credentials: false/,
     ],
+    [
+      'a fourth checkout after a multi-line name, without persist-credentials',
+      `${base}${extraCheckout}`,
+      /persist-credentials/,
+    ],
+    [
+      'a checkout with a folded uses scalar, without persist-credentials',
+      `${base}      - name: Checkout folded\n        uses: >-\n          ${CHECKOUT}\n`,
+      /persist-credentials/,
+    ],
+    [
+      'a checkout with a quoted uses, without persist-credentials',
+      `${base}      - uses: "${CHECKOUT}"\n`,
+      /persist-credentials/,
+    ],
+    ['a parse error', `${base}  broken: [\n`, /YAML error/],
+    [
+      'an actions/checkout occurrence that is not a parsed checkout step',
+      `${base}      - uses: some/action@0000000000000000000000000000000000000000\n        with:\n          ref: ${CHECKOUT}\n`,
+      /4 occurrences of actions\/checkout but 3 checkout steps parsed/,
+    ],
+    ['a uses that is not a string', `${base}      - uses: [${CHECKOUT}]\n`, /uses must be a string/],
   ];
+
+  it('rejects the real docs.yml with a fourth checkout after a multi-line name', () => {
+    expect(real.endsWith('\n')).toBe(true);
+    expect(() => assertWorkflow(`${real}${extraCheckout}`)).toThrow(/deploy: checkout must set persist-credentials: false/);
+  });
 
   it.each(rejected)('rejects: %s', (_name, text, message) => {
     expect(() => assertWorkflow(text)).toThrow(message);

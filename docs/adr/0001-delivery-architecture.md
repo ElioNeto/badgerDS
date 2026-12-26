@@ -49,6 +49,7 @@ exemplo, `corepack pnpm --version` e `corepack pnpm install --frozen-lockfile`. 
 | Provider do Vitest modo browser (`@vitest/browser-playwright`) | 5.1.2, alinhado ao Vitest, com `playwright` 1.66.1 | <https://www.npmjs.com/package/@vitest/browser-playwright> |
 | Navegadores do Playwright | os que acompanham o Playwright 1.66.1; apenas consultados, não baixados nesta tarefa | <https://playwright.dev/docs/browsers> |
 | Medidor de bundle | `size-limit` 14.3.0 com `@size-limit/file` 14.3.0 | <https://www.npmjs.com/package/size-limit> |
+| Leitor de YAML dos testes de workflow (`yaml`) | 2.9.1 exata, devDependency da raiz (ISC, sem dependências; usada pelo teste de permissões de `.github/workflows/docs.yml`) | <https://www.npmjs.com/package/yaml>, fixada em 2026-12-26 com `pnpm add -D -E yaml@2.9.1` |
 | Compressor efetivo | Brotli, qualidade 11 (`BROTLI_PARAM_QUALITY: 11`), pelo `node:zlib` do Node 24.18.1; é o modo padrão do `@size-limit/file` 14.3.0 (sem `gzip: true` e sem `brotli: false`); gzip nível 9 e medição sem compressão ficam fora de uso | código instalado `node_modules/@size-limit/file/index.js`, lido em 2026-12-26 |
 
 ### Perfil DTCG adotado
