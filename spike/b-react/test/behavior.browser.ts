@@ -168,13 +168,35 @@ describe('Dialog Tab cycle', () => {
   });
 });
 
+describe('Dialog onClose', () => {
+  it('fires for a user Esc but not when the open prop becomes false', async () => {
+    const closes: number[] = [];
+    const view = (open: boolean) => createElement(Dialog, { open, onClose: () => closes.push(1) }, createElement('button', { id: 'in', type: 'button' }, 'in'));
+    mount(view(true));
+    await tick();
+    expect(document.querySelector('dialog')?.open).toBe(true);
+    flushSync(() => root?.render(view(false)));
+    await new Promise<void>((r) => setTimeout(r, 100)); // the platform queues the close event
+    expect(document.querySelector('dialog')?.open).toBe(false);
+    expect(closes).toEqual([]);
+
+    flushSync(() => root?.render(view(true)));
+    await tick();
+    expect(document.querySelector('dialog')?.open).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await tick();
+    expect(document.querySelector('dialog')?.open).toBe(false);
+    expect(closes).toEqual([1]);
+  });
+});
+
 describe('Tooltip', () => {
   const tip = (props: Record<string, unknown> = {}) =>
     createElement(
       'div',
       null,
       createElement('button', { id: 'before', type: 'button' }, 'before'),
-      createElement(Tooltip, { content: 'hint', ...props }, createElement('button', { id: 'trigger', type: 'button' }, 'trigger')),
+      createElement(Tooltip, { content: 'hint', ...props, children: createElement('button', { id: 'trigger', type: 'button' }, 'trigger') as ReactElement<{ 'aria-describedby'?: string }> }),
       createElement('button', { id: 'after', type: 'button' }, 'after'),
     );
   const visible = () => {

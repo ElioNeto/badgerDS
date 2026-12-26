@@ -84,6 +84,8 @@ for (const mode of ['reactive', 'template'] as const) {
     expect([element.value, element.validity.valid]).toEqual(['abc', true]);
     expect([control.value, control.valid]).toEqual(['abc', true]);
 
+    // Mutation-detection probe, not intended behaviour: element and model are made to disagree on purpose,
+    // so that a validator which stopped reading the element's validity would be caught.
     // An element-side write does not emit input. Validate the host state while the model is still filled.
     element.value = '';
     control.updateValueAndValidity();

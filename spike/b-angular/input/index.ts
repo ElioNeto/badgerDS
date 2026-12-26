@@ -31,7 +31,7 @@ export class BdsInput implements ControlValueAccessor {
   readonly id = input<string>();
   readonly name = input<string>();
   readonly required = input(false, { transform: booleanAttribute });
-  protected readonly disabled = input(false, { transform: booleanAttribute });
+  readonly disabled = input(false, { transform: booleanAttribute });
   private readonly injector = inject(Injector);
   private field?: HTMLInputElement;
   private value = '';
@@ -43,7 +43,6 @@ export class BdsInput implements ControlValueAccessor {
   set nativeInput(ref: ElementRef<HTMLInputElement>) {
     const field = ref.nativeElement;
     this.field = field;
-    field.disabled = this.formDisabled() || this.disabled();
     this.writeFieldValue();
     // Expose the control's live state on the native element for DOM consumers.
     Object.defineProperty(field, 'touched', {
@@ -67,7 +66,6 @@ export class BdsInput implements ControlValueAccessor {
 
   setDisabledState(disabled: boolean): void {
     this.formDisabled.set(disabled);
-    if (this.field) this.field.disabled = disabled || this.disabled();
   }
 
   protected handleInput(value: string): void {

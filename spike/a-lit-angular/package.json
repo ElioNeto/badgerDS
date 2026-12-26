@@ -31,7 +31,7 @@
   "scripts": {
     "build": "node node_modules/ng-packagr/src/cli/main.js -p ng-package.json -c tsconfig.build.json && node align-exports.mjs",
     "prepack": "corepack pnpm --filter spike-a-lit run build && corepack pnpm run build",
-    "test:browser": "vitest run --config test/vitest.config.ts"
+    "test:browser": "corepack pnpm --filter spike-a-lit run build && corepack pnpm run build && vitest run --config test/vitest.config.ts"
   },
   "dependencies": {
     "spike-a-lit": "workspace:*"

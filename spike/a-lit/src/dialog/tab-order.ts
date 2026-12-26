@@ -51,6 +51,11 @@ export function activeStopIndex<T extends TabNode>(stops: readonly T[], active: 
   return -1;
 }
 
+/** True when `candidate` is still one of the dialog's current tabbable candidates (not merely a child of the host). */
+export function isCurrentCandidate(candidates: readonly unknown[], candidate: unknown): boolean {
+  return candidates.includes(candidate);
+}
+
 export type FocusCandidate = TabNode & { focus(): void; updateComplete?: Promise<unknown> };
 
 /**

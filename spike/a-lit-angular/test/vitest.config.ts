@@ -1,9 +1,8 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
-// From the workspace root, build both packages with
-// corepack pnpm --filter spike-a-lit --filter spike-a-lit-angular run build
-// then run corepack pnpm --filter spike-a-lit-angular run test:browser.
+// From the workspace root run corepack pnpm --filter spike-a-lit-angular run test:browser
+// (it builds spike-a-lit and this package first; the root test script runs it too).
 // The tests use the Chromium install shared with the consumer runner.
 export default defineConfig({
   test: {

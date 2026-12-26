@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.build.json",
-    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.build.json",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.test.json",
     "prepack": "node ../../node_modules/typescript/bin/tsc -p tsconfig.build.json",
     "test:browser": "vitest run --config test/vitest.config.ts"
   },

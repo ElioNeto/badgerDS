@@ -1,6 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import { define, deepActiveElement, tokens } from '../shared.js';
-import { activeStopIndex, composedContains, focusWhenReady, isTabStop, type FocusCandidate } from './tab-order.js';
+import { activeStopIndex, focusWhenReady, isCurrentCandidate, isTabStop, type FocusCandidate } from './tab-order.js';
 
 /**
  * Modal dialog over the native <dialog> (showModal): top layer, inert page, Esc closes. Focus moves to
@@ -60,7 +60,7 @@ export class BdsDialog extends LitElement {
       focusWhenReady(
         this.#focusables()[0] as FocusCandidate | undefined,
         () => opening === this.#opening && this.open && !!this.#dialog?.open,
-        (c) => composedContains(this, c),
+        (c) => isCurrentCandidate(this.#focusables(), c),
       );
     } else if (!this.open && dialog.open) {
       this.#opening++;

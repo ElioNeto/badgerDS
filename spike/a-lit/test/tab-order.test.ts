@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeStopIndex, composedContains, focusWhenReady, isTabStop, type TabNode } from '../src/dialog/tab-order';
+import { activeStopIndex, composedContains, focusWhenReady, isCurrentCandidate, isTabStop, type TabNode } from '../src/dialog/tab-order';
 
 function node(localName: string, attrs: Record<string, string> = {}, extra: Partial<TabNode> = {}): TabNode {
   return {
@@ -102,5 +102,30 @@ describe('focusWhenReady', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('deferred focus validates the CURRENT candidates', () => {
+  it('does not focus a candidate that lost its slot assignment although it is still a child of the host', async () => {
+    const calls: string[] = [];
+    const host = node('bds-dialog');
+    const child = { ...node('bds-input', {}, { parentNode: host, assignedSlot: null }), focus: () => calls.push('focus'), updateComplete: Promise.resolve() };
+    // the dialog's candidates come from the slot's assigned elements: the child is no longer among them
+    let assigned: unknown[] = [child];
+    expect(composedContains(host, child)).toBe(true); // the old "child of the host" check would accept it
+    focusWhenReady(child, () => true, (c) => isCurrentCandidate(assigned, c));
+    assigned = [];
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+  });
+  it('still focuses a candidate that stays among the current candidates', async () => {
+    const calls: string[] = [];
+    const child = { ...node('button'), focus: () => calls.push('focus'), updateComplete: Promise.resolve() };
+    const assigned: unknown[] = [child];
+    focusWhenReady(child, () => true, (c) => isCurrentCandidate(assigned, c));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(['focus']);
   });
 });

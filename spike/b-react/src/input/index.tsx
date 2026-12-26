@@ -8,8 +8,8 @@ export type TouchedInput = HTMLInputElement & { readonly touched: boolean };
 /** Same surface as a native input: `value`/`onChange` (controlled), `defaultValue` (uncontrolled), `name`, `required`, `disabled`, `onBlur`. */
 export type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, onBlur, ...rest }, forwardedRef) {
-  const el = useRef<HTMLInputElement | null>(null);
+export const Input = forwardRef<TouchedInput, InputProps>(function Input({ className, onBlur, ...rest }, forwardedRef) {
+  const el = useRef<TouchedInput | null>(null);
   const ref = useComposedRef(el, forwardedRef);
   const touched = useRef(false);
   const settleRef = useRef<(() => void) | null>(null);
