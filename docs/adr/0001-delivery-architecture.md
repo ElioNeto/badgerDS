@@ -51,6 +51,24 @@ exemplo, `corepack pnpm --version` e `corepack pnpm install --frozen-lockfile`. 
 | Medidor de bundle | `size-limit` 14.3.0 com `@size-limit/file` 14.3.0 | <https://www.npmjs.com/package/size-limit> |
 | Compressor efetivo | Brotli, qualidade 11 (`BROTLI_PARAM_QUALITY: 11`), pelo `node:zlib` do Node 24.18.1; é o modo padrão do `@size-limit/file` 14.3.0 (sem `gzip: true` e sem `brotli: false`); gzip nível 9 e medição sem compressão ficam fora de uso | código instalado `node_modules/@size-limit/file/index.js`, lido em 2026-12-26 |
 
+### Dependências dos consumidores limpos (Tarefa 5)
+
+Instaladas só nos consumidores temporários de `spike/consumers/` (fora do workspace; não entram no
+`pnpm-lock.yaml` da raiz). Versões consultadas em 2026-12-26 com `npm view <pacote>@<versão>`; as do
+Angular seguem a linha 22.3 já fixada, e `@angular/build` 22.3.2 acompanha o CLI 22.3.2.
+
+| Item | Versão | Fonte |
+| --- | --- | --- |
+| `@angular/build` | 22.3.2 (peer `typescript >=6.0 <6.1`) | <https://www.npmjs.com/package/@angular/build> |
+| `@angular/compiler`, `@angular/compiler-cli`, `@angular/common`, `@angular/forms`, `@angular/platform-browser` | 22.3.4 (iguais ao `@angular/core`) | <https://www.npmjs.com/package/@angular/compiler-cli> |
+| `rxjs` | 7.8.2 (faixa aceita pelo Angular: `^6.5.3 \|\| ^7.4.0`) | <https://www.npmjs.com/package/rxjs> |
+| `tslib` | 2.9.1 | <https://www.npmjs.com/package/tslib> |
+| `@types/react` / `@types/react-dom` | 19.3.4 / 19.3.0 | <https://www.npmjs.com/package/@types/react> |
+
+Scripts de build dos consumidores ficam bloqueados (`allowBuilds` com `false`); no consumidor Angular
+o pnpm exige negar explicitamente `@parcel/watcher`, `lmdb` e `msgpackr-extract`, que dependem de
+binários pré-compilados por pacotes opcionais da plataforma.
+
 ### Perfil DTCG adotado
 
 Perfil: **DTCG Format Module 2025.10, sem o Resolver Module e sem extensões próprias**. Os tokens são

@@ -10,7 +10,7 @@
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.scripts.json",
+    "typecheck": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p spike/contract/tsconfig.json",
     "lint": "node scripts/lint.mjs",
     "licenses": "node scripts/check-licenses.mjs"
   },

@@ -1,0 +1,44 @@
+{
+  "$comment": "Workspace to publishable manifest map for the F0 spike. Tasks 6 and 7 fill exports, types and dependencies as each package is created; peers are declared per package. Internal dependencies use the value 'workspace'.",
+  "implementations": {
+    "a-lit": { "react": "spike-a-lit-react", "angular": "spike-a-lit-angular" },
+    "b": { "react": "spike-b-react", "angular": "spike-b-angular" }
+  },
+  "packages": {
+    "spike-a-lit": {
+      "workspace": "spike/a-lit",
+      "exports": {},
+      "types": {},
+      "dependencies": {},
+      "peerDependencies": {}
+    },
+    "spike-a-lit-react": {
+      "workspace": "spike/a-lit-react",
+      "exports": {},
+      "types": {},
+      "dependencies": { "spike-a-lit": "workspace" },
+      "peerDependencies": {}
+    },
+    "spike-a-lit-angular": {
+      "workspace": "spike/a-lit-angular",
+      "exports": {},
+      "types": {},
+      "dependencies": { "spike-a-lit": "workspace" },
+      "peerDependencies": {}
+    },
+    "spike-b-react": {
+      "workspace": "spike/b-react",
+      "exports": {},
+      "types": {},
+      "dependencies": {},
+      "peerDependencies": {}
+    },
+    "spike-b-angular": {
+      "workspace": "spike/b-angular",
+      "exports": {},
+      "types": {},
+      "dependencies": {},
+      "peerDependencies": {}
+    }
+  }
+}
