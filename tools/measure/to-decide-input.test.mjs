@@ -5,9 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decide, MODES, SCENARIO_IDS } from './decide.mjs';
 import { toDecideInput } from './to-decide-input.mjs';
+import { parseClassificationReference } from './classification-reference.mjs';
 
 const REF = 'c'.repeat(64);
-const conv = (m, s, mn, o = {}) => toDecideInput(m, s, mn, { classificationReference: REF, ...o });
+const OFFICIAL_REF = { sha256: REF, source: 'committed reference (test double)', official: true };
+const conv = (m, s, mn, o = {}) => toDecideInput(m, s, mn, { classificationReference: OFFICIAL_REF, ...o });
 const SETS = { A: { react: ['react:.'], angular: ['angular:./input'] }, B: { react: ['react:.'], angular: ['angular:./input'] } };
 const entry = (base, lines, files) => ({
   framework: 'react',
@@ -106,7 +108,17 @@ describe('toDecideInput', () => {
   it('the committed reference is the sha256 of the committed classification file', () => {
     const dir = dirname(fileURLToPath(import.meta.url));
     const digest = createHash('sha256').update(readFileSync(join(dir, 'adaptation-classification.json'))).digest('hex');
-    expect(readFileSync(join(dir, 'classification.sha256'), 'utf8').trim()).toBe(digest);
+    expect(parseClassificationReference(readFileSync(join(dir, 'classification.sha256'), 'utf8'))).toBe(digest);
+  });
+
+  it('a reference that is not the committed file (bare digest or explicit file) never yields an official input', () => {
+    const m = measurements(1000, 10);
+    expect(toDecideInput(m, {}, {}, { classificationReference: REF }).provenance.official).toBe(false);
+    const fromFile = { sha256: REF, source: 'reference file given explicitly (tests or dry run; not official)', official: false };
+    const input = toDecideInput(m, {}, {}, { classificationReference: fromFile });
+    expect(input.provenance.official).toBe(false);
+    expect(input.provenance.classificationReference).toEqual(fromFile);
+    expect(conv(m, {}, {}).provenance.official).toBe(true);
   });
 
   it('preserves the validity metadata of the measurement', () => {

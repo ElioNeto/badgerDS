@@ -2,24 +2,37 @@
 // decide() (tools/measure/decide.mjs).
 //
 //   node tools/measure/to-decide-input.mjs --measurements m.json [--scenarios s.json] [--manual man.json]
-//        --classification-reference tools/measure/classification.sha256 [--required-runtimes wkwebview,webkitgtk] [--request-c] [--c-authorized]
+//        [--required-runtimes wkwebview,webkitgtk] [--request-c] [--c-authorized]
+//
+// The classification reference is ALWAYS the committed tools/measure/classification.sha256 of the repository this
+// converter belongs to (the repository being decided), parsed strictly (classification-reference.mjs). There is no
+// path option for official use; `--reference <file>` exists for tests and dry runs only and marks the output
+// provenance.official false.
 //
 // scenarios.json: {"A": {"<mode>": {"<scenarioId>": boolean}}, "B": {...}}
 // manual.json:    {"A": {"webview2Smoke": boolean, "screenReaderDialog": boolean, "extraRuntimes": {...}}, "B": {...}}
 // A missing section becomes {} and counts as failure in decide (ADR: absent result = failure).
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readCommittedReference, readReferenceFile } from './classification-reference.mjs';
+
+const repoOfConverter = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /**
  * @param {any} measurements output of run-measurements.mjs
  * @param {{A?: any, B?: any} | undefined} scenarios
  * @param {{A?: any, B?: any} | undefined} manual
- * @param {{classificationReference: string, requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} options
+ * @param {{classificationReference: {sha256: string, source: string, official: boolean} | string, requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} options
+ *   classificationReference: the object of readCommittedReference (official) or readReferenceFile; a bare string
+ *   is accepted as a caller-supplied digest and is never official
  */
 export function toDecideInput(measurements, scenarios, manual, options = {}) {
   // The classification the adaptation numbers rest on is pinned by a versioned reference supplied as input
   // (tools/measure/classification.sha256, committed with the official JSON at the decision step).
-  const reference = options.classificationReference;
+  const given = options.classificationReference;
+  const ref = typeof given === 'string' ? { sha256: given, source: 'caller-supplied digest (not official)', official: false } : given;
+  const reference = ref?.sha256;
   if (typeof reference !== 'string' || !/^[0-9a-f]{64}$/.test(reference)) {
     throw new TypeError('refusing: a versioned classification reference (64 hex characters) is required');
   }
@@ -72,7 +85,9 @@ export function toDecideInput(measurements, scenarios, manual, options = {}) {
     requiredRuntimes: options.requiredRuntimes ?? [],
     // validity metadata of the measurement, preserved for the record (decide ignores it)
     provenance: {
-      official: true,
+      // official only when the reference is the committed file of this repository
+      official: ref.official === true,
+      classificationReference: { sha256: reference, source: ref.source, official: ref.official === true },
       sha: p.sha,
       measuredShas: measurements.measuredShas,
       rulesSha: measurements.rulesSha,
@@ -104,13 +119,14 @@ function cli(argv) {
     if (a === '--measurements') args.measurements = argv[++i];
     else if (a === '--scenarios') args.scenarios = argv[++i];
     else if (a === '--manual') args.manual = argv[++i];
-    else if (a === '--classification-reference') args.classificationReference = (readFileSync(argv[++i], 'utf8').trim().split(/s+/)[0] ?? '');
+    else if (a === '--reference') args.referenceFile = argv[++i];
     else if (a === '--required-runtimes') args.requiredRuntimes = argv[++i].split(',').filter(Boolean);
     else if (a === '--request-c') args.requestC = true;
     else if (a === '--c-authorized') args.cAuthorized = true;
     else throw new Error(`unknown argument: ${a}`);
   }
   if (!args.measurements) throw new Error('--measurements is required');
+  args.classificationReference = args.referenceFile ? readReferenceFile(args.referenceFile) : readCommittedReference(repoOfConverter);
   const read = (p) => (p ? JSON.parse(readFileSync(p, 'utf8')) : undefined);
   const input = toDecideInput(read(args.measurements), read(args.scenarios), read(args.manual), args);
   process.stdout.write(`${JSON.stringify(input, null, 2)}\n`);

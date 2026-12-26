@@ -3,9 +3,9 @@
 // pre-existing dist/ or node_modules/, and is removed after the run.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const MARKER = '.badgerds-snapshot.json';
 const PREFIX = 'badgerds-snapshot-';
@@ -74,27 +74,43 @@ export function assertInside(root, file) {
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error(`${file} is outside the measured snapshot ${root}`);
 }
 
-/** Runs a command (corepack pnpm ...) in the snapshot; throws with the output tail on failure. */
-export function runIn(dir, command, args) {
-  const r = spawnSync([command, ...args].join(' '), { cwd: dir, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024, env: officialEnv(process.env) });
-  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  if (r.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${r.status}): ${out.split('\n').slice(-15).join('\n')}`);
-  return out;
+/** Corepack of the running Node installation, executed as a script by this node (no shell, no PATH lookup). */
+export function corepackScript() {
+  const file = join(dirname(process.execPath), 'node_modules', 'corepack', 'dist', 'corepack.js');
+  if (!existsSync(file)) throw new Error('corepack is not present next to the running node executable');
+  return file;
+}
+
+/**
+ * Runs `corepack <args>` in `dir`. Every path and value is one argv element (no shell, no string concatenation),
+ * so a path with spaces or shell metacharacters stays one argument. Throws with the output tail on failure.
+ * @param {string} dir
+ * @param {string[]} args
+ * @param {Record<string, string>} [env] defaults to officialEnv(process.env)
+ * @returns {string} stdout
+ */
+export function runCorepack(dir, args, env = officialEnv(process.env)) {
+  const r = spawnSync(process.execPath, [corepackScript(), ...args], { cwd: dir, encoding: 'utf8', shell: false, maxBuffer: 256 * 1024 * 1024, env });
+  if (r.error || r.status !== 0) {
+    const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    throw new Error(`corepack ${args.join(' ')} failed (${r.status ?? r.error?.message}): ${out.split('\n').slice(-15).join('\n')}`);
+  }
+  return r.stdout ?? '';
 }
 
 /** Install flags that matter, explicit (the lockfile decides versions and tarballs; no scripts, no pnpmfile). */
 export const INSTALL_ARGS = ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'];
 
-/** Frozen install of the snapshot's own lockfile; the content-addressed store is passed explicitly. */
+/** Frozen install of the snapshot's own lockfile; the content-addressed store is passed explicitly (argv). */
 export function installSnapshot(dir, storeDir) {
-  runIn(dir, 'corepack', storeDir ? [...INSTALL_ARGS, '--store-dir', storeDir] : INSTALL_ARGS);
+  runCorepack(dir, storeDir ? [...INSTALL_ARGS, '--store-dir', storeDir] : INSTALL_ARGS);
 }
 
 /** Builds the given workspace packages in the snapshot. Returns the failure message or null. */
 export function buildPackages(dir, names) {
   const args = ['pnpm', ...names.flatMap((n) => ['--filter', n]), 'run', 'build'];
   try {
-    runIn(dir, 'corepack', args);
+    runCorepack(dir, args);
     return null;
   } catch (e) {
     return e.message;
@@ -112,7 +128,8 @@ export function removeSnapshot(dir) {
 /**
  * Environment of every child process of the official path: an ALLOWLIST (never a denylist). Anything that could
  * change resolution, the bundler or the package manager (NODE_OPTIONS, NODE_PATH, ESBUILD_BINARY_PATH, VITE_*,
- * npm_config_*, BROWSERSLIST*, pnpm overrides, ...) is simply not passed on. NODE_ENV is fixed to production.
+ * npm_config_*, BROWSERSLIST*, pnpm overrides, ...) is simply not passed on. NODE_ENV is fixed to production and
+ * PATH is never inherited: it is rebuilt from allowlistedPath().
  * Proxy and CA variables stay because they only affect transport; package integrity is checked by the lockfile.
  */
 export const ENV_ALLOWLIST = Object.freeze([
@@ -123,26 +140,78 @@ export const ENV_ALLOWLIST = Object.freeze([
 const FIXED_ENV = Object.freeze({ NODE_ENV: 'production', CI: '1', NG_CLI_ANALYTICS: 'false' });
 
 /** Value of an environment variable, case-insensitive (Windows). */
-function envGet(env, name) {
+export function envGet(env, name) {
   const k = Object.keys(env).find((x) => x.toUpperCase() === name.toUpperCase());
   return k === undefined ? undefined : env[k];
 }
 
+const samePath = (a, b) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+
+/** The Windows directory, from the system (validated shape), never a user-chosen location. */
+function windowsDir() {
+  const v = envGet(process.env, 'SystemRoot') ?? envGet(process.env, 'WINDIR');
+  if (!v || !/^[A-Za-z]:\\Windows$/i.test(v)) throw new Error('could not determine the Windows system directory (SystemRoot)');
+  return v;
+}
+
+/** git is needed by the child (snapshot extraction, rules gate): only a system-wide installation is accepted. */
+function systemGitDir() {
+  if (process.platform === 'win32') {
+    for (const name of ['ProgramW6432', 'ProgramFiles']) {
+      const pf = envGet(process.env, name);
+      if (pf && /^[A-Za-z]:\\Program Files$/i.test(pf) && existsSync(join(pf, 'Git', 'cmd', 'git.exe'))) return join(pf, 'Git', 'cmd');
+    }
+  } else {
+    for (const d of ['/usr/bin', '/bin', '/usr/local/bin']) if (existsSync(join(d, 'git'))) return d;
+  }
+  throw new Error('git was not found in a system-wide location (Program Files\\Git\\cmd, /usr/bin, /bin, /usr/local/bin)');
+}
+
 /**
- * Fresh, empty user-level configuration for the child: a new directory under os.tmpdir() used as HOME, USERPROFILE,
- * APPDATA, LOCALAPPDATA and XDG_*; empty npm user and global config files; the corepack cache location made
- * explicit (it is a cache of the pinned package manager, not configuration). Remove with removeSnapshot(dir).
- * @param {NodeJS.ProcessEnv} parent
+ * The child's PATH, built from an ALLOWLIST (no inherited entry, no user directory): the directory of the running
+ * node executable, the OS system directories, and the directory of a system-wide git (the child runs git).
+ * @returns {{dir: string, kind: string}[]}
  */
-export function createConfigIsolation(parent) {
-  const dir = mkdtempSync(join(tmpdir(), `${PREFIX}cfg-`));
+export function allowlistedPath() {
+  const out = [{ dir: dirname(process.execPath), kind: 'directory of the running node executable' }];
+  let system = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  if (process.platform === 'win32') {
+    const w = windowsDir();
+    system = [join(w, 'System32'), w, join(w, 'System32', 'Wbem'), join(w, 'System32', 'WindowsPowerShell', 'v1.0')];
+  }
+  for (const dir of system) out.push({ dir, kind: 'OS system directory' });
+  const g = systemGitDir();
+  if (!out.some((e) => samePath(e.dir, g))) out.push({ dir: g, kind: 'directory of the system-wide git installation' });
+  return out;
+}
+
+/** PATH value of the official environment. */
+export const allowlistedPathValue = () =>
+  allowlistedPath()
+    .map((e) => e.dir)
+    .join(delimiter);
+
+/** True when the PATH of `env` is exactly the allowlisted one. */
+export const pathIsAllowlisted = (env) => envGet(env, 'PATH') === allowlistedPathValue();
+
+const CFG_PREFIX = `${PREFIX}cfg-`;
+const ISOLATION_ENTRIES = Object.freeze(['corepack', 'npmrc-global', 'npmrc-user']);
+
+/**
+ * Fresh, empty user-level configuration for the child: a NEW directory with a random name under os.tmpdir(),
+ * asserted empty, used as HOME, USERPROFILE, APPDATA, LOCALAPPDATA and XDG_*; two empty npm config files and an
+ * empty COREPACK_HOME are created inside it, so the package manager is obtained per the repository's
+ * packageManager field (no inherited Corepack cache). Remove with removeSnapshot(dir).
+ */
+export function createConfigIsolation() {
+  const dir = mkdtempSync(join(tmpdir(), CFG_PREFIX));
+  if (readdirSync(dir).length !== 0) throw new Error('the new isolation directory is not empty');
   const userConfig = join(dir, 'npmrc-user');
   const globalConfig = join(dir, 'npmrc-global');
-  writeFileSync(userConfig, '');
-  writeFileSync(globalConfig, '');
-  const corepackHome =
-    envGet(parent, 'COREPACK_HOME') ??
-    (process.platform === 'win32' ? join(envGet(parent, 'LOCALAPPDATA') ?? '', 'node', 'corepack') : join(envGet(parent, 'HOME') ?? '', '.cache', 'node', 'corepack'));
+  const corepackHome = join(dir, 'corepack');
+  writeFileSync(userConfig, '', { flag: 'wx' });
+  writeFileSync(globalConfig, '', { flag: 'wx' });
+  mkdirSync(corepackHome);
   return { dir, userConfig, globalConfig, corepackHome };
 }
 
@@ -165,23 +234,46 @@ export function isolationEnv({ dir, userConfig, globalConfig, corepackHome }) {
   };
 }
 
-/** True when the child's environment really is the isolated one (fresh dir under tmpdir, empty npm config files). */
-export function envIsIsolated(env) {
+/**
+ * Why `env` is not the isolated environment, or null. Structural check: HOME is a real directory created by
+ * createConfigIsolation under os.tmpdir(), every profile variable points at it, and the npm config files and
+ * COREPACK_HOME are the ones created inside it. With `fresh` (checked by the child before anything runs), HOME
+ * must still be exactly as created: only those three entries, both files empty, COREPACK_HOME empty.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{fresh?: boolean}} [o]
+ * @returns {string | null}
+ */
+export function isolationProblem(env, { fresh = false } = {}) {
   try {
     const home = envGet(env, 'HOME');
-    const user = envGet(env, 'NPM_CONFIG_USERCONFIG');
-    const glob = envGet(env, 'NPM_CONFIG_GLOBALCONFIG');
-    if (!home || !user || !glob) return false;
-    const tmp = resolve(tmpdir());
-    if (dirname(resolve(home)) !== tmp || !basename(resolve(home)).startsWith(PREFIX)) return false;
+    if (!home) return 'HOME is not set';
+    if (dirname(resolve(home)) !== resolve(tmpdir()) || !basename(resolve(home)).startsWith(CFG_PREFIX)) return 'HOME is not an isolation directory under os.tmpdir()';
+    const h = lstatSync(home);
+    if (!h.isDirectory() || h.isSymbolicLink()) return 'HOME is not a real directory';
     for (const k of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) {
-      if (envGet(env, k) !== home) return false;
+      if (envGet(env, k) !== home) return `${k} does not point at the isolated HOME`;
     }
-    return statSync(user).size === 0 && statSync(glob).size === 0;
-  } catch {
-    return false;
+    const expected = { NPM_CONFIG_USERCONFIG: join(home, 'npmrc-user'), NPM_CONFIG_GLOBALCONFIG: join(home, 'npmrc-global'), COREPACK_HOME: join(home, 'corepack') };
+    for (const [k, v] of Object.entries(expected)) if (envGet(env, k) !== v) return `${k} is not the one created in the isolated HOME`;
+    for (const k of ['NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_GLOBALCONFIG']) {
+      const st = lstatSync(expected[k]);
+      if (!st.isFile() || st.size !== 0) return `${k} is not an empty regular file`;
+    }
+    const cp = lstatSync(expected.COREPACK_HOME);
+    if (!cp.isDirectory() || cp.isSymbolicLink()) return 'COREPACK_HOME is not a real directory';
+    if (fresh) {
+      const entries = readdirSync(home).sort();
+      if (JSON.stringify(entries) !== JSON.stringify(ISOLATION_ENTRIES)) return `HOME is not fresh (entries: ${entries.join(', ')})`;
+      if (readdirSync(expected.COREPACK_HOME).length !== 0) return 'HOME is not fresh (COREPACK_HOME is not empty)';
+    }
+    return null;
+  } catch (e) {
+    return `isolation check failed: ${e.message}`;
   }
 }
+
+/** True when the environment is the isolated one (structural; see isolationProblem). */
+export const envIsIsolated = (env) => isolationProblem(env) === null;
 
 /**
  * @param {NodeJS.ProcessEnv} parent
@@ -191,8 +283,79 @@ export function envIsIsolated(env) {
 export function officialEnv(parent, isolation) {
   const allowed = new Set(ENV_ALLOWLIST.map((k) => k.toUpperCase()));
   const env = {};
-  for (const [k, v] of Object.entries(parent)) if (v !== undefined && allowed.has(k.toUpperCase())) env[k] = v;
-  return { ...env, ...(isolation ? isolationEnv(isolation) : {}), ...FIXED_ENV };
+  for (const [k, v] of Object.entries(parent)) if (v !== undefined && k.toUpperCase() !== 'PATH' && allowed.has(k.toUpperCase())) env[k] = v;
+  return { ...env, PATH: allowlistedPathValue(), ...(isolation ? isolationEnv(isolation) : {}), ...FIXED_ENV };
+}
+
+/** `pnpm@x.y.z` with an optional `+<algo>.<hex>` suffix, as Corepack reads the packageManager field. */
+export function parsePackageManagerField(field) {
+  const m = typeof field === 'string' ? /^(pnpm)@(\d+\.\d+\.\d+)(?:\+(sha(?:1|224|256|384|512))\.([0-9a-f]+))?$/.exec(field) : null;
+  if (!m) throw new Error(`refusing: the packageManager field ${JSON.stringify(field)} is not pnpm@<x.y.z>[+<algo>.<hex>]`);
+  return { name: m[1], version: m[2], hash: m[3] ? `${m[3]}.${m[4]}` : null };
+}
+
+/**
+ * Asserts that the package manager actually run is the one of the packageManager field, obtained by Corepack in
+ * the fresh COREPACK_HOME, and, when the field carries a hash, that Corepack recorded exactly that hash.
+ * @param {{field: string, versionRun: string, corepackHome: string}} o
+ */
+export function assertPackageManager({ field, versionRun, corepackHome }) {
+  const pm = parsePackageManagerField(field);
+  if (versionRun !== pm.version) throw new Error(`refusing: the package manager run is ${pm.name} ${versionRun}, the packageManager field says ${pm.version}`);
+  const metaFile = join(corepackHome, 'v1', pm.name, pm.version, '.corepack');
+  if (!existsSync(metaFile)) throw new Error(`refusing: ${pm.name} ${pm.version} was not obtained by Corepack into the fresh COREPACK_HOME`);
+  const recorded = JSON.parse(readFileSync(metaFile, 'utf8')).hash ?? null;
+  if (pm.hash && recorded !== pm.hash) throw new Error(`refusing: Corepack recorded ${recorded} for ${pm.name} ${pm.version}, the packageManager field says ${pm.hash}`);
+  return {
+    field,
+    name: pm.name,
+    versionRun,
+    hashInField: pm.hash,
+    hashAsserted: Boolean(pm.hash),
+    corepackRecordedHash: recorded,
+    obtainedBy: 'Corepack of the running node, into a fresh empty COREPACK_HOME, per the packageManager field',
+  };
+}
+
+/** What `pnpm config list --json` prints when no user-level or global setting exists (registry defaults only). */
+export const PNPM_DEFAULT_CONFIG = Object.freeze({
+  '@jsr:registry': 'https://npm.jsr.io/',
+  registries: {
+    'https://npm.jsr.io/': { scopes: ['@jsr'] },
+    'https://npm.pkg.github.com/': { prefix: 'gh' },
+    'https://registry.npmjs.org/': { scopes: ['@'], prefix: 'npmjs' },
+  },
+  registry: 'https://registry.npmjs.org/',
+});
+
+/** Throws unless the parsed `pnpm config list --json` holds only pnpm's defaults (userAgent aside). */
+export function assertNoUserPnpmConfig(list) {
+  const rest = { ...(list ?? {}) };
+  delete rest.userAgent;
+  const extra = Object.keys(rest).filter((k) => !(k in PNPM_DEFAULT_CONFIG));
+  const changed = Object.keys(PNPM_DEFAULT_CONFIG).filter((k) => JSON.stringify(rest[k]) !== JSON.stringify(PNPM_DEFAULT_CONFIG[k]));
+  if (extra.length || changed.length) {
+    throw new Error(`refusing: pnpm reports configuration beyond its defaults in the isolated environment (${[...extra, ...changed].join(', ')})`);
+  }
+  return { command: 'pnpm config list --json', keys: Object.keys(list ?? {}).sort(), userLevelSettings: 'none' };
+}
+
+/**
+ * In the isolated child, before the install: obtains the package manager per the snapshot's packageManager field
+ * (fresh COREPACK_HOME), asserts its version (and hash when the field carries one) and confirms that pnpm sees no
+ * user-level configuration (probe project inside the isolated HOME). Returns what goes into the provenance.
+ * @param {string} root snapshot directory
+ */
+export function preparePackageManager(root) {
+  const field = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).packageManager;
+  parsePackageManagerField(field);
+  const versionRun = runCorepack(root, ['pnpm', '--version']).trim();
+  const packageManager = assertPackageManager({ field, versionRun, corepackHome: envGet(process.env, 'COREPACK_HOME') ?? '' });
+  const probe = join(envGet(process.env, 'HOME') ?? '', 'pm-probe');
+  mkdirSync(probe);
+  writeFileSync(join(probe, 'package.json'), `${JSON.stringify({ name: 'pm-probe', private: true, packageManager: field })}\n`);
+  const pnpmConfig = assertNoUserPnpmConfig(JSON.parse(runCorepack(probe, ['pnpm', 'config', 'list', '--json'])));
+  return { packageManager: { ...packageManager, corepackVersion: runCorepack(root, ['--version']).trim() }, pnpmConfig };
 }
 
 /** Keys of `env` that are neither allowlisted nor fixed. */

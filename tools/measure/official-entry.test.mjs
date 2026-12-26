@@ -3,15 +3,37 @@
 // package manager, and the esbuild module and executable validation. Isolated temp repos and temp dirs only.
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { commit, git, makeRepo, removeDir } from '../../scripts/test-helpers.mjs';
 import { ADR_PATH } from './check-rules-frozen.mjs';
-import { officialChildCore, officialPreflight, runOfficialParent } from './run-measurements.mjs';
-import { createConfigIsolation, envIsIsolated, isDirty, isolationEnv, officialEnv, removeSnapshot } from './snapshot.mjs';
+import { childFacts, officialChildCore, officialPreflight, runOfficialParent } from './run-measurements.mjs';
+import {
+  allowlistedPath,
+  allowlistedPathValue,
+  assertNoUserPnpmConfig,
+  assertPackageManager,
+  corepackScript,
+  createConfigIsolation,
+  envIsIsolated,
+  installSnapshot,
+  isDirty,
+  isolationEnv,
+  isolationProblem,
+  officialEnv,
+  parsePackageManagerField,
+  pathIsAllowlisted,
+  removeSnapshot,
+  runCorepack,
+} from './snapshot.mjs';
 import { validateEsbuild } from './toolchain.mjs';
 
+const here = dirname(fileURLToPath(import.meta.url));
+const script = join(here, 'run-measurements.mjs');
+const ROOT_PM = JSON.parse(readFileSync(join(here, '..', '..', 'package.json'), 'utf8')).packageManager;
 const dirs = [];
 afterEach(() => {
   while (dirs.length) removeDir(dirs.pop());
@@ -90,13 +112,26 @@ describe('official child core, past install and build', () => {
 describe('official parent starts the child with the sanitized, isolated environment', () => {
   it('ambient NODE_ENV, ESBUILD_BINARY_PATH, NODE_OPTIONS, VITE_* and npm_config_* do not reach the child', async () => {
     const { d, head } = repo();
-    const hostile = { NODE_ENV: 'development', ESBUILD_BINARY_PATH: '/nonexistent/esbuild', NODE_OPTIONS: '--no-warnings', VITE_X: '1', npm_config_registry: 'http://example.invalid' };
+    const hostileDir = tmp('badgerds-hostile-tools-');
+    mkdirSync(join(hostileDir, 'v1', 'pnpm', '0.0.1'), { recursive: true });
+    const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    const hostile = {
+      NODE_ENV: 'development',
+      ESBUILD_BINARY_PATH: '/nonexistent/esbuild',
+      NODE_OPTIONS: '--no-warnings',
+      VITE_X: '1',
+      npm_config_registry: 'http://example.invalid',
+      COREPACK_HOME: hostileDir,
+      [pathKey]: [hostileDir, process.env[pathKey]].join(delimiter),
+    };
+    const storeDir = join(tmp('badgerds-store-'), 'store dir & x');
+    mkdirSync(storeDir);
     const saved = Object.fromEntries(Object.keys(hostile).map((k) => [k, process.env[k]]));
     Object.assign(process.env, hostile);
     const { err, io } = capture();
     let code;
     try {
-      code = runOfficialParent({ repo: d, sha: head }, io, { receipt: head, storeDir: tmpdir() });
+      code = runOfficialParent({ repo: d, sha: head }, io, { receipt: head, storeDir });
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k];
@@ -106,7 +141,7 @@ describe('official parent starts the child with the sanitized, isolated environm
     const text = err.join('');
     // the child accepted its environment (no refusal about it) and went on to the gate, which fails because the
     // fixed receipt does not exist in this temp repository
-    expect(text).not.toMatch(/sanitized allowlist|not isolated/);
+    expect(text).not.toMatch(/sanitized allowlist|not isolated|PATH is not|--store-dir is absent/);
     expect(text).toMatch(/merge-base/);
     expect(code).toBe(2);
   });
@@ -141,13 +176,15 @@ describe('user-level configuration isolation', () => {
       XDG_CONFIG_HOME: fakeHome,
       COREPACK_HOME: corepackHome,
     };
-    const get = (env, key) => spawnSync(`corepack pnpm config get ${key}`, { cwd: project, encoding: 'utf8', shell: true, env }).stdout.trim();
+    const get = (env, key) => spawnSync(process.execPath, [corepackScript(), 'pnpm', 'config', 'get', key], { cwd: project, encoding: 'utf8', env }).stdout.trim();
+    const list = (env) => JSON.parse(spawnSync(process.execPath, [corepackScript(), 'pnpm', 'config', 'list', '--json'], { cwd: project, encoding: 'utf8', env }).stdout);
 
     // control: the inherited profile really changes pnpm's behaviour
     expect(get(inherited, 'node-options')).toBe('--max-old-space-size=123');
     expect(get(inherited, 'script-shell')).toBe('C:/nonexistent/sh.exe');
+    expect(() => assertNoUserPnpmConfig(list(inherited))).toThrow(/beyond its defaults/);
 
-    const isolation = createConfigIsolation(inherited);
+    const isolation = createConfigIsolation();
     try {
       const env = officialEnv(inherited, isolation);
       expect(envIsIsolated(env)).toBe(true);
@@ -156,7 +193,9 @@ describe('user-level configuration isolation', () => {
       expect(get(env, 'script-shell')).toBe('undefined');
       expect(env.HOME).not.toBe(fakeHome);
       expect(env.NPM_CONFIG_USERCONFIG).toContain('npmrc-user');
-      expect(isolationEnv(isolation).COREPACK_HOME).toBe(corepackHome);
+      expect(isolationEnv(isolation).COREPACK_HOME).toBe(join(isolation.dir, 'corepack'));
+      expect(env.COREPACK_HOME).not.toBe(corepackHome);
+      expect(assertNoUserPnpmConfig(list(env))).toMatchObject({ userLevelSettings: 'none' });
       expect(readdirSync(isolation.dir).includes('pnpm')).toBe(false);
     } finally {
       removeSnapshot(isolation.dir);
@@ -218,4 +257,214 @@ describe('esbuild module and executable validation in the measured snapshot', ()
     const { root, viteDir } = snapshotWith({ binaryOutside: true });
     expect(() => validateEsbuild(viteDir, root, { checkVersion: false })).toThrow(/outside the snapshot/);
   });
+});
+
+describe('official child core: injection, per-entry and final artifact verification', () => {
+  const harnessDigest = createHash('sha256').update(readFileSync(join(here, 'adaptation-classification.json'))).digest('hex');
+  const adaptation = () => ({
+    entries: { '.': { lines: 1, files: 1, sourceFiles: [], sharedCore: null } },
+    sharedTooling: [],
+    classified: [],
+    unassigned: [],
+    identicalInGraph: [],
+    outside: [],
+  });
+  const throughTheEnd = (head, onBundle) => {
+    const calls = [];
+    const seams = {
+      receipt: head,
+      install() {},
+      build(root) {
+        for (const n of NAMES) {
+          mkdirSync(join(root, 'spike', n, 'dist'), { recursive: true });
+          writeFileSync(join(root, 'spike', n, 'dist', 'index.js'), `export const built = "${n}";\n`);
+        }
+        return { A: null, B: null };
+      },
+      toolchain: async () => ({ toolchain: null, typescript: null }),
+      classificationReference: () => ({ sha256: harnessDigest, source: 'test double', official: false }),
+      measureAdaptation: adaptation,
+      async measureBundle(file) {
+        calls.push(file);
+        onBundle?.(calls.length, file);
+        return { bytes: 10, compressedBytes: 5, runsBytes: [5, 5, 5, 5, 5], variation: 0 };
+      },
+    };
+    return { calls, seams };
+  };
+
+  it('any seam marks the core injected, so the result is never official', async () => {
+    const { d, head } = repo();
+    const { out, io } = capture();
+    const { calls, seams } = throughTheEnd(head);
+    const code = await officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams);
+    expect(calls).toHaveLength(4);
+    const result = JSON.parse(out.join(''));
+    expect(code).toBe(1);
+    expect(result.official).toBe(false);
+    expect(result.officialBlockers).toContain('measurers were injected (not the pinned toolchain)');
+    expect(childFacts({}, {}).injected).toBe(false);
+    expect(childFacts({ install() {} }, {}).injected).toBe(true);
+  });
+
+  it('an artifact changed while the first entry is measured is refused before the second entry (per-entry verification)', async () => {
+    const { d, head } = repo();
+    const { out, io } = capture();
+    const { calls, seams } = throughTheEnd(head, (n, file) => {
+      if (n === 1) writeFileSync(file, 'export const built = "changed during measurement";\n');
+    });
+    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
+    expect(calls).toHaveLength(1);
+    expect(out.join('')).toBe('');
+  });
+
+  it('an artifact changed while the last entry is measured is refused at the end (final verification)', async () => {
+    const { d, head } = repo();
+    const { out, io } = capture();
+    const { calls, seams } = throughTheEnd(head, (n, file) => {
+      if (n === 4) writeFileSync(file, 'export const built = "changed during the last measurement";\n');
+    });
+    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
+    expect(calls).toHaveLength(4);
+    expect(out.join('')).toBe('');
+  });
+});
+
+describe('PATH allowlist and fresh COREPACK_HOME', () => {
+  it('PATH is rebuilt from the allowlist (no inherited entry, no user directory); COREPACK_HOME is the fresh one', () => {
+    const hostileDir = tmp('badgerds-hostile-path-');
+    const isolation = createConfigIsolation();
+    try {
+      const env = officialEnv({ ...process.env, PATH: [hostileDir, process.env.PATH].join(delimiter), Path: hostileDir, COREPACK_HOME: hostileDir }, isolation);
+      expect(Object.keys(env).filter((k) => k.toUpperCase() === 'PATH')).toEqual(['PATH']);
+      expect(env.PATH).toBe(allowlistedPathValue());
+      expect(env.PATH.split(delimiter)).not.toContain(hostileDir);
+      expect(pathIsAllowlisted(env)).toBe(true);
+      expect(env.COREPACK_HOME).toBe(join(isolation.dir, 'corepack'));
+      expect(isolationProblem(env, { fresh: true })).toBeNull();
+      const entries = allowlistedPath();
+      expect(entries[0]).toEqual({ dir: dirname(process.execPath), kind: 'directory of the running node executable' });
+      for (const e of entries.slice(1)) expect(e.dir.toLowerCase().startsWith(homedir().toLowerCase())).toBe(false);
+      expect(new Set(entries.map((e) => e.kind))).toEqual(
+        new Set(['directory of the running node executable', 'OS system directory', ...(entries.some((e) => e.kind.includes('git')) ? ['directory of the system-wide git installation'] : [])]),
+      );
+    } finally {
+      removeSnapshot(isolation.dir);
+    }
+  });
+});
+
+describe('the child refuses a HOME that is not fresh, foreign config files, a foreign COREPACK_HOME and a foreign PATH', () => {
+  const runChild = (prepare, tweak = (e) => e) => {
+    const { d, head } = repo();
+    const isolation = createConfigIsolation();
+    try {
+      prepare(isolation);
+      return spawnSync(process.execPath, [script, '--official-child', '--repo', d, '--sha', head, '--store-dir', tmpdir()], {
+        encoding: 'utf8',
+        env: tweak(officialEnv(process.env, isolation), isolation),
+      });
+    } finally {
+      removeSnapshot(isolation.dir);
+    }
+  };
+
+  it('control: a fresh isolated HOME is accepted and the child goes on to the gate', () => {
+    const r = runChild(() => {});
+    expect(r.stderr).not.toMatch(/not isolated|PATH is not/);
+    expect(r.stderr).toMatch(/merge-base/);
+  });
+
+  it.each([
+    ['a pre-populated HOME (pnpm user config)', (i) => (mkdirSync(join(i.dir, 'pnpm')), writeFileSync(join(i.dir, 'pnpm', 'rc'), 'node-options=--x\n')), undefined, /HOME is not fresh/],
+    ['a pre-populated COREPACK_HOME', (i) => mkdirSync(join(i.corepackHome, 'v1')), undefined, /COREPACK_HOME is not empty/],
+    ['a non-empty npm user config', (i) => writeFileSync(i.userConfig, 'node-options=--x\n'), undefined, /NPM_CONFIG_USERCONFIG is not an empty regular file/],
+    [
+      'an npm user config that is another empty file',
+      () => {},
+      (e) => {
+        const other = join(tmp('badgerds-other-'), 'empty');
+        writeFileSync(other, '');
+        return { ...e, NPM_CONFIG_USERCONFIG: other };
+      },
+      /NPM_CONFIG_USERCONFIG is not the one created/,
+    ],
+    ['a foreign COREPACK_HOME', () => {}, (e) => ({ ...e, COREPACK_HOME: tmp('badgerds-foreign-corepack-') }), /COREPACK_HOME is not the one created/],
+    ['a PATH with an extra directory', () => {}, (e) => ({ ...e, PATH: [tmp('badgerds-extra-path-'), e.PATH].join(delimiter) }), /PATH is not the allowlisted/],
+  ])('refuses %s', (_label, prepare, tweak, message) => {
+    const r = runChild(prepare, tweak);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(message);
+  });
+});
+
+describe('package manager per the packageManager field', () => {
+  const corepackHomeWith = (version, hash) => {
+    const d = tmp('badgerds-corepack-');
+    mkdirSync(join(d, 'v1', 'pnpm', version), { recursive: true });
+    writeFileSync(join(d, 'v1', 'pnpm', version, '.corepack'), JSON.stringify({ locator: { name: 'pnpm', reference: version }, hash }));
+    return d;
+  };
+  const H = `sha512.${'ab'.repeat(64)}`;
+
+  it('parses the field strictly', () => {
+    expect(parsePackageManagerField('pnpm@12.31.0')).toEqual({ name: 'pnpm', version: '12.31.0', hash: null });
+    expect(parsePackageManagerField(`pnpm@12.31.0+${H}`)).toEqual({ name: 'pnpm', version: '12.31.0', hash: H });
+    for (const bad of ['pnpm@latest', 'yarn@4.0.0', 'pnpm@12.31.0 ', `pnpm@12.31.0+${H.toUpperCase()}`, undefined]) {
+      expect(() => parsePackageManagerField(bad)).toThrow(/packageManager field/);
+    }
+  });
+
+  it('asserts the version run and records the hash Corepack obtained', () => {
+    const home = corepackHomeWith('12.31.0', H);
+    expect(assertPackageManager({ field: 'pnpm@12.31.0', versionRun: '12.31.0', corepackHome: home })).toMatchObject({
+      versionRun: '12.31.0',
+      hashInField: null,
+      hashAsserted: false,
+      corepackRecordedHash: H,
+    });
+    expect(() => assertPackageManager({ field: 'pnpm@12.31.0', versionRun: '12.30.0', corepackHome: home })).toThrow(/run is pnpm 12\.30\.0/);
+    expect(() => assertPackageManager({ field: 'pnpm@12.31.0', versionRun: '12.31.0', corepackHome: tmp('badgerds-empty-cp-') })).toThrow(/not obtained by Corepack/);
+  });
+
+  it('asserts the hash when the field carries one', () => {
+    const home = corepackHomeWith('12.31.0', H);
+    expect(assertPackageManager({ field: `pnpm@12.31.0+${H}`, versionRun: '12.31.0', corepackHome: home })).toMatchObject({ hashAsserted: true, hashInField: H });
+    const other = `sha512.${'cd'.repeat(64)}`;
+    expect(() => assertPackageManager({ field: `pnpm@12.31.0+${other}`, versionRun: '12.31.0', corepackHome: home })).toThrow(/Corepack recorded/);
+  });
+
+  it('pnpm config: only the defaults pass', () => {
+    const defaults = {
+      '@jsr:registry': 'https://npm.jsr.io/',
+      registries: {
+        'https://npm.jsr.io/': { scopes: ['@jsr'] },
+        'https://npm.pkg.github.com/': { prefix: 'gh' },
+        'https://registry.npmjs.org/': { scopes: ['@'], prefix: 'npmjs' },
+      },
+      registry: 'https://registry.npmjs.org/',
+      userAgent: 'pnpm/x',
+    };
+    expect(assertNoUserPnpmConfig(defaults).userLevelSettings).toBe('none');
+    expect(() => assertNoUserPnpmConfig({ ...defaults, 'node-options': '--x' })).toThrow(/node-options/);
+    expect(() => assertNoUserPnpmConfig({ ...defaults, registry: 'http://example.invalid/' })).toThrow(/registry/);
+  });
+});
+
+describe('every path and value is one argv element', () => {
+  it('a snapshot directory and a store directory whose names contain spaces and & work for the frozen install', () => {
+    const base = tmp('badgerds-argv-');
+    const project = join(base, 'snap shot & x');
+    const store = join(base, 'store dir & y');
+    mkdirSync(project);
+    writeFileSync(join(project, 'package.json'), `${JSON.stringify({ name: 'argv-probe', private: true, packageManager: ROOT_PM })}\n`);
+    runCorepack(project, ['pnpm', 'install', '--ignore-scripts', '--store-dir', store]); // writes the lockfile
+    rmSync(join(project, 'node_modules'), { recursive: true, force: true });
+    installSnapshot(project, store);
+    expect(existsSync(join(project, 'pnpm-lock.yaml'))).toBe(true);
+    expect(existsSync(store)).toBe(true);
+    expect(runCorepack(project, ['pnpm', 'store', 'path', '--store-dir', store]).trim().startsWith(store)).toBe(true);
+    expect(readdirSync(base).sort()).toEqual(['snap shot & x', 'store dir & y']);
+  }, 60000);
 });
