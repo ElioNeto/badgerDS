@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeStopIndex, composedContains, isTabStop, type TabNode } from '../src/dialog/tab-order';
+import { activeStopIndex, composedContains, focusWhenReady, isTabStop, type TabNode } from '../src/dialog/tab-order';
 
 function node(localName: string, attrs: Record<string, string> = {}, extra: Partial<TabNode> = {}): TabNode {
   return {
@@ -42,5 +42,65 @@ describe('activeStopIndex through the composed tree', () => {
   it('returns -1 when focus is outside every stop', () => {
     expect(activeStopIndex([node('button')], node('input'))).toBe(-1);
     expect(activeStopIndex([node('button')], null)).toBe(-1);
+  });
+});
+
+describe('activeStopIndex with a focusable ancestor', () => {
+  // <div tabindex=0 (A)><button (B)></div> ... <button (C, last)>
+  const a = node('div', { tabindex: '0' });
+  const b = node('button', {}, { parentNode: a });
+  const c = node('button');
+  const stops = [a, b, c];
+  it('picks the closest stop, not the first ancestor in the list', () => {
+    expect(activeStopIndex(stops, b)).toBe(1);
+    expect(activeStopIndex(stops, a)).toBe(0);
+  });
+  // the trap rule used by the dialog: Shift+Tab on the first stop or Tab on the last wraps
+  const next = (at: number, shift: boolean): number | null => (shift ? (at <= 0 ? stops.length - 1 : null) : at === -1 || at === stops.length - 1 ? 0 : null);
+  it('Shift+Tab from the button goes to the ancestor (native, no wrap); Tab from the ancestor goes to the button', () => {
+    expect(next(activeStopIndex(stops, b), true)).toBeNull();
+    expect(next(activeStopIndex(stops, a), false)).toBeNull();
+  });
+  it('Tab from the last wraps to the first; Shift+Tab from the first wraps to the last', () => {
+    expect(next(activeStopIndex(stops, c), false)).toBe(0);
+    expect(next(activeStopIndex(stops, a), true)).toBe(2);
+  });
+});
+
+describe('focusWhenReady', () => {
+  const make = (updateComplete?: Promise<unknown>) => {
+    const calls: string[] = [];
+    return { calls, el: { focus: () => calls.push('focus'), updateComplete } as never };
+  };
+  it('focuses after the first render when still current and inside', async () => {
+    const { calls, el } = make(Promise.resolve());
+    focusWhenReady(el, () => true, () => true);
+    expect(calls).toEqual([]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(['focus']);
+  });
+  it('focuses synchronously when the candidate has no updateComplete', () => {
+    const { calls, el } = make();
+    focusWhenReady(el, () => true, () => true);
+    expect(calls).toEqual(['focus']);
+  });
+  it('ignores the continuation when the dialog closed or reopened since (not current)', async () => {
+    const { calls, el } = make(Promise.resolve());
+    let current = true;
+    focusWhenReady(el, () => current, () => true);
+    current = false;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+  });
+  it('ignores the continuation when the candidate moved out of the dialog', async () => {
+    const { calls, el } = make(Promise.resolve());
+    let inside = true;
+    focusWhenReady(el, () => true, () => inside);
+    inside = false;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual([]);
   });
 });

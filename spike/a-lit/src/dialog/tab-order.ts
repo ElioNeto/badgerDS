@@ -38,7 +38,30 @@ export function composedContains(container: TabNode, node: TabNode | null): bool
   return false;
 }
 
-/** Index of the stop that holds focus (the stop itself or a control inside its shadow root), or -1. */
+/**
+ * Index of the stop that holds focus, or -1: the CLOSEST stop to the active element in the composed
+ * tree (the element itself, or the nearest ancestor or shadow host that is a stop), so a focusable
+ * ancestor wrapping the active control never masks it.
+ */
 export function activeStopIndex<T extends TabNode>(stops: readonly T[], active: TabNode | null): number {
-  return stops.findIndex((stop) => composedContains(stop, active));
+  for (let n: TabNode | null = active; n; n = composedParent(n)) {
+    const at = stops.indexOf(n as T);
+    if (at !== -1) return at;
+  }
+  return -1;
+}
+
+export type FocusCandidate = TabNode & { focus(): void; updateComplete?: Promise<unknown> };
+
+/**
+ * Focuses the candidate, waiting for its first render when it is a Lit element. The continuation runs
+ * only if `isCurrent()` (same opening, dialog still open) and `isInside(candidate)` still hold.
+ */
+export function focusWhenReady(candidate: FocusCandidate | undefined, isCurrent: () => boolean, isInside: (c: FocusCandidate) => boolean): void {
+  if (!candidate) return;
+  const run = (): void => {
+    if (isCurrent() && isInside(candidate)) candidate.focus();
+  };
+  if (candidate.updateComplete) void candidate.updateComplete.then(run);
+  else run();
 }

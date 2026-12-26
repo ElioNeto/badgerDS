@@ -1,6 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import { define, deepActiveElement, tokens } from '../shared.js';
-import { activeStopIndex, isTabStop } from './tab-order.js';
+import { activeStopIndex, composedContains, focusWhenReady, isTabStop, type FocusCandidate } from './tab-order.js';
 
 /**
  * Modal dialog over the native <dialog> (showModal): top layer, inert page, Esc closes. Focus moves to
@@ -29,6 +29,8 @@ export class BdsDialog extends LitElement {
   ];
   declare open: boolean;
   #returnTo: HTMLElement | null = null;
+  /** Changes on every open and close, so a pending focus from an earlier opening is ignored. */
+  #opening = 0;
 
   constructor() {
     super();
@@ -53,18 +55,22 @@ export class BdsDialog extends LitElement {
     if (this.open && !dialog.open) {
       this.#returnTo = deepActiveElement();
       dialog.showModal();
-      const first = this.#focusables()[0];
+      const opening = ++this.#opening;
       // a Lit child opened in the same turn has no inner control until its first render
-      const ready = (first as { updateComplete?: Promise<unknown> } | undefined)?.updateComplete;
-      if (ready) void ready.then(() => first?.focus());
-      else first?.focus();
+      focusWhenReady(
+        this.#focusables()[0] as FocusCandidate | undefined,
+        () => opening === this.#opening && this.open && !!this.#dialog?.open,
+        (c) => composedContains(this, c),
+      );
     } else if (!this.open && dialog.open) {
+      this.#opening++;
       dialog.close();
     }
   }
 
   #onClose = (): void => {
     // Esc (or dialog.close()) closed the native dialog: mirror it and give focus back
+    this.#opening++;
     const wasOpen = this.open;
     this.open = false;
     this.#returnTo?.focus();
