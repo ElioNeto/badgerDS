@@ -13,6 +13,9 @@ const posixPath = (path: string) => path.split(sep).join(posix.sep);
 
 export const defaultSource = ['tokens/primitive.json', 'tokens/semantic.json', 'tokens/component.json'];
 
+/** Value transforms of the css transform group (everything except attribute and name transforms), shared by all three outputs. */
+export const valueTransforms: string[] = (StyleDictionary.hooks.transformGroups.css ?? []).filter((t: string) => !t.startsWith('attribute/') && !t.startsWith('name/'));
+
 export type FlatToken = { path: string[]; $value: unknown; original: { $value: unknown }; filePath: string };
 
 export interface BuildOptions {
@@ -48,11 +51,11 @@ export async function buildTokens(options: BuildOptions = {}): Promise<FlatToken
     // Verbose is required: the default message says "(1) could not be found" without naming the token.
     log: { verbosity: 'verbose' },
     platforms: {
-      css: { transformGroup: 'css', buildPath, files: [{ destination: 'tokens.css', format: 'css/variables' }] },
-      json: { transformGroup: 'css', buildPath, files: [{ destination: 'tokens.json', format: 'json/nested' }] },
-      // Native declarations with literal types and PascalCase names, same value transforms as the css group.
+      css: { transforms: ['attribute/cti', 'name/kebab', ...valueTransforms], buildPath, files: [{ destination: 'tokens.css', format: 'css/variables' }] },
+      json: { transforms: ['attribute/cti', 'name/kebab', ...valueTransforms], buildPath, files: [{ destination: 'tokens.json', format: 'json/nested' }] },
+      // Same value transforms as the other outputs; only the name transform differs. Native declarations with literal types.
       ts: {
-        transforms: ['attribute/cti', 'name/pascal', 'size/rem', 'color/css'],
+        transforms: ['attribute/cti', 'name/pascal', ...valueTransforms],
         buildPath,
         files: [{ destination: 'tokens.d.ts', format: 'typescript/es6-declarations', options: { outputStringLiterals: true } }],
       },

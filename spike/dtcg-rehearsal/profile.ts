@@ -1,53 +1,71 @@
 // Profile rules that the 2025.10 schema does NOT enforce. The schema (validate.ts) checks the format;
-// this module checks what the project adopts on top of it:
-//   - no Resolver Module documents (no `resolutionOrder`, `sets` or `modifiers` at the root);
-//   - no `$ref` (JSON Pointer) anywhere: aliases are written only as "{group.token}";
-//   - no custom extensions: `$extensions` must be absent or empty (the allowed key list is empty).
-// Style Dictionary 5.8.1 silently drops a `$ref` token, so these rules must fail before the build.
+// this module checks what the project adopts on top of it. It rejects, naming the token path:
+//   - project-reserved root names `resolutionOrder`, `sets` and `modifiers`: they are Resolver Module
+//     names, and the profile has no Resolver, so they are reserved at the root even though Format
+//     would allow a group with such a name (intentional);
+//   - `$ref` (JSON Pointer) anywhere, including inside a value: aliases are written as "{group.token}";
+//   - `$extends` in any form (pointer or curly): group inheritance is NOT supported until the pipeline
+//     supports it, because Style Dictionary 5.8.1 builds the group without the inherited tokens;
+//   - custom extensions: `$extensions` must be absent or empty at EVERY node, `$root` included
+//     (the allowed key list is empty);
+//   - control characters or line breaks in a name or in a string value: the native TypeScript literal
+//     serializer only escapes double quotes, so such a string breaks the .d.ts output.
+// Known gaps (not covered by this gate): pointer-like text ("#/a") in the string value of a token with
+// no $type, and a string with an alias embedded after other text ("prefix-{a}"), which Style Dictionary
+// interpolates. Style Dictionary 5.8.1 silently drops a `$ref` token, which is why this runs before the build.
 
 /** `$extensions` keys that are allowed. Empty on purpose: the profile has no custom extensions. */
 export const allowedExtensionKeys: readonly string[] = [];
 
 const resolverRootKeys = ['resolutionOrder', 'sets', 'modifiers'];
+const controlChars = /[\u0000-\u001f\u007f]/;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const where = (path: string[]) => (path.length > 0 ? path.join('.') : '(root)');
+const fail = (label: string, path: string[], message: string): never => {
+  throw new Error(`${label}: profile violation at token "${where(path)}": ${message}`);
+};
 
 /** Throws, naming the token (or group) path, when the document breaks a profile rule. */
 export function assertProfile(document: unknown, label = 'tokens'): void {
   if (!isObject(document)) throw new Error(`${label}: profile violation: the document must be an object`);
   for (const key of resolverRootKeys) {
-    if (key in document) throw new Error(`${label}: profile violation: "${key}" belongs to the Resolver Module, which the profile excludes`);
+    if (key in document) throw new Error(`${label}: profile violation: "${key}" is a name reserved by the profile at the root (Resolver Module names; the profile has no Resolver)`);
   }
   walk(document, [], label);
 }
 
 function walk(node: Record<string, unknown>, path: string[], label: string): void {
-  const where = path.length > 0 ? path.join('.') : '(root)';
-  if ('$ref' in node) throw new Error(`${label}: profile violation at token "${where}": uses $ref; only {curly} aliases are allowed`);
+  if ('$ref' in node) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
+  if ('$extends' in node) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
   if ('$extensions' in node) {
     const extensions = node.$extensions;
     const keys = isObject(extensions) ? Object.keys(extensions) : ['(not an object)'];
     const rejected = keys.filter((key) => !allowedExtensionKeys.includes(key));
-    if (rejected.length > 0) {
-      throw new Error(`${label}: profile violation at token "${where}": custom $extensions are not allowed (${rejected.join(', ')})`);
-    }
+    if (rejected.length > 0) fail(label, path, `custom $extensions are not allowed (${rejected.join(', ')})`);
   }
   for (const [key, value] of Object.entries(node)) {
-    // Inside a token ($value, $extensions...) the path stays the token's own, so errors name the token.
-    const next = key.startsWith('$') ? path : [...path, key];
-    const inToken = key.startsWith('$');
-    for (const child of Array.isArray(value) ? value : [value]) {
-      if (!isObject(child)) continue;
-      if (inToken) scanInside(child, path, label);
-      else walk(child, next, label);
+    if (key === '$value') {
+      scanValue(value, path, label);
+    } else if (key === '$root') {
+      // $root is a token inside a group: same rules as any node, and the path keeps the "$root" segment.
+      if (isObject(value)) walk(value, [...path, key], label);
+    } else if (!key.startsWith('$')) {
+      if (controlChars.test(key)) fail(label, [...path, JSON.stringify(key)], 'the name contains a control character or line break');
+      if (isObject(value)) walk(value, [...path, key], label);
     }
   }
 }
 
-/** Scans an object held by a token key (a color object, an extension) for $ref, reporting the token path. */
-function scanInside(node: Record<string, unknown>, path: string[], label: string): void {
-  if ('$ref' in node) throw new Error(`${label}: profile violation at token "${path.join('.')}": uses $ref; only {curly} aliases are allowed`);
-  for (const value of Object.values(node)) {
-    for (const child of Array.isArray(value) ? value : [value]) if (isObject(child)) scanInside(child, path, label);
+/** Scans what a token holds in $value (string, color object, font list...) for $ref, $extends and control characters. */
+function scanValue(value: unknown, path: string[], label: string): void {
+  if (typeof value === 'string') {
+    if (controlChars.test(value)) fail(label, path, 'a string value contains a control character or line break');
+  } else if (Array.isArray(value)) {
+    for (const item of value) scanValue(item, path, label);
+  } else if (isObject(value)) {
+    if ('$ref' in value) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
+    if ('$extends' in value) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
+    for (const item of Object.values(value)) scanValue(item, path, label);
   }
 }

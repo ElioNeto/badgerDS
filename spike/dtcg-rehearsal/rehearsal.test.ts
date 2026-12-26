@@ -200,7 +200,74 @@ describe('DTCG 2025.10 format (schema) and profile', () => {
   it('a $ref pointer inside a color value and a Resolver document are rejected too', () => {
     const inner = { c: { $type: 'color', $value: { colorSpace: 'srgb', components: [{ $ref: '#/a' }, 0, 0] } } };
     expect(() => assertProfile(inner)).toThrow(/token "c": uses \$ref/);
-    expect(() => assertProfile({ sets: {}, resolutionOrder: [] })).toThrow(/Resolver Module/);
+    expect(() => assertProfile({ sets: {}, resolutionOrder: [] })).toThrow(/reserved by the profile at the root/);
+  });
+
+  const px = { $type: 'dimension', $value: { value: 1, unit: 'px' } };
+
+  it('a custom extension in $root fails, keeping the full path; $ref in $root fails too', async () => {
+    const dir = join(sandbox, 'profile-root');
+    const ext = { outer: { group: { $root: { ...px, $extensions: { 'com.example.tool': { x: 1 } } } } } };
+    expect(validateTokenDocument(ext), 'the schema accepts it').toEqual([]);
+    await expect(buildTokens({ tokens: ext, outDir: dir })).rejects.toThrow(/profile violation at token "outer\.group\.\$root": custom \$extensions are not allowed \(com\.example\.tool\)/);
+    expect(() => assertProfile({ g: { $root: { $type: 'dimension', $ref: '#/a' } } })).toThrow(/token "g\.\$root": uses \$ref/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('$extends is barred in every form, at the root and in groups, naming the path', async () => {
+    const dir = join(sandbox, 'profile-extends');
+    const atRoot = { base: { a: px }, $extends: '#/base' };
+    const inGroup = { base: { a: px }, derived: { $extends: '{base}' } };
+    expect(validateTokenDocument(atRoot), 'the schema accepts the root form').toEqual([]);
+    expect(validateTokenDocument(inGroup), 'the schema accepts the group form').toEqual([]);
+    await expect(buildTokens({ tokens: atRoot, outDir: dir })).rejects.toThrow(/token "\(root\)": uses \$extends/);
+    await expect(buildTokens({ tokens: inGroup, outDir: dir })).rejects.toThrow(/token "derived": uses \$extends/);
+    expect(() => assertProfile({ base: { a: px }, derived: { $extends: '#/base' } })).toThrow(/token "derived": uses \$extends/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('a string value or a name with a line break or control character fails, naming the token', async () => {
+    const dir = join(sandbox, 'profile-control');
+    const family = { font: { body: { $type: 'fontFamily', $value: 'Example\nSans' } } };
+    expect(validateTokenDocument(family), 'the schema accepts it').toEqual([]);
+    await expect(buildTokens({ tokens: family, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a control character/);
+    const list = { font: { body: { $type: 'fontFamily', $value: ['Example Sans', 'bad\u0007name'] } } };
+    await expect(buildTokens({ tokens: list, outDir: dir })).rejects.toThrow(/token "font\.body": a string value contains a control character/);
+    const name = { 'bad\nname': px };
+    await expect(buildTokens({ tokens: name, outDir: dir })).rejects.toThrow(/the name contains a control character/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('valid tokens still pass: $root without extensions, a font list, a duration', () => {
+    const ok = { g: { $root: px, size: px }, d: { $type: 'duration', $value: { value: 250, unit: 'ms' } }, f: { $type: 'fontFamily', $value: ['Example Sans', 'sans-serif'] } };
+    expect(validateTokenDocument(ok)).toEqual([]);
+    expect(() => assertProfile(ok)).not.toThrow();
+    expect(() => assertProfile({ g: { $root: { ...px, $extensions: {} } } })).not.toThrow();
+  });
+});
+
+describe('the three outputs use the same value transforms', () => {
+  it('a duration and a font list read the same in css, json and d.ts', async () => {
+    const dir = join(sandbox, 'shared');
+    const doc = {
+      motion: { fast: { $type: 'duration', $value: { value: 250, unit: 'ms' } } },
+      font: { body: { $type: 'fontFamily', $value: ['Example Sans', 'sans-serif'] } },
+    };
+    await buildTokens({ tokens: doc, outDir: dir });
+    const css = readFileSync(join(dir, 'tokens.css'), 'utf8');
+    const json = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8'));
+    const dts = readFileSync(join(dir, 'tokens.d.ts'), 'utf8');
+    const cssOf = (name: string) => css.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
+    const dtsOf = (name: string) => dts.match(new RegExp(`export const ${name}\\s*:\\s*(.+);`))?.[1]?.trim();
+
+    expect(typeof json.motion.fast).toBe('string');
+    expect(typeof json.font.body).toBe('string');
+    expect(json.motion.fast).toBe('0.25s');
+    expect(cssOf('motion-fast')).toBe(json.motion.fast);
+    expect(cssOf('font-body')).toBe(json.font.body);
+    // the declaration carries the same string as a literal type, not an object or a tuple
+    expect(dtsOf('MotionFast')).toBe(JSON.stringify(json.motion.fast));
+    expect(dtsOf('FontBody')).toBe(JSON.stringify(json.font.body));
   });
 });
 
@@ -220,10 +287,24 @@ const cssTransforms = ['attribute/cti', 'name/kebab', 'color/css'];
 const color = (value: unknown) => ({ c: { $type: 'color', $value: value } });
 
 describe('Style Dictionary 5.8.1 behavior stated in the README and the ADR', () => {
-  it('color/css converts a structured color to sRGB hex or rgba, here for oklch', async () => {
-    const css = await rawBuild(color({ colorSpace: 'oklch', components: [0.6, 0.1, 250] }), { transforms: cssTransforms, format: 'css/variables' });
-    expect(css).toMatch(/--c: #[0-9a-f]{6};/);
-    expect(css).not.toContain('oklch');
+  it('color/css writes oklch [0.6, 0.1, 250] as hex when opaque and as rgba() with alpha 0.5', async () => {
+    const opaque = await rawBuild(color({ colorSpace: 'oklch', components: [0.6, 0.1, 250] }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(opaque).toContain('--c: #4f84ba;');
+    const translucent = await rawBuild(color({ colorSpace: 'oklch', components: [0.6, 0.1, 250], alpha: 0.5 }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(translucent).toContain('--c: rgba(79, 132, 186, 0.5);');
+  });
+
+  it('color/css on an out-of-gamut Display P3 color without a hex fallback gamut-maps it and keeps the alpha', async () => {
+    const css = await rawBuild(color({ colorSpace: 'display-p3', components: [1, 0, 0], alpha: 0.5 }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(css).toContain('--c: rgba(255, 11, 12, 0.5);');
+  });
+
+  it('color/hex (the js group transform) writes the same P3 color as 8-digit hex with the alpha quantized', async () => {
+    const hexTransforms = ['attribute/cti', 'name/kebab', 'color/hex'];
+    const p3 = await rawBuild(color({ colorSpace: 'display-p3', components: [1, 0, 0], alpha: 0.5 }), { transforms: hexTransforms, format: 'css/variables' });
+    expect(p3).toContain('--c: #ff0b0c80;');
+    const srgb = await rawBuild(color({ colorSpace: 'srgb', components: [0.1, 0.1, 0.1], alpha: 0.5 }), { transforms: hexTransforms, format: 'css/variables' });
+    expect(srgb).toContain('--c: #1a1a1a80;');
   });
 
   it('color/css uses the hex fallback only when the color is out of the sRGB gamut, and the alpha is lost', async () => {
@@ -237,9 +318,11 @@ describe('Style Dictionary 5.8.1 behavior stated in the README and the ADR', () 
     expect(inGamut).not.toContain('123456');
   });
 
-  it('color/css turns a "none" component into #000000 for [none, 0.5, 0.5] in sRGB', async () => {
-    const css = await rawBuild(color({ colorSpace: 'srgb', components: ['none', 0.5, 0.5] }), { transforms: cssTransforms, format: 'css/variables' });
-    expect(css).toContain('--c: #000000;');
+  it('color/css with a "none" component: [none, 0.5, 0.5] is #000000 in sRGB but #00807f in Display P3', async () => {
+    const srgb = await rawBuild(color({ colorSpace: 'srgb', components: ['none', 0.5, 0.5] }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(srgb).toContain('--c: #000000;');
+    const p3 = await rawBuild(color({ colorSpace: 'display-p3', components: ['none', 0.5, 0.5] }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(p3).toContain('--c: #00807f;');
   });
 
   it('JSON built without a color transform keeps the structured value and the original gamut', async () => {
