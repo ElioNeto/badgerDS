@@ -58,27 +58,54 @@
   --vp-home-hero-name-color: var(--bdsx-accent);
 }
 
-/* Visible focus, 2px, on every interactive element. */
-:focus-visible {
+/* Secondary button: visible border (3:1 against the page) and a soft surface. */
+:root {
+  --vp-button-alt-border: var(--bdsx-border);
+  --vp-button-alt-text: var(--bdsx-text-1);
+  --vp-button-alt-bg: var(--bdsx-bg-soft);
+  --vp-button-alt-hover-border: var(--bdsx-text-2);
+  --vp-button-alt-hover-text: var(--bdsx-text-1);
+  --vp-button-alt-hover-bg: var(--bdsx-bg-soft);
+  --vp-button-alt-active-border: var(--bdsx-text-2);
+  --vp-button-alt-active-text: var(--bdsx-text-1);
+  --vp-button-alt-active-bg: var(--bdsx-bg-soft);
+  /* System monospace stack: the site does not ship a monospace font. */
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+/*
+ * Visible focus, 2px. The default theme sets 'button:focus-visible { outline: 4px auto ... }'
+ * (specificity 0,1,1), so these selectors use ':root' to reach 0,2,0 and win regardless of order.
+ */
+:root :focus-visible,
+:root button:focus-visible,
+:root button:focus {
   outline: 2px solid var(--bdsx-focus);
   outline-offset: 2px;
 }
 
-/* Reduced motion: remove transitions and smooth scrolling. */
+/* 'button:focus:not(:focus-visible)' in the default theme keeps mouse clicks without a ring. */
+
+/*
+ * Reduced motion. The default theme has transition rules marked !important in scoped selectors
+ * (for example the appearance switch, specificity 0,2,0), so this uses ':root:root:root' (0,3,0)
+ * to win among !important declarations.
+ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  :root:root:root *,
+  :root:root:root *::before,
+  :root:root:root *::after {
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
 
-/* Forced colors: let the system palette win and keep focus visible. */
+/* Forced colors: system colors win; keep a 2px ring with the same specificity as above. */
 @media (forced-colors: active) {
-  :focus-visible {
+  :root :focus-visible,
+  :root button:focus-visible,
+  :root button:focus {
     outline: 2px solid Highlight;
   }
 }

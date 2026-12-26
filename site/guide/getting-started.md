@@ -5,7 +5,8 @@
 badgerDS is pre-alpha. The repository is private and under construction: phase F0 (delivery
 decision) and phase F1 (tokens) are in progress. Nothing is published to npm, and there is no
 release schedule. This page describes how the repository is developed today, not how to install
-a package, because no package exists yet.
+a package, because no package is published yet. A private tokens package manifest
+(`packages/tokens`) exists in the repository; it is not published.
 
 The planned package name is `@teamcode/badgerds`. It may change.
 

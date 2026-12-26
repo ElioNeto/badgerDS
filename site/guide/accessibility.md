@@ -21,9 +21,11 @@ is pre-alpha, so this page states goals and the method used to check them, not c
 
 ## How it is checked
 
-- Automated checks (axe-core and contrast tests) run in CI. Zero axe violations is a partial
-  check, not proof of conformance.
-- A human screen-reader pass at each phase, with NVDA on Windows and VoiceOver on macOS, with
+- In place today: a contrast helper with a local test that computes the WCAG ratio of a color
+  pair.
+- Planned: automated axe-core checks in CI, and a contrast test over every declared token pair.
+  Zero axe violations will be a partial check, not proof of conformance.
+- Planned: a human screen-reader pass at each phase, with NVDA on Windows and VoiceOver on macOS, with
   recorded evidence for the critical flows (approval, account switch and kanban). Automated tools
   and agents do not replace this pass.
 
