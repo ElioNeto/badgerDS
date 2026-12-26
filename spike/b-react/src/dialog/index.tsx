@@ -1,6 +1,6 @@
 import { forwardRef, useLayoutEffect, useRef, type DialogHTMLAttributes, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { useComposedRef } from '../internal.js';
-import { tabStops, wrapTarget } from './wrap.js';
+import { activeStop, tabStops, wrapTarget } from './wrap.js';
 import '../styles.js';
 
 export type DialogProps = Omit<DialogHTMLAttributes<HTMLDialogElement>, 'open' | 'onClose'> & {
@@ -26,12 +26,16 @@ export const Dialog = forwardRef<HTMLDialogElement, DialogProps>(function Dialog
     if (!event.currentTarget.open) onClose?.(event);
   };
 
-  // At the edges Tab would leave through the browser UI: cycle instead (see wrap.ts).
+  // At the edges Tab would leave through the browser UI: cycle instead (see wrap.ts). Only for the modal,
+  // only for a Tab that really comes from inside this dialog (not bubbled through a React portal) and
+  // only while focus is on one of its stops.
   const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
     rest.onKeyDown?.(event);
-    if (event.key !== 'Tab' || event.defaultPrevented) return;
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const target = wrapTarget(tabStops(event.currentTarget), active, event.shiftKey);
+    const dialog = event.currentTarget;
+    if (event.key !== 'Tab' || event.defaultPrevented || !dialog.matches(':modal')) return;
+    if (!(event.target instanceof Node) || !dialog.contains(event.target)) return;
+    const stops = tabStops(dialog);
+    const target = wrapTarget(stops, activeStop(stops, dialog.ownerDocument.activeElement), event.shiftKey);
     if (target) {
       event.preventDefault();
       target.focus();

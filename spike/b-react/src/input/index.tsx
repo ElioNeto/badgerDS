@@ -13,18 +13,28 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ c
   const ref = useComposedRef(el, forwardedRef);
   const touched = useRef(false);
 
-  // The platform has no "touched": expose it on the element and clear it when the owning form resets.
+  // The platform has no "touched": expose it on the element and clear it when a reset of the CURRENT form
+  // owner (the `form` attribute may change) was not cancelled. The native value reset is left to the platform.
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
     Object.defineProperty(node, 'touched', { configurable: true, get: () => touched.current });
-    const form = node.form;
-    const onReset = (): void => {
-      touched.current = false;
+    const doc = node.ownerDocument;
+    const win = doc.defaultView;
+    let mine = false;
+    // capture: who owns the input at event time; window bubble: after every handler, cancellation is known
+    const begin = (event: Event): void => {
+      mine = node.form !== null && event.target === node.form;
     };
-    form?.addEventListener('reset', onReset);
+    const end = (event: Event): void => {
+      if (mine && !event.defaultPrevented) touched.current = false;
+      mine = false;
+    };
+    doc.addEventListener('reset', begin, true);
+    win?.addEventListener('reset', end);
     return () => {
-      form?.removeEventListener('reset', onReset);
+      doc.removeEventListener('reset', begin, true);
+      win?.removeEventListener('reset', end);
       delete (node as { touched?: boolean }).touched;
     };
   }, []);

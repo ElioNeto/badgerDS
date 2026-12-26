@@ -49,7 +49,20 @@ describe('injectStyles', () => {
     expect((appended[0] as { textContent: string }).textContent).toBe(css);
   });
 
-  it('uses no hard-coded color value outside system colors and variables', () => {
-    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i);
+  it('takes every color, radius and spacing from declared spike variables, with no fallbacks or literals', () => {
+    const block = /:where\(:root\)\s*\{[^}]*\}/;
+    const declared = [...(block.exec(css)?.[0] ?? '').matchAll(/(--bds-[\w-]+)\s*:/g)].map((m) => m[1]);
+    expect(declared.length).toBeGreaterThan(5);
+    const rules = css.replace(block, '');
+    const used = [...rules.matchAll(/var\((--[\w-]+)([^)]*)\)/g)];
+    expect(used.length).toBeGreaterThan(5);
+    for (const [, name, rest] of used) {
+      expect(declared).toContain(name);
+      expect(rest, `fallback on ${name}`).toBe('');
+    }
+    expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(|color-mix|CanvasText|Canvas\b|GrayText|Highlight/i);
+    for (const [, prop, value] of rules.matchAll(/(padding|border-radius|color|background):([^;}]*)/g)) {
+      expect(value, prop).toContain('var(');
+    }
   });
 });
