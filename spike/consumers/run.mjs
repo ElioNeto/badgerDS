@@ -6,8 +6,8 @@
 // `FAILURE-CLASS: missing-artifact` before anything is installed; (1) frozen-lockfile install of the
 // consumer's third-party tree in a fresh temp dir OUTSIDE the workspace; (2) the internal tarballs are
 // pinned by `file:` path and as pnpm overrides (no internal name is ever asked of the registry), and the
-// external packages of the resulting lockfile must equal the committed one (closed world, else
-// `external-drift`); (3) isolation and license checks on the WHOLE final tree, internal packages
+// external packages of the resulting lockfile must equal the committed one, and the only non-registry
+// sources allowed are those tarballs, by name and exact path (closed world, else `external-drift`); (3) isolation and license checks on the WHOLE final tree, internal packages
 // included; (4) build (`tsc` for React, `ng build` for Angular); (5) the nine scenarios in a real
 // browser (Vitest browser mode, Playwright, Chromium).
 // A failing step prints `FAILURE-CLASS: missing-artifact | missing-import | external-drift | assertion | other`.
@@ -119,10 +119,12 @@ function execute(args, entry, found, tmp) {
   pinInternalTarballs(tmp, found);
   r = run('resolve internal tarballs (lockfile only)', 'corepack pnpm install --lockfile-only --no-frozen-lockfile', tmp);
   if (!r.ok) return fail('resolve-internal', r.output);
-  const drift = diffExternal(committedLock, readFileSync(join(tmp, 'pnpm-lock.yaml'), 'utf8'));
-  if (drift.added.length || drift.removed.length) {
+  // only the tarballs validated in step 0, by name and exact path, are exempt from the comparison
+  const drift = diffExternal(committedLock, readFileSync(join(tmp, 'pnpm-lock.yaml'), 'utf8'), { lockDir: tmp, tarballs: found });
+  if (drift.added.length || drift.removed.length || drift.unvalidated.length) {
     for (const p of drift.added) console.log(`external package not in the committed lockfile: ${p}`);
     for (const p of drift.removed) console.log(`external package missing from the final lockfile: ${p}`);
+    for (const p of drift.unvalidated) console.log(`external package from a non-registry source: ${p}`);
     console.log('\nFAILURE-CLASS: external-drift (step: closed-world)');
     return 1;
   }
