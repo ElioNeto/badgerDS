@@ -11,6 +11,7 @@ export class FakeHost implements Host {
   protected submitted: Record<string, string> | null = null;
   protected active: string | null = null;
   protected dialogOpen = false;
+  protected focusInDialog = false;
   protected tooltipVisible = false;
 
   async mount(options: MountOptions): Promise<void> {
@@ -20,6 +21,7 @@ export class FakeHost implements Host {
     this.submitted = null;
     this.active = null;
     this.dialogOpen = false;
+    this.focusInDialog = false;
     this.tooltipVisible = false;
   }
 
@@ -34,18 +36,13 @@ export class FakeHost implements Host {
     if (key === 'Enter') {
       if (this.active === 'submit') this.doSubmit();
       else if (this.active === 'reset') this.doReset();
-      else if (this.active === 'dialog-trigger') {
-        this.dialogOpen = true;
-        this.active = 'dialog-first';
-      }
+      else if (this.active === 'dialog-trigger') this.openDialog();
     } else if (key === 'Tab') {
-      if (this.dialogOpen) this.active = this.active === 'dialog-first' ? 'dialog-last' : 'dialog-first';
+      if (this.dialogOpen && this.focusInDialog) this.active = this.active === 'dialog-first' ? 'dialog-last' : 'dialog-first';
       else if (this.active === 'tooltip-before') this.focus('tooltip-trigger');
     } else if (key === 'Escape') {
-      if (this.dialogOpen) {
-        this.dialogOpen = false;
-        this.active = 'dialog-trigger';
-      } else if (this.tooltipVisible) this.tooltipVisible = false;
+      if (this.dialogOpen) this.closeDialog();
+      else if (this.tooltipVisible) this.hideTooltip();
     }
   }
 
@@ -65,13 +62,29 @@ export class FakeHost implements Host {
     return {
       element: { value: this.value, touched: this.touched, valid, disabled: !!this.opts.disabled },
       form: { value: this.value, touched: this.touched, valid, submitted: this.submitted },
-      ui: { dialogOpen: this.dialogOpen, tooltipVisible: this.tooltipVisible },
+      ui: { dialogVisible: this.dialogOpen, focusInDialog: this.focusInDialog, tooltipVisible: this.tooltipVisible },
     };
   }
 
   protected focus(id: string): void {
     this.active = id;
     if (id === 'tooltip-trigger') this.tooltipVisible = true;
+  }
+
+  protected openDialog(): void {
+    this.dialogOpen = true;
+    this.focusInDialog = true;
+    this.active = 'dialog-first';
+  }
+
+  protected closeDialog(): void {
+    this.dialogOpen = false;
+    this.focusInDialog = false;
+    this.active = 'dialog-trigger';
+  }
+
+  protected hideTooltip(): void {
+    this.tooltipVisible = false;
   }
 
   protected doSubmit(): void {

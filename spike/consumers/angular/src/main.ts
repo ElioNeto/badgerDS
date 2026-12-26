@@ -19,7 +19,6 @@ window.__badger = {
         app.tick();
         return ref.instance.formModel();
       },
-      ui: () => ({ dialogOpen: ref.instance.dialogOpen(), tooltipVisible: ref.instance.tooltipVisible() }),
       unmount: () => {
         ref.destroy();
         app.destroy();

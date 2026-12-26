@@ -1,44 +1,180 @@
 {
-  "$comment": "Workspace to publishable manifest map for the F0 spike. Tasks 6 and 7 fill exports, types and dependencies as each package is created; peers are declared per package. Internal dependencies use the value 'workspace'.",
+  "$comment": "Workspace to publishable manifest map for the F0 spike. Exports use ESM plus a types file per subpath; peers are declared per package with the exact versions pinned in ADR-0001 ('Versoes fixadas'); internal dependencies use the value 'workspace'.",
   "implementations": {
-    "a-lit": { "react": "spike-a-lit-react", "angular": "spike-a-lit-angular" },
-    "b": { "react": "spike-b-react", "angular": "spike-b-angular" }
+    "a-lit": {
+      "react": "spike-a-lit-react",
+      "angular": "spike-a-lit-angular"
+    },
+    "b": {
+      "react": "spike-b-react",
+      "angular": "spike-b-angular"
+    }
   },
   "packages": {
     "spike-a-lit": {
       "workspace": "spike/a-lit",
-      "exports": {},
-      "types": {},
-      "dependencies": {},
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "lit": "3.3.3"
+      },
       "peerDependencies": {}
     },
     "spike-a-lit-react": {
       "workspace": "spike/a-lit-react",
-      "exports": {},
-      "types": {},
-      "dependencies": { "spike-a-lit": "workspace" },
-      "peerDependencies": {}
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "spike-a-lit": "workspace"
+      },
+      "peerDependencies": {
+        "react": "19.3.1",
+        "react-dom": "19.3.1"
+      }
     },
     "spike-a-lit-angular": {
       "workspace": "spike/a-lit-angular",
-      "exports": {},
-      "types": {},
-      "dependencies": { "spike-a-lit": "workspace" },
-      "peerDependencies": {}
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "spike-a-lit": "workspace"
+      },
+      "peerDependencies": {
+        "@angular/core": "22.3.4",
+        "@angular/common": "22.3.4",
+        "@angular/forms": "22.3.4"
+      }
     },
     "spike-b-react": {
       "workspace": "spike/b-react",
-      "exports": {},
-      "types": {},
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
       "dependencies": {},
-      "peerDependencies": {}
+      "peerDependencies": {
+        "react": "19.3.1",
+        "react-dom": "19.3.1"
+      }
     },
     "spike-b-angular": {
       "workspace": "spike/b-angular",
-      "exports": {},
-      "types": {},
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
       "dependencies": {},
-      "peerDependencies": {}
+      "peerDependencies": {
+        "@angular/core": "22.3.4",
+        "@angular/common": "22.3.4",
+        "@angular/forms": "22.3.4"
+      }
     }
   }
 }

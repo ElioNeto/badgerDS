@@ -2,12 +2,13 @@
 // implementation package must export `Input`, `Dialog` and `Tooltip` React components. `Input`
 // renders the element with id `field` and exposes `value`, `touched`, `disabled` and `validity`.
 import { useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { FormModelState, MountOptions } from '../contract/scenarios';
 import type { Mounted } from '../contract/browser-host';
 import { Dialog, Input, Tooltip } from './impl';
 
-type Store = FormModelState & { dialogOpen: boolean; tooltipVisible: boolean };
+type Store = FormModelState;
 
 function FormFixture({ options, store }: { options: MountOptions; store: Store }) {
   const controlled = options.mode === 'react-controlled';
@@ -53,18 +54,14 @@ function FormFixture({ options, store }: { options: MountOptions; store: Store }
   );
 }
 
-function DialogFixture({ store }: { store: Store }) {
+function DialogFixture() {
   const [open, setOpen] = useState(false);
-  const set = (next: boolean) => {
-    store.dialogOpen = next;
-    setOpen(next);
-  };
   return (
     <>
-      <button id="dialog-trigger" type="button" onClick={() => set(true)}>
+      <button id="dialog-trigger" type="button" onClick={() => setOpen(true)}>
         open
       </button>
-      <Dialog open={open} onClose={() => set(false)}>
+      <Dialog open={open} onClose={() => setOpen(false)}>
         <button id="dialog-first" type="button">
           first
         </button>
@@ -76,13 +73,13 @@ function DialogFixture({ store }: { store: Store }) {
   );
 }
 
-function TooltipFixture({ store }: { store: Store }) {
+function TooltipFixture() {
   return (
     <>
       <button id="tooltip-before" type="button">
         before
       </button>
-      <Tooltip content="hint" onVisibleChange={(v: boolean) => (store.tooltipVisible = v)}>
+      <Tooltip content="hint">
         <button id="tooltip-trigger" type="button">
           trigger
         </button>
@@ -92,15 +89,14 @@ function TooltipFixture({ store }: { store: Store }) {
 }
 
 export async function mountHarness(options: MountOptions, container: HTMLElement): Promise<Mounted> {
-  const store: Store = { value: '', touched: false, valid: false, submitted: null, dialogOpen: false, tooltipVisible: false };
+  const store: Store = { value: '', touched: false, valid: false, submitted: null };
   const root = createRoot(container);
   const tree =
-    options.fixture === 'form' ? <FormFixture options={options} store={store} /> : options.fixture === 'dialog' ? <DialogFixture store={store} /> : <TooltipFixture store={store} />;
-  root.render(tree);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+    options.fixture === 'form' ? <FormFixture options={options} store={store} /> : options.fixture === 'dialog' ? <DialogFixture /> : <TooltipFixture />;
+  // Synchronous initial render: the fixture is committed when mount returns, no timer involved.
+  flushSync(() => root.render(tree));
   return {
     form: () => store,
-    ui: () => ({ dialogOpen: store.dialogOpen, tooltipVisible: store.tooltipVisible }),
     unmount: () => root.unmount(),
   };
 }

@@ -37,7 +37,11 @@ export type FormModelState = {
 export type FormState = {
   element: ElementState;
   form: FormModelState;
-  ui: { dialogOpen: boolean; tooltipVisible: boolean };
+  /**
+   * Effective state read from the real DOM, never from a callback or flag of the harness: visible means
+   * the element exists, is not `hidden` or aria-hidden, and is not display:none or visibility:hidden.
+   */
+  ui: { dialogVisible: boolean; focusInDialog: boolean; tooltipVisible: boolean };
 };
 
 /**
@@ -123,22 +127,28 @@ const bodies: Record<ScenarioId, Body> = {
   },
   async 'dialog-focus'(host, mode) {
     await host.mount({ mode, fixture: 'dialog' });
+    check(!(await host.formState()).ui.dialogVisible, 'dialog visible before open');
     await host.press('Enter', 'dialog-trigger');
-    check((await host.formState()).ui.dialogOpen, 'dialog did not open');
-    check((await host.activeElementId()) === 'dialog-first', 'focus did not move into the dialog');
+    const opened = (await host.formState()).ui;
+    check(opened.dialogVisible, 'dialog not visible after open');
+    check(opened.focusInDialog, 'focus did not move into the dialog');
+    check((await host.activeElementId()) === 'dialog-first', 'focus is not on the first dialog element');
     await host.press('Tab');
     check((await host.activeElementId()) === 'dialog-last', 'Tab did not reach the last element');
     await host.press('Tab');
     check((await host.activeElementId()) === 'dialog-first', 'Tab did not cycle inside the dialog');
+    check((await host.formState()).ui.focusInDialog, 'focus left the dialog while cycling');
     await host.press('Escape');
-    check(!(await host.formState()).ui.dialogOpen, 'Esc did not close the dialog');
+    check(!(await host.formState()).ui.dialogVisible, 'dialog still visible after Esc');
   },
   async 'dialog-return-focus'(host, mode) {
     await host.mount({ mode, fixture: 'dialog' });
     await host.press('Enter', 'dialog-trigger');
-    check((await host.formState()).ui.dialogOpen, 'dialog did not open');
+    const opened = (await host.formState()).ui;
+    check(opened.dialogVisible, 'dialog not visible after open');
+    check(opened.focusInDialog, 'focus not inside the dialog before Esc');
     await host.press('Escape');
-    check(!(await host.formState()).ui.dialogOpen, 'Esc did not close the dialog');
+    check(!(await host.formState()).ui.dialogVisible, 'dialog still visible after Esc');
     check((await host.activeElementId()) === 'dialog-trigger', 'focus did not return to the trigger');
   },
   async 'tooltip-keyboard'(host, mode) {
@@ -146,9 +156,9 @@ const bodies: Record<ScenarioId, Body> = {
     check(!(await host.formState()).ui.tooltipVisible, 'tooltip visible before focus');
     await host.press('Tab', 'tooltip-before');
     check((await host.activeElementId()) === 'tooltip-trigger', 'Tab did not reach the tooltip trigger');
-    check((await host.formState()).ui.tooltipVisible, 'focus did not show the tooltip');
+    check((await host.formState()).ui.tooltipVisible, 'tooltip not visible on focus');
     await host.press('Escape');
-    check(!(await host.formState()).ui.tooltipVisible, 'Esc did not hide the tooltip');
+    check(!(await host.formState()).ui.tooltipVisible, 'tooltip still visible after Esc');
   },
 };
 

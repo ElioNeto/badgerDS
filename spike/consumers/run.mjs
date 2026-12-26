@@ -2,16 +2,23 @@
 //
 //   node spike/consumers/run.mjs --impl <a-lit|b> --framework <react|angular> [--tarballs <dir>] [--keep]
 //
-// Copies the consumer template to a fresh temp dir OUTSIDE the workspace, installs the tarballs of the
-// implementation and of its internal dependencies (from `pnpm pack`, found in --tarballs or in
-// SPIKE_TARBALLS_DIR; never from the registry), builds, and runs the nine scenarios in the four modes
-// in a real browser (Vitest browser mode, Playwright provider). Exit 0 only when everything passed.
-// A failure prints `FAILURE-CLASS: missing-import | assertion | other` for the failing step.
+// Order: (0) every tarball of the implementation and of its internal dependencies must exist, else
+// `FAILURE-CLASS: missing-artifact` before anything is installed; (1) frozen-lockfile install of the
+// consumer's third-party tree in a fresh temp dir OUTSIDE the workspace; (2) the internal tarballs are
+// pinned by `file:` path and as pnpm overrides, so no internal name is ever asked of the registry;
+// (3) isolation and license checks on the final tree; (4) build (`tsc` for React, `ng build` for
+// Angular); (5) the nine scenarios in a real browser (Vitest browser mode, Playwright, Chromium).
+// A failing step prints `FAILURE-CLASS: missing-artifact | missing-import | assertion | other`.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { classifyFailure } from '../contract/classify.mjs';
+import { resolveArtifacts } from './artifacts.mjs';
+import { isInside } from './contain.mjs';
+import { pinInternalTarballs } from './install-internal.mjs';
+import { checkInstalledLicenses } from './license-check.mjs';
 import { findOtherFramework } from './node-modules-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,34 +38,6 @@ function parseArgs(argv) {
   return args;
 }
 
-/** Classifier mirrored from spike/contract/classify.ts (plain JS so the runner needs no build). */
-function classify(text) {
-  if (/Cannot find (?:module|package)|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|TS2307|TS2305|Failed to resolve import|Could not resolve|Failed to fetch dynamically imported module|Failed to load url/.test(text)) return 'missing-import';
-  if (/AssertionError|ScenarioAssertionError/.test(text)) return 'assertion';
-  return 'other';
-}
-
-/** Entry package plus its internal (spike-*) dependencies, dependencies first. */
-function closure(map, entry) {
-  const out = [];
-  const visit = (name) => {
-    if (out.includes(name)) return;
-    const pkg = map.packages[name];
-    if (!pkg) throw new Error(`package-map.json has no package ${name}`);
-    for (const dep of Object.keys(pkg.dependencies)) if (map.packages[dep]) visit(dep);
-    out.push(name);
-  };
-  visit(entry);
-  return out;
-}
-
-function findTarball(dir, name) {
-  if (!existsSync(dir)) return null;
-  const prefix = `${name}-`;
-  const hit = readdirSync(dir).find((f) => f.startsWith(prefix) && f.endsWith('.tgz') && /^\d/.test(f.slice(prefix.length)));
-  return hit ? join(dir, hit) : null;
-}
-
 function run(label, command, cwd, env = {}) {
   console.log(`\n--- ${label}: ${command}`);
   const r = spawnSync(command, {
@@ -74,7 +53,7 @@ function run(label, command, cwd, env = {}) {
 }
 
 function fail(step, output) {
-  console.log(`\nFAILURE-CLASS: ${classify(output)} (step: ${step})`);
+  console.log(`\nFAILURE-CLASS: ${classifyFailure(output)} (step: ${step})`);
   return 1;
 }
 
@@ -91,16 +70,24 @@ function main() {
     return 2;
   }
   const entry = impl[args.framework];
-  const names = closure(map, entry);
+
+  // 0. artifacts first: nothing is created or installed when a tarball is absent
+  const { found, missing } = resolveArtifacts(map, entry, args.tarballs);
+  for (const [name, tgz] of Object.entries(found)) console.log(`tarball ${name}: ${tgz}`);
+  if (missing.length) {
+    for (const name of missing) console.log(`tarball ${name}: MISSING in ${args.tarballs}`);
+    console.log(`\nFAILURE-CLASS: missing-artifact (step: artifacts; missing: ${missing.join(', ')})`);
+    return 1;
+  }
 
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'badgerds-consumer-')));
-  if (!relative(repoRoot, tmp).startsWith('..')) {
+  if (isInside(repoRoot, tmp)) {
     rmSync(tmp, { recursive: true, force: true });
     throw new Error('temp dir must be outside the workspace');
   }
   console.log(`temp dir (outside workspace): ${tmp}`);
   try {
-    return execute(args, entry, names, tmp);
+    return execute(args, entry, found, tmp);
   } finally {
     if (args.keep) console.log(`temp dir kept: ${tmp}`);
     else {
@@ -110,38 +97,37 @@ function main() {
   }
 }
 
-function execute(args, entry, names, tmp) {
+function execute(args, entry, found, tmp) {
   const fw = args.framework;
-  // 1. template + shared contract files (never the fake host or the broken controls)
+  // template (with its versioned lockfile) and the shared contract files, never the fakes or controls
   cpSync(join(here, fw), tmp, { recursive: true });
   mkdirSync(join(tmp, 'contract'), { recursive: true });
-  for (const f of ['scenarios.ts', 'classify.ts', 'browser-host.ts']) cpSync(join(spikeDir, 'contract', f), join(tmp, 'contract', f));
+  for (const f of ['scenarios.ts', 'browser-host.ts']) cpSync(join(spikeDir, 'contract', f), join(tmp, 'contract', f));
   writeFileSync(join(tmp, 'src', 'impl.ts'), `export * from '${entry}';\n`);
 
-  // 2. tarballs: implementation and internal dependencies, by file path, never from the registry
-  const pkgJsonPath = join(tmp, 'package.json');
-  const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-  pkgJson.dependencies ??= {};
-  for (const name of names) {
-    const tgz = findTarball(args.tarballs, name);
-    if (tgz) {
-      pkgJson.dependencies[name] = `file:${tgz.split(sep).join('/')}`;
-      console.log(`tarball ${name}: ${tgz}`);
-    } else console.log(`tarball ${name}: not found in ${args.tarballs}`);
-  }
-  writeFileSync(pkgJsonPath, `${JSON.stringify(pkgJson, null, 2)}\n`);
+  // 1. third-party tree, exactly as locked. Dependency build scripts stay blocked (allowBuilds).
+  let r = run('install third-party (frozen)', 'corepack pnpm install --frozen-lockfile', tmp);
+  if (!r.ok) return fail('install-frozen', r.output);
 
-  // 3. plain install: the temp dir is not inside the monorepo, so pnpm cannot see its workspace.
-  // Dependency build scripts stay blocked (allowBuilds in the template workspace file).
-  let r = run('install', 'corepack pnpm install', tmp);
-  if (!r.ok) return fail('install', r.output);
+  // 2. internal packages by file: path only (dependency and override for every internal name)
+  pinInternalTarballs(tmp, found);
+  r = run('install internal tarballs (file:)', 'corepack pnpm install --no-frozen-lockfile', tmp);
+  if (!r.ok) return fail('install-internal', r.output);
 
+  // 3. checks on the final installed tree (top level and pnpm virtual store)
   const others = findOtherFramework(join(tmp, 'node_modules'), fw);
   console.log(`other framework in node_modules: ${others.length ? others.join(', ') : 'none'}`);
   if (others.length) {
     console.log('FAILURE-CLASS: other (step: other-framework-check)');
     return 1;
   }
+  const violations = checkInstalledLicenses(tmp, Object.keys(found));
+  if (violations.length) {
+    for (const v of violations) console.log(`license outside allowlist: ${v.name}@${v.versions.join(',')} (${v.license})`);
+    console.log('FAILURE-CLASS: other (step: licenses)');
+    return 1;
+  }
+  console.log('licenses: all within the allowlist');
 
   // 4. build
   r =

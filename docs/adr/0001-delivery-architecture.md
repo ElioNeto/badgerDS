@@ -69,6 +69,14 @@ Scripts de build dos consumidores ficam bloqueados (`allowBuilds` com `false`); 
 o pnpm exige negar explicitamente `@parcel/watcher`, `lmdb` e `msgpackr-extract`, que dependem de
 binários pré-compilados por pacotes opcionais da plataforma.
 
+Cada consumidor tem lockfile versionado (`spike/consumers/<framework>/pnpm-lock.yaml`, só pacotes de
+terceiros) e instala com `--frozen-lockfile`; os pacotes internos entram depois, por `file:` e por
+`overrides`. A allowlist de licenças da raiz vale para a árvore final. No consumidor Angular,
+`@angular/build` 22.3.2 traz o Vite 8 e este o `lightningcss` (MPL-2.0); o `overrides` do consumidor
+o remove (`lightningcss: "-"`), e o `ng build` continua funcionando. Resta `caniuse-lite` 1.0.30001835
+(CC-BY-4.0, dados), via `browserslist`, sem remoção possível; ele não está na allowlist e a decisão
+sobre a exceção fica com o autor.
+
 ### Perfil DTCG adotado
 
 Perfil: **DTCG Format Module 2025.10, sem o Resolver Module e sem extensões próprias**. Os tokens são

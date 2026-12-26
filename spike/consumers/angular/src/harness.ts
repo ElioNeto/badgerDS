@@ -1,14 +1,23 @@
 // Provisional consumer surface, to be aligned with the spike packages in Tasks 6 and 7: the
 // implementation package must export `BADGER_IMPORTS`, an array of standalone components and
 // directives providing `<bds-input>` (with ControlValueAccessor, element id `field`),
-// `<bds-dialog [open] (closed)>` and `<bds-tooltip content (visibleChange)>`.
+// `<bds-dialog [open] (closed)>` and `<bds-tooltip content>`. Visibility is read from the real DOM
+// by the Host, so dialog and tooltip must render `role="dialog"` and `role="tooltip"`.
 import { Component, ViewChild, input, signal } from '@angular/core';
-import { FormControl, FormGroup, FormsModule, NgForm, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormControl, FormGroup, FormsModule, NgForm, ReactiveFormsModule, Validators } from '@angular/forms';
 import type { FormModelState, MountOptions } from '../contract/scenarios';
 import { BADGER_IMPORTS } from './impl';
 
-const asStrings = (v: Record<string, unknown>): Record<string, string> =>
-  Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x ?? '')]));
+// Only ENABLED controls go in the payload. FormGroup.value falls back to every control when the whole
+// group is disabled, which is exactly the `disabled` scenario with a single control.
+const enabledPayload = (group: AbstractControl): Record<string, string> => {
+  const controls = (group as FormGroup).controls ?? {};
+  return Object.fromEntries(
+    Object.entries(controls)
+      .filter(([, c]) => c.enabled)
+      .map(([k, c]) => [k, String(c.value ?? '')]),
+  );
+};
 
 @Component({
   selector: 'consumer-harness',
@@ -40,7 +49,7 @@ const asStrings = (v: Record<string, unknown>): Record<string, string> =>
       }
       @case ('tooltip') {
         <button id="tooltip-before" type="button">before</button>
-        <bds-tooltip content="hint" (visibleChange)="tooltipVisible.set($event)">
+        <bds-tooltip content="hint">
           <button id="tooltip-trigger" type="button">trigger</button>
         </bds-tooltip>
       }
@@ -50,7 +59,6 @@ const asStrings = (v: Record<string, unknown>): Record<string, string> =>
 export class HarnessComponent {
   readonly options = input.required<MountOptions>();
   readonly dialogOpen = signal(false);
-  readonly tooltipVisible = signal(false);
   readonly group = new FormGroup({ field: new FormControl('', { nonNullable: true, validators: [Validators.required] }) });
   model = '';
   submitted: Record<string, string> | null = null;
@@ -61,11 +69,11 @@ export class HarnessComponent {
   }
 
   submitReactive(): void {
-    this.submitted = asStrings(this.group.value);
+    this.submitted = enabledPayload(this.group);
   }
 
   submitTemplate(): void {
-    this.submitted = asStrings(this.tpl?.value ?? {});
+    this.submitted = this.tpl ? enabledPayload(this.tpl.form) : {};
   }
 
   formModel(): FormModelState {
