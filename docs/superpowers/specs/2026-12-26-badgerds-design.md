@@ -282,6 +282,43 @@ sem erro de tipos, proveniência verificável e SBOM anexado.
 - Repositório de um mantenedor: a proteção de branch não exige aprovação humana adicional; usa-se
   checks obrigatórios e revisão cruzada por agente como check, que não substitui revisão humana.
 
+## Condições obrigatórias antes de abrir o repositório
+
+Portão único de exposição pública. Nada disto é opcional, e a F0 prova a parte técnica antes de o
+repositório poder abrir. Cada item lista a evidência que o autor anexa ao ADR de abertura.
+
+1. **Ingresso privado e promoção do objeto exato.** Conteúdo novo entra sempre por uma ref
+   **privada** (repositório ou ramo de staging que não é público). A varredura de termos, a de
+   segredos e a checagem de identidade rodam ali. Só depois de passarem o **mesmo objeto** (mesmo
+   SHA, sem reescrita) é promovido para qualquer ref pública (`main`, tags, releases). Nenhuma ref
+   pública recebe conteúdo por push direto. Isto vale também depois da abertura: o hook local
+   `pre-push` é conveniência e pode ser pulado (`--no-verify`, ambiente sem o hook), por isso a
+   barreira real é a promoção validada, não o hook.
+   *Evidência:* teste na F0 que tenta o push direto a uma ref pública com o hook pulado e
+   falha; registro da promoção do SHA validado.
+2. **Prova de que o histórico antigo não está acessível.** Ou publicar a partir de um remoto novo
+   que nunca recebeu o histórico antigo, ou provar a inacessibilidade dos SHAs antigos. A prova
+   tem quatro partes, todas obrigatórias: (a) inventário dos SHAs antigos conhecidos; (b) consulta
+   **autenticada** por SHA ao remoto, com **controle positivo**: um SHA atual que deve responder,
+   para provar que a consulta tem acesso (um 404 sozinho não distingue "removido" de "sem
+   acesso"); (c) evidência de que nenhuma ref, PR, issue ou cache de página os retém; (d) a
+   consulta repetida depois da abertura. Sem isso, usar o remoto novo.
+   *Evidência:* saída da consulta autenticada com o controle positivo.
+3. **Varredura nos artefatos exatos.** A evidência de varredura fica atrelada ao SHA, ao digest do
+   tarball npm e ao digest do build do Storybook; o job de publicação confere que os digests
+   publicados são iguais aos varridos. Se o Storybook tiver deploy independente (F4), ele passa
+   pela mesma conferência de digest do build escaneado. Sem evidência para o digest, não publica.
+4. **Identidade e autoria.** Autor sempre o noreply do ElioNeto; committer só nas exceções
+   explícitas (merge do GitHub e workflow de release restrito, com identidade fixada no ADR antes de
+   configurar o CI). O CI confere os objetos reais de todos os commits que entram na promoção.
+5. **Release.** Workflow e tag protegidos, `id-token: write` só no job de publicação, gatilho
+   restrito ao autor e ao SHA aprovado, aprovação por required reviewers se o plano do GitHub
+   oferecer (provado na F0) ou gatilho manual do autor.
+6. **Escopo e primeiro publish no npm.** Titularidade de `@teamcode` confirmada, permissão de criar
+   o pacote provada, bootstrap do primeiro publish e proveniência comprovados com a fonte pública.
+7. **Revisão de texto final.** Varredura de termos sobre o documento, o código, os metadados, o
+   Storybook e o histórico a promover, sem caminho local de usuário nem referência de terceiros.
+
 ## Estratégia multiagente na construção
 
 Contrato primeiro (tokens, tipos e contratos de componente), implementação por fronteira em
