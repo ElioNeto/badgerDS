@@ -3,7 +3,7 @@
     "target": "ES2023",
     "strict": true,
     "types": [],
-    "sourceMap": false
+    "sourceMap": true
   },
   "angularCompilerOptions": {
     "compilationMode": "partial",

@@ -34,11 +34,14 @@ exemplo, `corepack pnpm --version` e `corepack pnpm install --frozen-lockfile`. 
 | React / React DOM | 19.3.1 | <https://www.npmjs.com/package/react> |
 | Angular (`@angular/core`) | 22.3.4 | <https://www.npmjs.com/package/@angular/core> |
 | Angular CLI (`@angular/cli`) | 22.3.2 | <https://www.npmjs.com/package/@angular/cli> |
+| ng-packagr | 22.3.0, fixado só para o spike Angular A | `npm view ng-packagr@22.3.0 deprecated peerDependencies`, consultado em 2026-12-26. Depreciação: “Use the Angular CLI library builder (@angular/build:library) instead.” Peers: TypeScript `>=6.0 <6.1`, compiler-cli `^22.0.0 \|\| ^22.3.0-next \|\| ^22.4.0-next`, tslib `^2.3.0` e Tailwind CSS opcional `^2.0.0 \|\| ^3.0.0 \|\| ^4.0.0`. |
 | Lit | 3.3.3 | <https://www.npmjs.com/package/lit> |
 | Stencil (`@stencil/core`) | 4.45.8 | <https://www.npmjs.com/package/@stencil/core> |
 | Tauri CLI (`@tauri-apps/cli`) | 2.13.1 | <https://www.npmjs.com/package/@tauri-apps/cli> |
 | Tauri (crate `tauri`, linha estável) | 2.13.1, apenas consultada no catálogo, não instalada (a 3.0.0-alpha.7 é pré-lançamento e não é usada) | <https://crates.io/crates/tauri> |
 | Rust (`cargo`) | 1.98.0, apenas consultada (toolchain local, `cargo --version`) | toolchain local |
+
+A entrada do ng-packagr mudou a identidade de resolução de Vite e Vitest no lockfile da raiz pelos peers opcionais `less`, `sass` e `sass-embedded`. Use o mesmo lockfile para medir A e B.
 
 ### Complementos (Step 1b)
 
@@ -77,7 +80,7 @@ o remove (`lightningcss: "-"`), e o `ng build` continua funcionando. Resta `cani
 (CC-BY-4.0, dados), via `browserslist`, sem remoção possível. Exceção de licença **só para esse
 pacote** (`packageExceptions` em `.license-allowlist.json`, aplicada por `scripts/check-licenses.mjs`):
 nome `caniuse-lite`, licença `CC-BY-4.0`, motivo: dados do browserslist usados em tempo de build pelo
-consumidor Angular, que nunca entram em pacote publicado; revisão: reavaliar no release. A
+consumidor Angular e pelo workspace raiz via ng-packagr, que nunca entram em pacote publicado; revisão: reavaliar no release. A
 CC-BY-4.0 continua proibida para qualquer outro pacote.
 
 Convenção de `peerDependencies`: faixa caret da versão fixada nesta seção (por exemplo `^19.3.1` para

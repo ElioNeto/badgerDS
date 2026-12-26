@@ -16,7 +16,7 @@
     {
       "name": "caniuse-lite",
       "license": "CC-BY-4.0",
-      "reason": "browserslist data used at build time by the Angular consumer; never part of a published package",
+      "reason": "browserslist data used only at build time by the Angular consumer and the root workspace via ng-packagr; never part of a published package",
       "review": "reavaliar no release"
     }
   ]

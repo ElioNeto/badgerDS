@@ -1,6 +1,6 @@
 import { booleanAttribute, Directive, ElementRef, forwardRef, inject, Injector, Input } from '@angular/core';
-import { NG_VALIDATORS, NG_VALUE_ACCESSOR, NgControl, Validators } from '@angular/forms';
-import type { AbstractControl, ControlValueAccessor, ValidationErrors, Validator } from '@angular/forms';
+import { NG_VALIDATORS, NG_VALUE_ACCESSOR, NgControl } from '@angular/forms';
+import type { ControlValueAccessor, ValidationErrors, Validator } from '@angular/forms';
 import 'spike-a-lit/input';
 import type { BdsInput } from 'spike-a-lit/input';
 
@@ -66,8 +66,8 @@ export class BdsRequiredValidator implements Validator {
     this.onValidatorChange();
   }
 
-  validate(control: AbstractControl): ValidationErrors | null {
-    return this.element.required ? Validators.required(control) : null;
+  validate(): ValidationErrors | null {
+    return this.element.validity.valueMissing ? { required: true } : null;
   }
 
   registerOnValidatorChange(callback: () => void): void {
