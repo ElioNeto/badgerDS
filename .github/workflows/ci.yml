@@ -112,6 +112,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
 
   audit:

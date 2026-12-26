@@ -4,6 +4,7 @@ packages:
   - "spike/a-lit-react"
   - "spike/a-lit-angular"
   - "spike/b-react"
+  - "spike/b-angular"
 allowBuilds:
   "@parcel/watcher": false
   esbuild: false
