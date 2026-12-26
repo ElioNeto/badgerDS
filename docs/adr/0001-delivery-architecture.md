@@ -106,14 +106,25 @@ aliases `{grupo.token}`) e validados contra o schema oficial
 consome esse formato; o perfil não depende de transformações que não estejam no Style Dictionary
 instalado.
 
+O Ajv valida apenas o **formato** (schema 2025.10); as regras do **perfil** que o schema não cobre são
+verificadas à parte, antes do build: sem Resolver Module, sem `$ref` (JSON Pointer) em nenhum lugar
+(aliases só por `{grupo.token}`) e sem extensões próprias (lista permitida de `$extensions` vazia).
+O schema aceita `$ref` e `$extensions` de qualquer fabricante, e o Style Dictionary 5.8.1 descarta
+sem erro um token escrito com `$ref`; por isso o ensaio tem `assertProfile`, que falha antes do build
+com o nome do token, e a F1 deve adotá-lo antes de consumir os arquivos.
+
 Ensaio (`spike/dtcg-rehearsal`, Style Dictionary 5.8.1, schema 2025.10 vendorizado e validado com
 Ajv 8.20.0): cor com alfa estruturado, cadeia de alias em três camadas e saídas CSS, JSON e `.d.ts`
-funcionam. Limites encontrados: o Style Dictionary não valida contra o schema (a validação é etapa
-separada); converte toda cor para sRGB (perde gamut amplo em `oklch` e `display-p3`); ignora o
-componente `none` e o `hex` de fallback; descarta sem erro token escrito com `$ref` (JSON Pointer),
-então o perfil usa só aliases `{chave}` até novo teste; só nomeia o token nos erros de alias com
-`log.verbosity: 'verbose'`; não traz formato de declarações com valores (o ensaio registra um formato
-próprio). Detalhes em `spike/dtcg-rehearsal/README.md`.
+funcionam. Comportamento medido por teste, por transform e por saída: o transform `color/css`
+(grupo `css`) converte a cor estruturada para sRGB, em hex ou `rgba()` (`oklch` vira hex); o `hex` de
+fallback só é usado quando a cor está fora do gamut sRGB, e então o alfa se perde (Display P3
+vermelho com alfa 0,5 e fallback `#123456` sai `#123456`); com a cor dentro do gamut o `hex` é
+ignorado; o componente `none` sai `#000000` em CSS; o JSON gerado sem transform de cor preserva o
+valor estruturado e o gamut original, de modo que a conversão depende do transform aplicado, não do
+Style Dictionary em geral. O Style Dictionary não valida contra o schema e só nomeia o token nos erros
+de alias com `log.verbosity: 'verbose'`. O formato nativo `typescript/es6-declarations` com
+`outputStringLiterals: true` gera os tipos literais e é o usado no ensaio. Detalhes em
+`spike/dtcg-rehearsal/README.md`.
 
 ### Instalação e licenças
 

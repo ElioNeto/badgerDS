@@ -1,17 +1,29 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { buildTokens, defaultSource } from './build.ts';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import StyleDictionary from 'style-dictionary';
+import type { DesignTokens } from 'style-dictionary/types';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildTokens, defaultSource, type FlatToken } from './build.ts';
+import { assertProfile } from './profile.ts';
 import { validateTokenDocument } from './validate.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const read = (file: string) => readFileSync(join(here, file), 'utf8');
-const readJson = (file: string) => JSON.parse(read(file));
+const readPackage = (file: string) => readFileSync(join(here, file), 'utf8');
+const readJson = (file: string) => JSON.parse(readPackage(file));
+const posix = (path: string) => path.split('\\').join('/');
 
-type Flat = Awaited<ReturnType<typeof buildTokens>>;
-let tokens: Flat;
+// Every run builds into its own directory under the OS temp dir, so no other process (for example the
+// package typecheck, which writes ./dist) can change what these tests read.
+const sandbox = mkdtempSync(join(tmpdir(), 'dtcg-rehearsal-'));
+const out = join(sandbox, 'dist');
+const read = (file: string) => readFileSync(join(sandbox, file), 'utf8');
+afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
+
+let tokens: FlatToken[];
+let startedAt = 0;
 const byName = (name: string) => {
   const token = tokens.find((t) => t.path.join('.') === name);
   if (!token) throw new Error(`token ${name} not found`);
@@ -19,20 +31,23 @@ const byName = (name: string) => {
 };
 
 beforeAll(async () => {
-  tokens = await buildTokens({ outDir: 'dist' });
+  mkdirSync(out, { recursive: true });
+  expect(readdirSync(out), 'output directory starts empty').toEqual([]);
+  startedAt = Date.now();
+  tokens = await buildTokens({ outDir: out });
 });
 
 describe('alias resolution', () => {
   it('alias chain resolves primitive to semantic to component', () => {
     const component = byName('dialog.backdrop.color');
     const semantic = byName('color.overlay.scrim');
-    const primitive = byName('color.neutral-alpha.50');
+    const primitive = byName('color.neutral.translucent');
 
     // each layer comes from its own file and points to the next one by alias
     expect(component.filePath).toMatch(/tokens\/component\.json$/);
     expect(component.original.$value).toBe('{color.overlay.scrim}');
     expect(semantic.filePath).toMatch(/tokens\/semantic\.json$/);
-    expect(semantic.original.$value).toBe('{color.neutral-alpha.50}');
+    expect(semantic.original.$value).toBe('{color.neutral.translucent}');
     expect(primitive.filePath).toMatch(/tokens\/primitive\.json$/);
     expect(typeof primitive.original.$value).toBe('object');
 
@@ -48,14 +63,14 @@ describe('alias resolution', () => {
       b: { $type: 'dimension', $value: '{c}' },
       c: { $type: 'dimension', $value: '{a}' },
     };
-    await expect(buildTokens({ tokens: circular, outDir: 'dist-fail' })).rejects.toThrow(
+    await expect(buildTokens({ tokens: circular, outDir: join(sandbox, 'fail') })).rejects.toThrow(
       /Circular definition cycle for \{a\} => \{a\}, \{b\}, \{c\}, \{a\}/,
     );
   });
 
   it('missing alias target fails naming the token', async () => {
     const missing = { a: { $type: 'dimension', $value: '{nope.target}' } };
-    await expect(buildTokens({ tokens: missing, outDir: 'dist-fail' })).rejects.toThrow(
+    await expect(buildTokens({ tokens: missing, outDir: join(sandbox, 'fail') })).rejects.toThrow(
       /\{a\} tries to reference \{nope\.target\}, which is not defined/,
     );
   });
@@ -87,18 +102,25 @@ const flatten = (node: Record<string, unknown>, prefix: string[] = []): Map<stri
 
 describe('outputs', () => {
   it('css, json and d.ts carry equivalent values, consumed by a TS import and a CSS file', async () => {
+    // all three outputs were emitted by THIS build (the directory was empty before it)
+    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
+      const path = join(out, file);
+      expect(existsSync(path), `${file} emitted by this build`).toBe(true);
+      expect(statSync(path).mtimeMs, `${file} is fresh`).toBeGreaterThanOrEqual(startedAt - 2000);
+    }
+
     const css = read('dist/tokens.css');
     const dts = read('dist/tokens.d.ts');
-    const json = flatten(readJson('dist/tokens.json'));
+    const json = flatten(JSON.parse(read('dist/tokens.json')));
 
     const cssVars = new Map([...css.matchAll(/^\s*--([\w-]+):\s*([^;]+);/gm)].map((m) => [m[1]!, m[2]!.trim()] as const));
-    const dtsConsts = new Map([...dts.matchAll(/^export declare const (\w+): "([^"]*)";$/gm)].map((m) => [m[1]!, m[2]!] as const));
+    const dtsConsts = new Map([...dts.matchAll(/^export const (\w+)\s*:\s*"([^"]*)";$/gm)].map((m) => [m[1]!, m[2]!] as const));
 
     expect(json.size).toBeGreaterThanOrEqual(8);
     expect(cssVars.size).toBe(json.size);
     expect(dtsConsts.size).toBe(json.size);
 
-    // the three outputs agree token by token, computed from the files on disk
+    // the three outputs agree token by token, computed from the files of this build
     for (const [name, value] of json) {
       const cssValue = cssVars.get(name.replaceAll('.', '-'));
       const dtsValue = dtsConsts.get(pascal(name.split('.')));
@@ -109,29 +131,41 @@ describe('outputs', () => {
     }
 
     // the CSS consumer only references variables that exist in the emitted CSS
-    const consumerCss = read('consumer/dialog.css');
+    const consumerCss = readPackage('consumer/dialog.css');
     const used = [...consumerCss.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]!);
     expect(used).toEqual(['dialog-backdrop-color', 'dialog-padding']);
     for (const name of used) expect(cssVars.has(name), `--${name} emitted`).toBe(true);
 
-    // the TS consumer imports the emitted JSON and gets the same values as the CSS variables
-    const { dialogStyle } = await import('./consumer/use-tokens.ts');
+    // The TS consumer is copied next to the emitted files (its imports are "../dist/..."), so it reads
+    // this build's JSON and declarations and nothing else.
+    mkdirSync(join(sandbox, 'consumer'), { recursive: true });
+    copyFileSync(join(here, 'consumer/use-tokens.ts'), join(sandbox, 'consumer/use-tokens.ts'));
+    writeFileSync(join(sandbox, 'package.json'), '{"type":"module"}\n');
+    writeFileSync(
+      join(sandbox, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { target: 'ES2023', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true, skipLibCheck: true, resolveJsonModule: true, allowImportingTsExtensions: true, types: [] },
+        include: ['consumer/*.ts', 'dist/tokens.d.ts'],
+      }),
+    );
+    const { dialogStyle } = await import(/* @vite-ignore */ pathToFileURL(join(sandbox, 'consumer/use-tokens.ts')).href);
     expect(dialogStyle()).toEqual({ background: cssVars.get('dialog-backdrop-color'), padding: cssVars.get('dialog-padding') });
 
-    // and it type-checks against the emitted declarations
-    execFileSync(process.execPath, [join(here, '../../node_modules/typescript/bin/tsc'), '--noEmit', '-p', join(here, 'tsconfig.json')], {
-      stdio: 'pipe',
-    });
+    // and it type-checks against that directory's declarations
+    execFileSync(process.execPath, [join(here, '../../node_modules/typescript/bin/tsc'), '--noEmit', '-p', join(sandbox, 'tsconfig.json')], { stdio: 'pipe' });
   });
 });
 
-describe('DTCG 2025.10 profile', () => {
+describe('DTCG 2025.10 format (schema) and profile', () => {
   const colorDoc = (value: unknown) => ({ c: { $type: 'color', $value: value } });
 
   it('color with structured alpha is accepted by the pinned schema/profile', () => {
-    for (const file of defaultSource) expect(validateTokenDocument(readJson(file)), file).toEqual([]);
+    for (const file of defaultSource) {
+      expect(validateTokenDocument(readJson(file)), `${file} schema`).toEqual([]);
+      expect(() => assertProfile(readJson(file), file), `${file} profile`).not.toThrow();
+    }
 
-    const alphaColor = readJson('tokens/primitive.json').color['neutral-alpha']['50'].$value;
+    const alphaColor = readJson('tokens/primitive.json').color.neutral.translucent.$value;
     expect(alphaColor).toEqual({ colorSpace: 'srgb', components: [0.1, 0.1, 0.1], alpha: 0.5 });
     expect(validateTokenDocument(colorDoc(alphaColor))).toEqual([]);
 
@@ -140,5 +174,103 @@ describe('DTCG 2025.10 profile', () => {
     expect(validateTokenDocument(colorDoc({ colorSpace: 'cmyk', components: [0, 0, 0] })), 'unknown colorSpace').not.toEqual([]);
     expect(validateTokenDocument(colorDoc({ colorSpace: 'srgb', components: [0, 0, 0], alpha: 1.5 })), 'alpha out of range').not.toEqual([]);
     expect(validateTokenDocument(colorDoc('#1a1a1a')), 'legacy string color').not.toEqual([]);
+  });
+
+  it('the schema alone accepts what the profile excludes (so the profile check is needed)', () => {
+    const refToken = { a: { $type: 'dimension', $value: { value: 1, unit: 'px' } }, b: { $type: 'dimension', $ref: '#/a/$value' } };
+    const extToken = { a: { $type: 'dimension', $value: { value: 1, unit: 'px' }, $extensions: { 'com.example.tool': { x: 1 } } } };
+    expect(validateTokenDocument(refToken)).toEqual([]);
+    expect(validateTokenDocument(extToken)).toEqual([]);
+  });
+
+  it('a $ref token fails before the build, naming the token, and nothing is written', async () => {
+    const dir = join(sandbox, 'profile-ref');
+    const doc = { a: { $type: 'dimension', $value: { value: 1, unit: 'px' } }, group: { b: { $type: 'dimension', $ref: '#/a/$value' } } };
+    await expect(buildTokens({ tokens: doc, outDir: dir })).rejects.toThrow(/profile violation at token "group\.b": uses \$ref/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('a custom extension fails before the build, naming the token, and nothing is written', async () => {
+    const dir = join(sandbox, 'profile-ext');
+    const doc = { x: { y: { $type: 'dimension', $value: { value: 1, unit: 'px' }, $extensions: { 'com.example.tool': { x: 1 } } } } };
+    await expect(buildTokens({ tokens: doc, outDir: dir })).rejects.toThrow(/profile violation at token "x\.y": custom \$extensions are not allowed \(com\.example\.tool\)/);
+    expect(existsSync(dir), 'no output written').toBe(false);
+  });
+
+  it('a $ref pointer inside a color value and a Resolver document are rejected too', () => {
+    const inner = { c: { $type: 'color', $value: { colorSpace: 'srgb', components: [{ $ref: '#/a' }, 0, 0] } } };
+    expect(() => assertProfile(inner)).toThrow(/token "c": uses \$ref/);
+    expect(() => assertProfile({ sets: {}, resolutionOrder: [] })).toThrow(/Resolver Module/);
+  });
+});
+
+/** Builds with Style Dictionary directly (no profile gate), for the statements about its behavior. */
+async function rawBuild(doc: DesignTokens, platform: { transforms: string[]; format: string }): Promise<string> {
+  const dir = mkdtempSync(join(sandbox, 'raw-'));
+  const sd = new StyleDictionary({
+    usesDtcg: true,
+    tokens: doc,
+    log: { verbosity: 'silent' },
+    platforms: { p: { transforms: platform.transforms, buildPath: `${posix(dir)}/`, files: [{ destination: 'out', format: platform.format }] } },
+  });
+  await sd.buildAllPlatforms();
+  return readFileSync(join(dir, 'out'), 'utf8');
+}
+const cssTransforms = ['attribute/cti', 'name/kebab', 'color/css'];
+const color = (value: unknown) => ({ c: { $type: 'color', $value: value } });
+
+describe('Style Dictionary 5.8.1 behavior stated in the README and the ADR', () => {
+  it('color/css converts a structured color to sRGB hex or rgba, here for oklch', async () => {
+    const css = await rawBuild(color({ colorSpace: 'oklch', components: [0.6, 0.1, 250] }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(css).toMatch(/--c: #[0-9a-f]{6};/);
+    expect(css).not.toContain('oklch');
+  });
+
+  it('color/css uses the hex fallback only when the color is out of the sRGB gamut, and the alpha is lost', async () => {
+    const outOfGamut = await rawBuild(color({ colorSpace: 'display-p3', components: [1, 0, 0], alpha: 0.5, hex: '#123456' }), {
+      transforms: cssTransforms,
+      format: 'css/variables',
+    });
+    expect(outOfGamut).toContain('--c: #123456;');
+    const inGamut = await rawBuild(color({ colorSpace: 'srgb', components: [1, 0, 0], hex: '#123456' }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(inGamut).toContain('--c: #ff0000;');
+    expect(inGamut).not.toContain('123456');
+  });
+
+  it('color/css turns a "none" component into #000000 for [none, 0.5, 0.5] in sRGB', async () => {
+    const css = await rawBuild(color({ colorSpace: 'srgb', components: ['none', 0.5, 0.5] }), { transforms: cssTransforms, format: 'css/variables' });
+    expect(css).toContain('--c: #000000;');
+  });
+
+  it('JSON built without a color transform keeps the structured value and the original gamut', async () => {
+    const value = { colorSpace: 'display-p3', components: [1, 0, 0], alpha: 0.5 };
+    const json = JSON.parse(await rawBuild(color(value), { transforms: ['attribute/cti'], format: 'json/nested' }));
+    expect(json.c).toEqual(value);
+    // while the same document through color/css is converted
+    const css = await rawBuild(color(value), { transforms: cssTransforms, format: 'css/variables' });
+    expect(css).not.toContain('display-p3');
+  });
+
+  it('a $ref token is dropped from the output without an error', async () => {
+    const css = await rawBuild({ a: { $type: 'dimension', $value: { value: 1, unit: 'px' } }, b: { $type: 'dimension', $ref: '#/a/$value' } }, { transforms: ['attribute/cti', 'name/kebab', 'size/rem'], format: 'css/variables' });
+    expect(css).toContain('--a:');
+    expect(css).not.toContain('--b');
+  });
+
+  it('typescript/es6-declarations with outputStringLiterals writes literal types, without it the type is string', async () => {
+    const doc = { d: { $type: 'dimension', $value: { value: 4, unit: 'px' } } };
+    const transforms = ['attribute/cti', 'name/pascal', 'size/rem'];
+    const dir = mkdtempSync(join(sandbox, 'raw-'));
+    for (const literal of [true, false]) {
+      const sd = new StyleDictionary({
+        usesDtcg: true,
+        tokens: doc,
+        log: { verbosity: 'silent' },
+        platforms: { p: { transforms, buildPath: `${posix(dir)}/`, files: [{ destination: `${literal}.d.ts`, format: 'typescript/es6-declarations', options: { outputStringLiterals: literal } }] } },
+      });
+      await sd.buildAllPlatforms();
+    }
+    expect(readFileSync(join(dir, 'true.d.ts'), 'utf8')).toMatch(/export const D\s*:\s*"4px";/);
+    expect(readFileSync(join(dir, 'false.d.ts'), 'utf8')).toMatch(/export const D\s*:\s*string;/);
   });
 });

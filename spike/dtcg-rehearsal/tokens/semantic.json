@@ -2,7 +2,7 @@
   "color": {
     "$type": "color",
     "overlay": {
-      "scrim": { "$value": "{color.neutral-alpha.50}" }
+      "scrim": { "$value": "{color.neutral.translucent}" }
     },
     "text": {
       "primary": { "$value": "{color.neutral.900}" }

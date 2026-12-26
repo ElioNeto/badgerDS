@@ -5,10 +5,8 @@
       "900": {
         "$value": { "colorSpace": "srgb", "components": [0.1, 0.1, 0.1] },
         "$description": "Neutral example value for the rehearsal, not a real brand color."
-      }
-    },
-    "neutral-alpha": {
-      "50": {
+      },
+      "translucent": {
         "$value": { "colorSpace": "srgb", "components": [0.1, 0.1, 0.1], "alpha": 0.5 },
         "$description": "Structured alpha, the DTCG 2025.10 color object form."
       }
