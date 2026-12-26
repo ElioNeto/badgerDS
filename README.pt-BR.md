@@ -42,14 +42,17 @@ Estes pacotes são planejados, não publicados, e podem mudar com a decisão da 
   por teclado, tamanho mínimo de alvo e alternativas ao arrastar são requisitos, não extras.
 - **Tokens.** Tokens são a única origem de cor, tipografia e espaçamento. Os nomes são semânticos,
   nunca pelo valor. O contraste é calculado e testado para cada par declarado.
-- **Segurança.** Lockfile, instalação com lockfile congelado, auditoria de dependências, lista de
-  licenças permitidas, varredura de segredos e publicação por workflow protegido com proveniência.
-  O conteúdo recebido pelos componentes (transcrições, diffs, saída de terminal) é tratado como
-  dado, não como marcação.
+- **Segurança.** O conteúdo recebido pelos componentes (transcrições, diffs, saída de terminal) é
+  tratado como dado, não como marcação. Já em vigor: lockfile com instalação congelada, verificação
+  de licenças, hooks locais de identidade de commit, varredura de segredos (gitleaks) e de termos
+  proibidos, e testes locais incluindo um auxiliar de contraste. Planejado, ainda não ativo:
+  workflow de release com proveniência, validação remota no CI após o bootstrap, validação de
+  contraste dos tokens publicados e publicação.
 
 ## Desenvolvimento
 
-Requisitos: a versão do Node indicada em `.nvmrc`. O pnpm não é presumido no PATH; execute-o pelo
+Requisitos: a versão do Node indicada em `.nvmrc` e o gitleaks no PATH (os testes dos hooks e o
+hook de pre-push o chamam; o CI fixa a 8.30.1). O pnpm não é presumido no PATH; execute-o pelo
 Corepack.
 
 ```sh
@@ -66,6 +69,8 @@ Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir uma issue ou um pull requ
 
 - Design: [docs/superpowers/specs/2026-12-26-badgerds-design.md](docs/superpowers/specs/2026-12-26-badgerds-design.md)
 - Registros de decisão de arquitetura: [docs/adr/](docs/adr/)
+
+O documento de design e os ADRs estão, por ora, escritos em português.
 
 ## Segurança
 

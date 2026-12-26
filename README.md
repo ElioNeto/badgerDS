@@ -40,13 +40,16 @@ These are planned, not published, and may change with the phase F0 decision:
   extras.
 - **Tokens.** Tokens are the only source of color, typography and spacing. Token names are
   semantic, never based on the value. Contrast is computed and tested for every declared pair.
-- **Security.** Lockfile, frozen installs, dependency audit, license allowlist, secret scanning
-  and release through a protected workflow with provenance. Content received by components
-  (transcripts, diffs, terminal output) is treated as data, not markup.
+- **Security.** Content received by components (transcripts, diffs, terminal output) is treated
+  as data, not markup. In place today: lockfile with frozen installs, license check, local hooks
+  for commit identity, secret scanning (gitleaks) and the forbidden-terms scan, and local tests
+  including a contrast helper. Planned, not active yet: a release workflow with provenance, remote
+  CI enforcement after the bootstrap, contrast validation of published tokens, and publication.
 
 ## Development
 
-Requirements: the Node version in `.nvmrc`. pnpm is not assumed to be on your PATH; run it
+Requirements: the Node version in `.nvmrc`, and gitleaks on your PATH (the hook tests and the
+pre-push hook call it; the CI pins 8.30.1). pnpm is not assumed to be on your PATH; run it
 through Corepack.
 
 ```sh

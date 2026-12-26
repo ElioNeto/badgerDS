@@ -16,6 +16,6 @@
 
 - [ ] Checks pass locally (`corepack pnpm test`, `corepack pnpm typecheck`, `corepack pnpm lint`).
 - [ ] No personal data in files, fixtures, examples or commit messages.
-- [ ] Commit identity is the maintainer noreply (author and committer).
+- [ ] Author is the maintainer noreply; committer is the noreply or one of the documented exceptions.
 - [ ] Hooks were not skipped (no `--no-verify`) and there are no co-author trailers.
 - [ ] Documentation and ADRs updated when behavior or decisions change.
