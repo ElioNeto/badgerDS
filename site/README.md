@@ -38,15 +38,22 @@ release tags in the official repositories: `actions/checkout` v7.0.1, `actions/s
 
 ## Artifact digest
 
-The digest is the sha256 of the sorted per-file manifest of `site/.vitepress/dist` (lines
-`<sha256>  <relative path>`, sorted with `LC_ALL=C`), so it does not depend on how files are packed.
-To compute it locally, from the repository root:
+The digest is the sha256 of the manifest produced by `site/scripts/dist-manifest.mjs` (Node
+built-ins only): one line per file, `<sha256 hex>  <relative posix path>` (two spaces), sorted by
+code unit, LF line endings. It does not depend on the OS, the locale or any `sha256sum` flavor;
+do not compute it with other tools, because their output format can differ. From the repository
+root:
 
 ```sh
-cd site/.vitepress
-find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum
-cd ../..
+node site/scripts/dist-manifest.mjs site/.vitepress/dist
 ```
+
+The command prints the digest (add `--out <file>` to also write the manifest). The workflow runs
+the same script in the build, verify and deploy jobs.
+
+The script accepts only regular, non-hidden files and directories and fails on dotfiles,
+dot-directories, symlinks, hardlinked files and special files. This restriction is what makes the
+verified set equal the set that the Pages packager includes.
 
 Fonts: the site uses the Inter font files bundled by the default theme and a system monospace
 stack; it ships no other font.

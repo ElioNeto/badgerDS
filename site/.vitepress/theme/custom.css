@@ -1,7 +1,7 @@
 /*
  * TEMPORARY palette. These accent and surface colors are placeholders for the documentation
- * site only. They are replaced by values generated from @teamcode/badgerds-tokens once that
- * package exists. Every text/background pair below reaches WCAG AA (4.5:1 for text, 3:1 for UI
+ * site only. They are replaced by values generated from @teamcode/badgerds-tokens once those
+ * tokens are published (the package manifest exists privately; nothing is published). Every text/background pair below reaches WCAG AA (4.5:1 for text, 3:1 for UI
  * and focus); the computed ratios are recorded in the task report and must be re-checked when
  * a value changes.
  */
@@ -88,13 +88,14 @@
 
 /*
  * Reduced motion. The default theme has transition rules marked !important in scoped selectors
- * (for example the appearance switch, specificity 0,2,0), so this uses ':root:root:root' (0,3,0)
- * to win among !important declarations.
+ * (for example the appearance switch, specificity 0,2,0), so this uses ':root' five times (0,5,0)
+ * to win among !important declarations, including nested ones such as
+ * '.dark .icon[data-v-...] [class^=vpi-]' (0,4,0).
  */
 @media (prefers-reduced-motion: reduce) {
-  :root:root:root *,
-  :root:root:root *::before,
-  :root:root:root *::after {
+  :root:root:root:root:root *,
+  :root:root:root:root:root *::before,
+  :root:root:root:root:root *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

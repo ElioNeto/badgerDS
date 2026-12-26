@@ -21,8 +21,8 @@ fixed before the spike starts. Two approaches are compared:
 - **Approach A: tokens, Web Components and wrappers.** One implementation per component, written
   with Lit or Stencil, with thin wrappers for React and for Angular. Maintenance is smaller in the
   long run. Points to measure: form participation and Angular form integration, server rendering
-  and hydration (not part of the initial contract; it joins the contract only if a consumer
-  needs it), accessibility across shadow roots, and differences between the WebView engines
+  and hydration (outside the initial contract; including it depends on a decision by the
+  project owner), accessibility across shadow roots, and differences between the WebView engines
   of the desktop targets.
 - **Approach B: two native libraries.** A React library and an Angular library that share tokens,
   component contracts and tests. Each has idiomatic ergonomics and accessibility. The cost is

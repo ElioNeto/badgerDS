@@ -6,8 +6,8 @@ is pre-alpha, so this page states goals and the method used to check them, not c
 ## Requirements
 
 - **Contrast.** At least 4.5:1 for text and 3:1 for user-interface components and focus
-  indicators. Contrast is computed for every declared token pair by an automated test, using the
-  real pair of each state.
+  indicators. A contrast helper and its tests exist today. Validating every declared pair of the
+  published tokens, using the real pair of each state, is a planned requirement.
 - **Focus.** A visible focus indicator of 2px, stricter than the WCAG minimum, that is not
   obscured by other content.
 - **State beyond color.** The state of an agent is never conveyed by color alone. Each state has a
@@ -31,5 +31,6 @@ is pre-alpha, so this page states goals and the method used to check them, not c
 
 ## This site
 
-The documentation site uses a temporary palette until the token package exists. Its text and focus
-colors are checked against the same contrast thresholds.
+The documentation site uses a temporary palette until the tokens are published. A private tokens
+package manifest exists in the repository (`packages/tokens`); nothing is published. The site's
+text and focus colors are checked against the same contrast thresholds with the helper.

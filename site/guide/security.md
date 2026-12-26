@@ -12,6 +12,8 @@ gate is cleared. This page separates what is in place today from what is planned
   scripts are disabled unless explicitly listed.
 - **License allowlist.** A script checks installed dependencies against a permissive license
   allowlist, and the documentation build runs it over the site's dependencies.
+- **Dependency audit job.** The audit job exists in the CI configuration; remote enforcement
+  follows the bootstrap described below.
 - **Local tests.** The repository's own scripts and hooks have automated tests.
 - **Actions pinned by SHA.** Workflows pin actions by commit SHA and default to `contents: read`.
 
@@ -19,6 +21,7 @@ gate is cleared. This page separates what is in place today from what is planned
 
 - **Remote enforcement.** The CI and terms workflows exist in the repository, but the bootstrap
   of their trusted base and the required checks on the protected branch are not finished yet.
+- **Release-time audit.** Dependency audits and an SBOM at release.
 - **Accessibility checks in CI.** Automated axe-core checks.
 - **Scanning of the published artifact.** The terms scan on the exact artifacts to be published,
   tied to their digests.
