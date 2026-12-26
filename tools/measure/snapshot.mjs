@@ -10,10 +10,42 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep 
 export const MARKER = '.badgerds-snapshot.json';
 const PREFIX = 'badgerds-snapshot-';
 
-function git(repo, args, env = {}) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-  if (r.error || r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.error?.message ?? r.stderr.trim()}`);
+const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
+
+/**
+ * Neutral git: no system or global configuration, no attributes file, no line-ending conversion, no hooks path.
+ * The repository's own config can still exist, which is why the snapshot is written from raw blobs (see below).
+ */
+export const NEUTRAL_GIT_ENV = Object.freeze({ GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NULL_DEVICE, GIT_ATTR_NOSYSTEM: '1' });
+export const NEUTRAL_GIT_ARGS = Object.freeze(['-c', 'core.attributesFile=', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.safecrlf=false']);
+
+function gitRaw(repo, args, { env = {}, input, encoding = 'utf8' } = {}) {
+  const r = spawnSync('git', [...NEUTRAL_GIT_ARGS, ...args], {
+    cwd: repo,
+    ...(encoding ? { encoding } : {}),
+    input,
+    shell: false,
+    env: { ...process.env, ...NEUTRAL_GIT_ENV, ...env },
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    maxBuffer: 512 * 1024 * 1024,
+  });
+  if (r.error || r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.error?.message ?? String(r.stderr).trim()}`);
   return r.stdout;
+}
+
+const git = (repo, args, env = {}) => gitRaw(repo, args, { env });
+
+/** Raw bytes of `<rev>:<path>` (the blob, no filters), or null when the path is not in that commit. */
+export function gitBlob(repo, rev, path) {
+  const r = spawnSync('git', [...NEUTRAL_GIT_ARGS, 'cat-file', 'blob', `${rev}:${path}`], {
+    cwd: repo,
+    shell: false,
+    env: { ...process.env, ...NEUTRAL_GIT_ENV },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.error) throw new Error(`could not run git cat-file: ${r.error.message}`);
+  return r.status === 0 ? r.stdout : null;
 }
 
 /** Full SHA of a commit-ish; throws when it does not name a commit of the repository. */
@@ -39,23 +71,45 @@ export function headOf(repo) {
   return resolveSha(repo, 'HEAD');
 }
 
-/** Exact tree of `sha` written to a new temp directory (no archive filters, no line-ending conversion). */
+/**
+ * Exact tree of `sha` written to a new temp directory from the RAW blobs (`git cat-file --batch`): no checkout, so
+ * no attributes (.gitattributes, .git/info/attributes, core.attributesFile), no eol conversion, no ident, no
+ * smudge filter and no hook can transform a byte. Only regular files are accepted (a symlink or submodule entry is
+ * refused).
+ */
 export function extractSnapshot(repo, sha) {
-  const tracked = git(repo, ['ls-tree', '-r', '--name-only', sha]).split('\n').filter(Boolean);
-  const built = tracked.filter((p) => /(^|\/)(dist|node_modules)\//.test(p));
-  if (built.length > 0) throw new Error(`the measured SHA tracks build output (${built[0]}); refusing to use it as a clean snapshot`);
+  const entries = git(repo, ['ls-tree', '-r', '-z', '--full-tree', sha])
+    .split('\0')
+    .filter(Boolean)
+    .map((line) => {
+      const m = /^(\d{6}) (\w+) ([0-9a-f]{40,64})\t(.+)$/s.exec(line);
+      if (!m) throw new Error(`unexpected ls-tree line: ${line}`);
+      return { mode: m[1], type: m[2], oid: m[3], path: m[4] };
+    });
+  const odd = entries.find((e) => e.type !== 'blob' || !['100644', '100755'].includes(e.mode));
+  if (odd) throw new Error(`the measured SHA has a non-regular entry (${odd.mode} ${odd.path}); refusing to use it as a clean snapshot`);
+  const built = entries.find((e) => /(^|\/)(dist|node_modules)\//.test(e.path));
+  if (built) throw new Error(`the measured SHA tracks build output (${built.path}); refusing to use it as a clean snapshot`);
   const dir = mkdtempSync(join(tmpdir(), PREFIX));
-  const idxDir = mkdtempSync(join(tmpdir(), `${PREFIX}idx-`));
   try {
-    const env = { GIT_INDEX_FILE: join(idxDir, 'index') };
-    git(repo, ['-c', 'core.autocrlf=false', 'read-tree', sha], env);
-    git(repo, ['-c', 'core.autocrlf=false', 'checkout-index', '-a', '-f', `--prefix=${dir.split(sep).join('/')}/`], env);
+    const out = gitRaw(repo, ['cat-file', '--batch'], { input: entries.map((e) => e.oid).join('\n') + '\n', encoding: null });
+    let at = 0;
+    for (const e of entries) {
+      const nl = out.indexOf(0x0a, at);
+      const header = out.subarray(at, nl).toString('utf8');
+      const h = /^([0-9a-f]+) blob (\d+)$/.exec(header);
+      if (!h || h[1] !== e.oid) throw new Error(`unexpected cat-file header for ${e.path}: ${header}`);
+      const size = Number(h[2]);
+      const file = join(dir, ...e.path.split('/'));
+      assertInside(dir, file);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, out.subarray(nl + 1, nl + 1 + size), { flag: 'wx' });
+      at = nl + 1 + size + 1; // content is followed by one LF
+    }
     writeFileSync(join(dir, MARKER), `${JSON.stringify({ sha })}\n`);
   } catch (e) {
     removeSnapshot(dir);
     throw e;
-  } finally {
-    rmSync(idxDir, { recursive: true, force: true });
   }
   return dir;
 }
@@ -99,7 +153,49 @@ export function runCorepack(dir, args, env = officialEnv(process.env)) {
 }
 
 /** Install flags that matter, explicit (the lockfile decides versions and tarballs; no scripts, no pnpmfile). */
-export const INSTALL_ARGS = ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'];
+export const INSTALL_ARGS = ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--package-import-method=copy'];
+
+/**
+ * Throws unless every regular file under `dir` (symlinks and junctions not followed) has exactly one link, i.e.
+ * nothing in the installed tree shares an inode with a package store or any other file.
+ * @returns {{filesChecked: number, maxLinks: number}}
+ */
+export function assertNoSharedLinks(dir) {
+  let filesChecked = 0;
+  let maxLinks = 0;
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) {
+        const n = lstatSync(p).nlink;
+        filesChecked += 1;
+        maxLinks = Math.max(maxLinks, n);
+        if (n > 1) throw new Error(`refusing: ${relative(dir, p).split(sep).join('/')} has ${n} links (shares an inode with another file)`);
+      }
+    }
+  };
+  walk(dir);
+  return { filesChecked, maxLinks };
+}
+
+/**
+ * Install of the official child: per-run store created EMPTY inside the isolated HOME (never the user's store),
+ * import by copy, then the link check over the installed node_modules.
+ * @param {string} root snapshot directory
+ */
+export function installIsolated(root) {
+  const problem = isolationProblem(process.env);
+  if (problem) throw new Error(`refusing to install outside the isolated environment: ${problem}`);
+  const store = join(envGet(process.env, 'HOME'), 'pnpm-store');
+  mkdirSync(store); // throws if it exists: the store is new for this run
+  const started = Date.now();
+  installSnapshot(root, store);
+  const installMs = Date.now() - started;
+  const links = assertNoSharedLinks(join(root, 'node_modules'));
+  return { store: 'per-run store created empty inside the isolated HOME; --package-import-method=copy', installMs, links };
+}
 
 /** Frozen install of the snapshot's own lockfile; the content-addressed store is passed explicitly (argv). */
 export function installSnapshot(dir, storeDir) {

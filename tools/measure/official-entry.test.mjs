@@ -4,21 +4,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commit, git, makeRepo, removeDir } from '../../scripts/test-helpers.mjs';
 import { ADR_PATH } from './check-rules-frozen.mjs';
-import { childFacts, officialChildCore, officialPreflight, runOfficialParent } from './run-measurements.mjs';
+import { CORE_DEFAULTS, childFacts, officialChildCore, officialPreflight, resolveCoreImplementations, runOfficialParent } from './run-measurements.mjs';
 import {
   allowlistedPath,
   allowlistedPathValue,
   assertNoUserPnpmConfig,
+  assertNoSharedLinks,
   assertPackageManager,
   corepackScript,
   createConfigIsolation,
   envIsIsolated,
+  extractSnapshot,
+  installIsolated,
   installSnapshot,
   isDirty,
   isolationEnv,
@@ -96,13 +99,13 @@ describe('official child core, past install and build', () => {
   it('control: untouched artifacts pass the verification and the run proceeds to the toolchain', async () => {
     const { d, head } = repo();
     const { io } = capture();
-    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seamsFor(head, false))).rejects.toThrow(/not installed/);
+    await expect(officialChildCore({ repo: d, sha: head }, io, seamsFor(head, false))).rejects.toThrow(/not installed/);
   });
 
   it('refuses artifact content substituted inside the same snapshot between the build and the measurement', async () => {
     const { d, head } = repo();
     const { out, io } = capture();
-    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seamsFor(head, true))).rejects.toThrow(
+    await expect(officialChildCore({ repo: d, sha: head }, io, seamsFor(head, true))).rejects.toThrow(
       /artifact spike\/pa-react\/dist\/index\.js changed between the build and the measurement/,
     );
     expect(out.join('')).toBe('');
@@ -124,14 +127,12 @@ describe('official parent starts the child with the sanitized, isolated environm
       COREPACK_HOME: hostileDir,
       [pathKey]: [hostileDir, process.env[pathKey]].join(delimiter),
     };
-    const storeDir = join(tmp('badgerds-store-'), 'store dir & x');
-    mkdirSync(storeDir);
     const saved = Object.fromEntries(Object.keys(hostile).map((k) => [k, process.env[k]]));
     Object.assign(process.env, hostile);
     const { err, io } = capture();
     let code;
     try {
-      code = runOfficialParent({ repo: d, sha: head }, io, { receipt: head, storeDir });
+      code = runOfficialParent({ repo: d, sha: head }, io, { receipt: head });
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k];
@@ -148,7 +149,7 @@ describe('official parent starts the child with the sanitized, isolated environm
 
   it('the child refuses an environment that is sanitized but whose user config is not isolated', () => {
     const { d, head } = repo();
-    const r = spawnSync(process.execPath, [join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'run-measurements.mjs'), '--official-child', '--repo', d, '--sha', head, '--store-dir', tmpdir()], {
+    const r = spawnSync(process.execPath, [join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'run-measurements.mjs'), '--official-child', '--repo', d, '--sha', head], {
       encoding: 'utf8',
       env: officialEnv(process.env),
     });
@@ -260,7 +261,6 @@ describe('esbuild module and executable validation in the measured snapshot', ()
 });
 
 describe('official child core: injection, per-entry and final artifact verification', () => {
-  const harnessDigest = createHash('sha256').update(readFileSync(join(here, 'adaptation-classification.json'))).digest('hex');
   const adaptation = () => ({
     entries: { '.': { lines: 1, files: 1, sourceFiles: [], sharedCore: null } },
     sharedTooling: [],
@@ -282,7 +282,6 @@ describe('official child core: injection, per-entry and final artifact verificat
         return { A: null, B: null };
       },
       toolchain: async () => ({ toolchain: null, typescript: null }),
-      classificationReference: () => ({ sha256: harnessDigest, source: 'test double', official: false }),
       measureAdaptation: adaptation,
       async measureBundle(file) {
         calls.push(file);
@@ -297,14 +296,14 @@ describe('official child core: injection, per-entry and final artifact verificat
     const { d, head } = repo();
     const { out, io } = capture();
     const { calls, seams } = throughTheEnd(head);
-    const code = await officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams);
+    const code = await officialChildCore({ repo: d, sha: head }, io, seams);
     expect(calls).toHaveLength(4);
     const result = JSON.parse(out.join(''));
     expect(code).toBe(1);
     expect(result.official).toBe(false);
     expect(result.officialBlockers).toContain('measurers were injected (not the pinned toolchain)');
-    expect(childFacts({}, {}).injected).toBe(false);
-    expect(childFacts({ install() {} }, {}).injected).toBe(true);
+    expect(childFacts(resolveCoreImplementations({}), {}).injected).toBe(false);
+    expect(childFacts(resolveCoreImplementations({ install() {} }), {}).injected).toBe(true);
   });
 
   it('an artifact changed while the first entry is measured is refused before the second entry (per-entry verification)', async () => {
@@ -313,7 +312,7 @@ describe('official child core: injection, per-entry and final artifact verificat
     const { calls, seams } = throughTheEnd(head, (n, file) => {
       if (n === 1) writeFileSync(file, 'export const built = "changed during measurement";\n');
     });
-    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
+    await expect(officialChildCore({ repo: d, sha: head }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
     expect(calls).toHaveLength(1);
     expect(out.join('')).toBe('');
   });
@@ -324,7 +323,7 @@ describe('official child core: injection, per-entry and final artifact verificat
     const { calls, seams } = throughTheEnd(head, (n, file) => {
       if (n === 4) writeFileSync(file, 'export const built = "changed during the last measurement";\n');
     });
-    await expect(officialChildCore({ repo: d, sha: head, storeDir: tmpdir() }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
+    await expect(officialChildCore({ repo: d, sha: head }, io, seams)).rejects.toThrow(/changed between the build and the measurement/);
     expect(calls).toHaveLength(4);
     expect(out.join('')).toBe('');
   });
@@ -360,7 +359,7 @@ describe('the child refuses a HOME that is not fresh, foreign config files, a fo
     const isolation = createConfigIsolation();
     try {
       prepare(isolation);
-      return spawnSync(process.execPath, [script, '--official-child', '--repo', d, '--sha', head, '--store-dir', tmpdir()], {
+      return spawnSync(process.execPath, [script, '--official-child', '--repo', d, '--sha', head], {
         encoding: 'utf8',
         env: tweak(officialEnv(process.env, isolation), isolation),
       });
@@ -458,13 +457,164 @@ describe('every path and value is one argv element', () => {
     const project = join(base, 'snap shot & x');
     const store = join(base, 'store dir & y');
     mkdirSync(project);
-    writeFileSync(join(project, 'package.json'), `${JSON.stringify({ name: 'argv-probe', private: true, packageManager: ROOT_PM })}\n`);
+    writeFileSync(join(project, 'package.json'), `${JSON.stringify({ name: 'argv-probe', private: true, packageManager: ROOT_PM, dependencies: { 'is-number': '7.0.0' } })}\n`);
     runCorepack(project, ['pnpm', 'install', '--ignore-scripts', '--store-dir', store]); // writes the lockfile
     rmSync(join(project, 'node_modules'), { recursive: true, force: true });
     installSnapshot(project, store);
     expect(existsSync(join(project, 'pnpm-lock.yaml'))).toBe(true);
+    // import by copy: no installed file shares an inode with the store
+    const links = assertNoSharedLinks(join(project, 'node_modules'));
+    expect(links.filesChecked).toBeGreaterThan(0);
+    expect(links.maxLinks).toBe(1);
     expect(existsSync(store)).toBe(true);
     expect(runCorepack(project, ['pnpm', 'store', 'path', '--store-dir', store]).trim().startsWith(store)).toBe(true);
     expect(readdirSync(base).sort()).toEqual(['snap shot & x', 'store dir & y']);
   }, 60000);
+});
+
+describe('injection is computed from the implementations the core effectively selects', () => {
+  const fn = () => {};
+
+  it('the defaults themselves, or no seam at all, are not injected; any other implementation is', () => {
+    expect(resolveCoreImplementations({}).injected).toBe(false);
+    expect(resolveCoreImplementations(undefined).injected).toBe(false);
+    expect(resolveCoreImplementations({ ...CORE_DEFAULTS }).injected).toBe(false);
+    expect(resolveCoreImplementations({ measureBundle: fn })).toMatchObject({ injected: true, replaced: ['measureBundle'] });
+    expect(resolveCoreImplementations({ receipt: 'f'.repeat(40) })).toMatchObject({ injected: true, replaced: ['receipt'] });
+  });
+
+  it('an inherited callback counts', () => {
+    const seams = Object.create({ install: fn });
+    expect(Object.keys(seams)).toEqual([]);
+    const r = resolveCoreImplementations(seams);
+    expect(r).toMatchObject({ injected: true, replaced: ['install'] });
+    expect(r.impl.install).toBe(fn);
+  });
+
+  it('a non-enumerable callback counts', () => {
+    const seams = {};
+    Object.defineProperty(seams, 'build', { value: fn, enumerable: false });
+    expect(Object.keys(seams)).toEqual([]);
+    expect(resolveCoreImplementations(seams)).toMatchObject({ injected: true, replaced: ['build'] });
+  });
+
+  it('a prototype getter counts, and is read once (the resolved value is what runs)', () => {
+    let reads = 0;
+    class Seams {
+      get toolchain() {
+        reads += 1;
+        return fn;
+      }
+    }
+    const r = resolveCoreImplementations(new Seams());
+    expect(r).toMatchObject({ injected: true, replaced: ['toolchain'] });
+    expect(r.impl.toolchain).toBe(fn);
+    expect(reads).toBe(1);
+  });
+
+  it('through the core: inherited and non-enumerable seams make the result not official', async () => {
+    for (const shape of ['inherited', 'non-enumerable']) {
+      const { d, head } = repo();
+      const { out, io } = capture();
+      const NAMES_ = NAMES;
+      const own = {
+        receipt: head,
+        install() {},
+        build(root) {
+          for (const n of NAMES_) {
+            mkdirSync(join(root, 'spike', n, 'dist'), { recursive: true });
+            writeFileSync(join(root, 'spike', n, 'dist', 'index.js'), `export const built = "${n}";\n`);
+          }
+          return { A: null, B: null };
+        },
+        toolchain: async () => ({ toolchain: null, typescript: null }),
+        measureAdaptation: () => ({ entries: { '.': { lines: 1, files: 1, sourceFiles: [], sharedCore: null } }, sharedTooling: [], classified: [], unassigned: [], identicalInGraph: [], outside: [] }),
+        measureBundle: async () => ({ bytes: 10, compressedBytes: 5, runsBytes: [5, 5, 5, 5, 5], variation: 0 }),
+      };
+      let seams;
+      if (shape === 'inherited') seams = Object.create(own);
+      else {
+        seams = {};
+        for (const [k, v] of Object.entries(own)) Object.defineProperty(seams, k, { value: v, enumerable: false });
+      }
+      expect(Object.keys(seams)).toEqual([]);
+      const code = await officialChildCore({ repo: d, sha: head }, io, seams);
+      const result = JSON.parse(out.join(''));
+      expect(code).toBe(1);
+      expect(result.official).toBe(false);
+      expect(result.officialBlockers).toContain('measurers were injected (not the pinned toolchain)');
+    }
+  });
+});
+
+describe('the classification pair comes from the committed blobs only', () => {
+  it('a classification and reference written into the snapshot after the build, absent from the commit, are refused', async () => {
+    const { d, head } = repo();
+    const { out, io } = capture();
+    const bytes = '{}\n';
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const seams = {
+      receipt: head,
+      install() {},
+      build(root) {
+        for (const n of NAMES) {
+          mkdirSync(join(root, 'spike', n, 'dist'), { recursive: true });
+          writeFileSync(join(root, 'spike', n, 'dist', 'index.js'), `export const built = "${n}";\n`);
+        }
+        return { A: null, B: null };
+      },
+      afterBuild(root) {
+        mkdirSync(join(root, 'tools', 'measure'), { recursive: true });
+        writeFileSync(join(root, 'tools', 'measure', 'adaptation-classification.json'), bytes);
+        writeFileSync(join(root, 'tools', 'measure', 'classification.sha256'), `${digest}  adaptation-classification.json\n`);
+      },
+      toolchain: async () => ({ toolchain: null, typescript: null }),
+    };
+    await expect(officialChildCore({ repo: d, sha: head }, io, seams)).rejects.toThrow(/present in the snapshot but not in the measured commit/);
+    expect(out.join('')).toBe('');
+  });
+});
+
+describe('snapshot bytes are the blobs, whatever the source repository config and attributes say', () => {
+  it('eol, ident and autocrlf from .git/info/attributes and local config do not transform the snapshot', () => {
+    const d = makeRepo();
+    dirs.push(d);
+    const files = { 'a.txt': 'line one\nline two\n', 'b.js': 'export const id = "$Id$";\n', 'spike/c.json': '{"x":1}\n' };
+    const head = commit(d, { files });
+    writeFileSync(join(d, '.git', 'info', 'attributes'), '* text eol=crlf ident\n');
+    git(d, ['config', 'core.autocrlf', 'true']);
+    git(d, ['config', 'core.eol', 'crlf']);
+    // control: a normal checkout in this repository really transforms the files
+    const control = tmp('badgerds-control-');
+    git(d, ['--work-tree', control, 'checkout', head, '--', '.']);
+    expect(readFileSync(join(control, 'a.txt'), 'utf8')).toBe('line one\r\nline two\r\n');
+    expect(readFileSync(join(control, 'b.js'), 'utf8')).toMatch(/\$Id: [0-9a-f]{40} \$/);
+
+    const snap = extractSnapshot(d, head);
+    try {
+      for (const [rel, content] of Object.entries(files)) {
+        expect(readFileSync(join(snap, ...rel.split('/')))).toEqual(Buffer.from(content));
+        expect(readFileSync(join(snap, ...rel.split('/')))).toEqual(Buffer.from(git(d, ['cat-file', 'blob', `${head}:${rel}`]), 'utf8'));
+      }
+    } finally {
+      removeSnapshot(snap);
+    }
+  });
+});
+
+describe('installed files share no inode', () => {
+  it('a file with a second hard link is refused; single-link files pass', () => {
+    const d = tmp('badgerds-links-');
+    mkdirSync(join(d, 'pkg', 'lib'), { recursive: true });
+    writeFileSync(join(d, 'pkg', 'lib', 'a.js'), 'a\n');
+    writeFileSync(join(d, 'pkg', 'b.js'), 'b\n');
+    expect(assertNoSharedLinks(d)).toEqual({ filesChecked: 2, maxLinks: 1 });
+    const outside = tmp('badgerds-store-like-');
+    linkSync(join(d, 'pkg', 'b.js'), join(outside, 'cas-entry'));
+    expect(() => assertNoSharedLinks(d)).toThrow(/pkg\/b\.js has 2 links/);
+  });
+
+  it('the isolated install refuses to run outside the isolated environment', () => {
+    expect(() => installIsolated(tmp('badgerds-not-isolated-'))).toThrow(/outside the isolated environment/);
+  });
 });

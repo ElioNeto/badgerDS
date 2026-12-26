@@ -26,7 +26,9 @@ export function parseClassificationReference(text) {
 }
 
 function git(cwd, args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // neutral git: no system or global configuration, no attributes file; blobs are read raw (cat-file)
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
+  const r = spawnSync('git', ['-c', 'core.attributesFile=', ...args], { cwd, env, encoding: 'utf8', shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error) throw new Error(`could not run git ${args[0]} in the reference repository: ${r.error.message}`);
   return r;
 }
@@ -43,7 +45,7 @@ export function readCommittedReference(repoDir) {
   const status = git(repoDir, ['-c', 'core.excludesFile=', 'status', '--porcelain', '--untracked-files=all', '--', REFERENCE_PATH]);
   if (status.status !== 0) throw new Error(`refusing: git status of ${REFERENCE_PATH} failed (${status.stderr.trim()})`);
   if (status.stdout.trim() !== '') throw new Error(`refusing: ${REFERENCE_PATH} has uncommitted changes; the reference is the committed file`);
-  const shown = git(repoDir, ['show', `HEAD:${REFERENCE_PATH}`]);
+  const shown = git(repoDir, ['cat-file', 'blob', `${head.stdout.trim()}:${REFERENCE_PATH}`]);
   if (shown.status !== 0) throw new Error(`refusing: ${REFERENCE_PATH} is not committed at HEAD`);
   return { sha256: parseClassificationReference(shown.stdout), source: `committed ${REFERENCE_PATH} at ${head.stdout.trim()}`, official: true };
 }

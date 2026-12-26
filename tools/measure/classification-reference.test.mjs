@@ -7,13 +7,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commit, makeRepo, removeDir } from '../../scripts/test-helpers.mjs';
+import { commit, git, makeRepo, removeDir } from '../../scripts/test-helpers.mjs';
 import { parseClassificationReference, readCommittedReference, readReferenceFile, REFERENCE_PATH } from './classification-reference.mjs';
 import { loadClassification } from './run-measurements.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const H = 'a1'.repeat(32);
 const NAME = 'adaptation-classification.json';
+const COMMITTED = parseClassificationReference(readFileSync(join(here, 'classification.sha256'), 'utf8'));
 const dirs = [];
 afterEach(() => {
   while (dirs.length) removeDir(dirs.pop());
@@ -102,18 +103,30 @@ describe('converter CLI', () => {
     runs: 5,
     mode: 'official',
     rulesFrozen: { A: { ancestor: true, sectionUnchanged: true }, B: { ancestor: true, sectionUnchanged: true } },
-    provenance: { sha: 's', treeClean: true, declaredEntryPointSets: SETS, entryPointSets: SETS, classification: { sha256: H } },
+    provenance: { sha: 's', treeClean: true, declaredEntryPointSets: SETS, entryPointSets: SETS, classification: { sha256: COMMITTED } },
     approaches: { A: { entryPoints: { 'react:.': ep } }, B: { entryPoints: { 'react:.': ep } } },
   };
   const cli = (args) => spawnSync(process.execPath, [join(here, 'to-decide-input.mjs'), ...args], { encoding: 'utf8' });
 
-  it('--reference (tests and dry runs) marks the output not official; a malformed one is refused, not truncated', () => {
+  it('without options the CLI resolves the committed blob itself and is official', () => {
     const d = tmp();
     writeFileSync(join(d, 'm.json'), JSON.stringify(m));
-    writeFileSync(join(d, 'ref'), `${H}  ${NAME}\n`);
+    const ok = cli(['--measurements', join(d, 'm.json')]);
+    expect(ok.status).toBe(0);
+    expect(JSON.parse(ok.stdout).provenance).toMatchObject({ official: true, classificationReference: { sha256: COMMITTED, official: true } });
+  });
+
+  it('--reference (tests and dry runs): equal to the committed blob gives a non-official output; a different or malformed one is refused', () => {
+    const d = tmp();
+    writeFileSync(join(d, 'm.json'), JSON.stringify(m));
+    writeFileSync(join(d, 'ref'), `${COMMITTED}  ${NAME}\n`);
     const ok = cli(['--measurements', join(d, 'm.json'), '--reference', join(d, 'ref')]);
     expect(ok.status).toBe(0);
-    expect(JSON.parse(ok.stdout).provenance).toMatchObject({ official: false, classificationReference: { sha256: H, official: false } });
+    expect(JSON.parse(ok.stdout).provenance).toMatchObject({ official: false, classificationReference: { sha256: COMMITTED, official: false } });
+    writeFileSync(join(d, 'other'), `${H}  ${NAME}\n`);
+    const other = cli(['--measurements', join(d, 'm.json'), '--reference', join(d, 'other')]);
+    expect(other.status).toBe(1);
+    expect(other.stderr).toMatch(/differs from the committed reference/);
     writeFileSync(join(d, 'trunc'), `${H}  ${NAME} trailing\n`);
     const bad = cli(['--measurements', join(d, 'm.json'), '--reference', join(d, 'trunc')]);
     expect(bad.status).toBe(1);
@@ -133,24 +146,46 @@ describe('converter CLI', () => {
 describe('loadClassification', () => {
   const classification = '{"x": {}}\n';
   const digest = createHash('sha256').update(classification).digest('hex');
-  const tree = (ref) => {
+  const committedWith = (files) => {
+    const d = repo({ 'README.md': 'x\n', ...files });
+    return { d, sha: git(d, ['rev-parse', 'HEAD']).trim() };
+  };
+  const snap = (files = {}) => {
     const d = tmp();
-    mkdirSync(join(d, 'tools', 'measure'), { recursive: true });
-    writeFileSync(join(d, 'tools', 'measure', NAME), classification);
-    if (ref !== undefined) writeFileSync(join(d, ...REFERENCE_PATH.split('/')), ref);
+    for (const [rel, c] of Object.entries(files)) {
+      mkdirSync(dirname(join(d, rel)), { recursive: true });
+      writeFileSync(join(d, rel), c);
+    }
     return d;
   };
+  const CLASS = 'tools/measure/adaptation-classification.json';
 
-  it('a measured tree that carries the classification must carry its strict reference (official refuses otherwise)', () => {
-    const ok = loadClassification(tree(`${digest}  ${NAME}\n`), { official: true });
-    expect(ok).toMatchObject({ source: 'measured-tree', sha256: digest, reference: { sha256: digest, official: true } });
-    expect(() => loadClassification(tree(undefined), { official: true })).toThrow(/carries the classification but not/);
-    expect(() => loadClassification(tree(`${digest}  ${NAME}\nx`), { official: true })).toThrow(/must contain exactly/);
-    expect(() => loadClassification(tree(`${'0'.repeat(64)}  ${NAME}\n`), { official: true })).toThrow(/differs from the versioned reference/);
+  it('official: a commit that carries the pair is read from its blobs, not from the snapshot files', () => {
+    const { d, sha } = committedWith({ [CLASS]: classification, [REFERENCE_PATH]: `${digest}  ${NAME}\n` });
+    const root = snap({ [CLASS]: '{"tampered": {}}\n', [REFERENCE_PATH]: `${'0'.repeat(64)}  ${NAME}\n` });
+    const r = loadClassification(root, { official: true, repo: d, sha });
+    expect(r).toMatchObject({ source: 'measured-commit', sha256: digest, data: { x: {} }, reference: { sha256: digest, official: true } });
+  });
+
+  it('official: a committed pair that does not match, a missing or malformed committed reference are refused', () => {
+    const a = committedWith({ [CLASS]: classification, [REFERENCE_PATH]: `${'0'.repeat(64)}  ${NAME}\n` });
+    expect(() => loadClassification(snap(), { official: true, repo: a.d, sha: a.sha })).toThrow(/differs from the committed reference/);
+    const b = committedWith({ [CLASS]: classification });
+    expect(() => loadClassification(snap(), { official: true, repo: b.d, sha: b.sha })).toThrow(/carries the classification but not/);
+    const c = committedWith({ [CLASS]: classification, [REFERENCE_PATH]: `${digest}  ${NAME}\nx` });
+    expect(() => loadClassification(snap(), { official: true, repo: c.d, sha: c.sha })).toThrow(/must contain exactly/);
+  });
+
+  it('official: a pair present in the snapshot but not in the commit is refused; absent everywhere, the harness commit blobs are used', () => {
+    const { d, sha } = committedWith({});
+    const root = snap({ [CLASS]: classification, [REFERENCE_PATH]: `${digest}  ${NAME}\n` });
+    expect(() => loadClassification(root, { official: true, repo: d, sha })).toThrow(/present in the snapshot but not in the measured commit/);
+    const r = loadClassification(snap(), { official: true, repo: d, sha });
+    expect(r).toMatchObject({ source: 'harness-commit', sha256: COMMITTED, reference: { sha256: COMMITTED, official: true } });
   });
 
   it('a dry run records the reference problem instead of refusing', () => {
-    const r = loadClassification(tree(`${digest}  ${NAME}\r\n`), { official: false });
+    const r = loadClassification(snap({ [CLASS]: classification, [REFERENCE_PATH]: `${digest}  ${NAME}\r\n` }), { official: false });
     expect(r.reference.error).toMatch(/must contain exactly/);
   });
 });

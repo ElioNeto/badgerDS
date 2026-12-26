@@ -7,9 +7,9 @@ import { decide, MODES, SCENARIO_IDS } from './decide.mjs';
 import { toDecideInput } from './to-decide-input.mjs';
 import { parseClassificationReference } from './classification-reference.mjs';
 
-const REF = 'c'.repeat(64);
-const OFFICIAL_REF = { sha256: REF, source: 'committed reference (test double)', official: true };
-const conv = (m, s, mn, o = {}) => toDecideInput(m, s, mn, { classificationReference: OFFICIAL_REF, ...o });
+// the committed reference of this repository (the converter resolves it internally from the git blob)
+const REF = parseClassificationReference(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'classification.sha256'), 'utf8'));
+const conv = (m, s, mn, o = {}) => toDecideInput(m, s, mn, o);
 const SETS = { A: { react: ['react:.'], angular: ['angular:./input'] }, B: { react: ['react:.'], angular: ['angular:./input'] } };
 const entry = (base, lines, files) => ({
   framework: 'react',
@@ -93,16 +93,18 @@ describe('toDecideInput', () => {
     expect(() => conv(bad({ provenance: { entryPointSets: other } }), {}, {})).toThrow(/differ from the declared/);
   });
 
-  it('refuses an absent, malformed or mismatching classification reference, and a measurement without a valid digest', () => {
+  it('refuses a malformed or differing presented reference, and a measurement without a valid or with another digest', () => {
     const m = measurements(1000, 10);
-    expect(() => toDecideInput(m, {}, {})).toThrow(/reference.*required/);
-    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'abc' })).toThrow(/reference.*required/);
-    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'X'.repeat(64) })).toThrow(/reference.*required/);
-    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'd'.repeat(64) })).toThrow(/differs from the versioned reference/);
+    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'abc' })).toThrow(/64 lowercase hex/);
+    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'X'.repeat(64) })).toThrow(/64 lowercase hex/);
+    expect(() => toDecideInput(m, {}, {}, { classificationReference: 'd'.repeat(64) })).toThrow(/differs from the committed reference/);
+    expect(() => toDecideInput(m, {}, {}, { classificationReference: { sha256: 'd'.repeat(64), official: true } })).toThrow(/differs from the committed reference/);
     const noDigest = { ...m, provenance: { ...m.provenance, classification: undefined } };
     expect(() => conv(noDigest, {}, {})).toThrow(/no valid classification sha256/);
     const badDigest = { ...m, provenance: { ...m.provenance, classification: { sha256: 'zz' } } };
     expect(() => conv(badDigest, {}, {})).toThrow(/no valid classification sha256/);
+    const otherDigest = { ...m, provenance: { ...m.provenance, classification: { sha256: 'e'.repeat(64) } } };
+    expect(() => conv(otherDigest, {}, {})).toThrow(/differs from the committed reference/);
   });
 
   it('the committed reference is the sha256 of the committed classification file', () => {
@@ -111,14 +113,15 @@ describe('toDecideInput', () => {
     expect(parseClassificationReference(readFileSync(join(dir, 'classification.sha256'), 'utf8'))).toBe(digest);
   });
 
-  it('a reference that is not the committed file (bare digest or explicit file) never yields an official input', () => {
+  it('only the internally resolved committed reference is official; a caller flag or object changes nothing', () => {
     const m = measurements(1000, 10);
-    expect(toDecideInput(m, {}, {}, { classificationReference: REF }).provenance.official).toBe(false);
-    const fromFile = { sha256: REF, source: 'reference file given explicitly (tests or dry run; not official)', official: false };
-    const input = toDecideInput(m, {}, {}, { classificationReference: fromFile });
-    expect(input.provenance.official).toBe(false);
-    expect(input.provenance.classificationReference).toEqual(fromFile);
     expect(conv(m, {}, {}).provenance.official).toBe(true);
+    expect(conv(m, {}, {}).provenance.classificationReference).toMatchObject({ sha256: REF, official: true, source: expect.stringMatching(/^committed tools\/measure\/classification\.sha256 at [0-9a-f]{40}$/) });
+    const flipped = { sha256: REF, source: 'committed', official: true };
+    expect(toDecideInput(m, {}, {}, { classificationReference: flipped }).provenance.official).toBe(false);
+    flipped.official = false;
+    expect(toDecideInput(m, {}, {}, { classificationReference: flipped }).provenance.official).toBe(false);
+    expect(toDecideInput(m, {}, {}, { classificationReference: REF }).provenance.official).toBe(false);
   });
 
   it('preserves the validity metadata of the measurement', () => {

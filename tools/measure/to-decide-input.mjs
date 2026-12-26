@@ -4,10 +4,10 @@
 //   node tools/measure/to-decide-input.mjs --measurements m.json [--scenarios s.json] [--manual man.json]
 //        [--required-runtimes wkwebview,webkitgtk] [--request-c] [--c-authorized]
 //
-// The classification reference is ALWAYS the committed tools/measure/classification.sha256 of the repository this
-// converter belongs to (the repository being decided), parsed strictly (classification-reference.mjs). There is no
-// path option for official use; `--reference <file>` exists for tests and dry runs only and marks the output
-// provenance.official false.
+// The classification reference is ALWAYS resolved internally: the git blob of tools/measure/classification.sha256
+// at HEAD of the repository this converter belongs to (the repository being decided), parsed strictly
+// (classification-reference.mjs). `--reference <file>` exists for tests and dry runs only: it must equal the
+// committed blob and it marks the output provenance.official false.
 //
 // scenarios.json: {"A": {"<mode>": {"<scenarioId>": boolean}}, "B": {...}}
 // manual.json:    {"A": {"webview2Smoke": boolean, "screenReaderDialog": boolean, "extraRuntimes": {...}}, "B": {...}}
@@ -23,25 +23,35 @@ const repoOfConverter = resolve(dirname(fileURLToPath(import.meta.url)), '..', '
  * @param {any} measurements output of run-measurements.mjs
  * @param {{A?: any, B?: any} | undefined} scenarios
  * @param {{A?: any, B?: any} | undefined} manual
- * @param {{classificationReference: {sha256: string, source: string, official: boolean} | string, requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} options
- *   classificationReference: the object of readCommittedReference (official) or readReferenceFile; a bare string
- *   is accepted as a caller-supplied digest and is never official
+ * @param {{classificationReference?: unknown, requiredRuntimes?: string[], requestC?: boolean, cAuthorized?: boolean}} options
+ *   classificationReference (tests and dry runs only): a digest string or an object with `sha256`; it must equal
+ *   the committed reference and it makes the output provenance.official false. Any `official` flag it carries is
+ *   ignored.
  */
 export function toDecideInput(measurements, scenarios, manual, options = {}) {
-  // The classification the adaptation numbers rest on is pinned by a versioned reference supplied as input
-  // (tools/measure/classification.sha256, committed with the official JSON at the decision step).
-  const given = options.classificationReference;
-  const ref = typeof given === 'string' ? { sha256: given, source: 'caller-supplied digest (not official)', official: false } : given;
-  const reference = ref?.sha256;
-  if (typeof reference !== 'string' || !/^[0-9a-f]{64}$/.test(reference)) {
-    throw new TypeError('refusing: a versioned classification reference (64 hex characters) is required');
+  // The official reference is resolved HERE, from the git blob of tools/measure/classification.sha256 at the
+  // commit of the repository being decided; nothing the caller passes can make the output official.
+  const committed = readCommittedReference(repoOfConverter);
+  const presented = options.classificationReference;
+  let official = true;
+  if (presented !== undefined) {
+    official = false;
+    const digest = typeof presented === 'string' ? presented : presented?.sha256;
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+      throw new TypeError('refusing: a presented classification reference must be 64 lowercase hex characters');
+    }
+    if (digest !== committed.sha256) {
+      throw new TypeError(`refusing: the presented classification reference (${digest}) differs from the committed reference (${committed.sha256})`);
+    }
   }
+  const reference = committed.sha256;
+  const ref = { sha256: reference, source: official ? committed.source : `${committed.source}; a reference was presented by the caller (tests or dry run; not official)`, official };
   const measuredDigest = measurements?.provenance?.classification?.sha256;
   if (typeof measuredDigest !== 'string' || !/^[0-9a-f]{64}$/.test(measuredDigest)) {
     throw new TypeError('refusing: the measurement carries no valid classification sha256');
   }
   if (measuredDigest !== reference) {
-    throw new TypeError(`refusing: the classification used (${measuredDigest}) differs from the versioned reference (${reference})`);
+    throw new TypeError(`refusing: the classification used (${measuredDigest}) differs from the committed reference (${reference})`);
   }
   if (measurements?.official !== true) {
     const why = (measurements?.officialBlockers ?? []).join('; ');
@@ -86,8 +96,8 @@ export function toDecideInput(measurements, scenarios, manual, options = {}) {
     // validity metadata of the measurement, preserved for the record (decide ignores it)
     provenance: {
       // official only when the reference is the committed file of this repository
-      official: ref.official === true,
-      classificationReference: { sha256: reference, source: ref.source, official: ref.official === true },
+      official,
+      classificationReference: ref,
       sha: p.sha,
       measuredShas: measurements.measuredShas,
       rulesSha: measurements.rulesSha,
@@ -126,7 +136,8 @@ function cli(argv) {
     else throw new Error(`unknown argument: ${a}`);
   }
   if (!args.measurements) throw new Error('--measurements is required');
-  args.classificationReference = args.referenceFile ? readReferenceFile(args.referenceFile) : readCommittedReference(repoOfConverter);
+  // --reference: parsed strictly, must equal the committed blob, and makes the output not official
+  if (args.referenceFile) args.classificationReference = readReferenceFile(args.referenceFile);
   const read = (p) => (p ? JSON.parse(readFileSync(p, 'utf8')) : undefined);
   const input = toDecideInput(read(args.measurements), read(args.scenarios), read(args.manual), args);
   process.stdout.write(`${JSON.stringify(input, null, 2)}\n`);

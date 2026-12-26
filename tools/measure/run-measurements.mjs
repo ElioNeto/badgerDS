@@ -11,11 +11,12 @@
 //   directory, the OS system directories and a system-wide git), a FRESH isolated HOME asserted empty before use,
 //   and a fresh COREPACK_HOME inside it (the package manager is obtained per the packageManager field, its version
 //   asserted, and pnpm must report no user-level configuration). Every path and value reaches a child process as
-//   one argv element (no shell). The classification reference is the committed tools/measure/classification.sha256
-//   (of the measured tree when it carries the classification, else of the harness repository), parsed strictly.
-//   The child writes a clean snapshot of exactly that SHA under
-//   os.tmpdir(), runs the frozen install and the spike builds there, records the hash of every built artifact,
-//   resolves every tool by real path inside the snapshot's node_modules, re-verifies the artifact hashes at
+//   one argv element (no shell). The classification and its reference (tools/measure/classification.sha256, parsed
+//   strictly) are git BLOBS of the measured commit when it carries them, else of the harness commit at HEAD.
+//   The child writes a clean snapshot of exactly that SHA from raw blobs (no attributes, filters or eol conversion)
+//   under os.tmpdir(), runs the frozen install with a per-run empty store and import by copy (no file of
+//   node_modules may have more than one link) and the spike builds there, records the hash of every built
+//   artifact, resolves every tool by real path inside the snapshot's node_modules, re-verifies the artifact hashes at
 //   measurement time, measures with N = 5 and removes the snapshot. A pre-existing dist/ is never read.
 // DRY RUN (never feeds decide; output marked official:false):
 //   node tools/measure/run-measurements.mjs --dry-run [--repo <checkout>] [--runs n] [--rules-sha <sha>] ...
@@ -26,9 +27,9 @@
 // anything else. Scenario results and manual evidence are passed through (see to-decide-input.mjs).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { arch, platform, release, tmpdir } from 'node:os';
+import { arch, platform, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkRulesFrozen } from './check-rules-frozen.mjs';
@@ -42,15 +43,15 @@ import {
   createConfigIsolation,
   envIsIsolated,
   envIsSanitized,
+  gitBlob,
+  installIsolated,
   isolationProblem,
   pathIsAllowlisted,
   preparePackageManager,
-  runCorepack,
   extractSnapshot,
   headOf,
   INSTALL_ARGS,
-  installSnapshot,
-  isDirty,
+    isDirty,
   officialEnv,
   recordArtifactHashes,
   removeSnapshot,
@@ -170,7 +171,6 @@ function parseArgs(argv) {
     else if (a === '--rules-sha') ((args.rulesSha = next()), (args.rulesShaGiven = true));
     else if (a === '--dry-run') args.dryRun = true;
     else if (a === '--official-child') args.child = true;
-    else if (a === '--store-dir') args.storeDir = resolve(next());
     else if (a === '--package-map') throw new Error('--package-map is not accepted: the package map always comes from the measured tree');
     else throw new Error(`unknown argument: ${a}`);
   }
@@ -187,19 +187,28 @@ function parseArgs(argv) {
 
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+const CLASSIFICATION_PATH = 'tools/measure/adaptation-classification.json';
+
 /**
- * Classification of source files without an entry point, and the versioned reference that pins it. When the
- * measured tree carries tools/measure/adaptation-classification.json, both the file and its reference come from
- * that tree (the snapshot holds the committed bytes of the SHA). Otherwise the harness copy is used and the
- * reference is the committed tools/measure/classification.sha256 of the harness repository (readCommittedReference).
- * The reference is parsed strictly; there is no path option. In official mode an absent, malformed or
- * mismatching reference is a refusal; a dry run records the problem.
+ * Classification of source files without an entry point, and the versioned reference that pins it.
+ * OFFICIAL: both come from git BLOBS, never from a file on disk: from the measured commit when it carries
+ * tools/measure/adaptation-classification.json (then it must carry tools/measure/classification.sha256 too),
+ * otherwise from the commit at HEAD of the harness repository. A classification or reference present in the
+ * snapshot but absent from the measured commit (for instance written by a build step) is refused, and so is an
+ * absent, malformed or mismatching reference.
+ * DRY RUN: read from the working tree of `root`; a reference problem is recorded, not refused.
  * @param {string} root
- * @param {{official: boolean, reference?: () => {sha256: string, source: string, official: boolean}}} o
- *   `reference`: test seam of officialChildCore (marks the run injected)
+ * @param {{official: boolean, repo?: string, sha?: string}} o
  */
-export function loadClassification(root, { official, reference } = { official: false }) {
-  const inTree = join(root, 'tools', 'measure', 'adaptation-classification.json');
+export function loadClassification(root, { official, repo, sha } = { official: false }) {
+  if (official) {
+    try {
+      return classificationFromBlobs(root, repo, sha);
+    } catch (e) {
+      throw new Refusal(e.message, 2);
+    }
+  }
+  const inTree = join(root, ...CLASSIFICATION_PATH.split('/'));
   const fromTree = existsSync(inTree);
   const file = fromTree ? inTree : join(here, 'adaptation-classification.json');
   if (!existsSync(file)) throw new Error('adaptation-classification.json is absent');
@@ -207,22 +216,49 @@ export function loadClassification(root, { official, reference } = { official: f
   const digest = createHash('sha256').update(bytes).digest('hex');
   let ref;
   try {
-    if (reference) ref = reference();
-    else if (fromTree) {
+    if (fromTree) {
       const refFile = join(root, ...REFERENCE_PATH.split('/'));
-      if (!existsSync(refFile)) throw new Error(`refusing: the measured tree carries the classification but not ${REFERENCE_PATH}`);
-      ref = { sha256: parseClassificationReference(readFileSync(refFile, 'utf8')), source: `${REFERENCE_PATH} of the measured tree`, official: true };
+      if (!existsSync(refFile)) throw new Error(`the measured tree carries the classification but not ${REFERENCE_PATH}`);
+      ref = { sha256: parseClassificationReference(readFileSync(refFile, 'utf8')), source: `${REFERENCE_PATH} of the working tree (dry run)`, official: false };
     } else ref = readCommittedReference(defaultRepo);
-    if (ref.sha256 !== digest) throw new Error(`refusing: the classification used (${digest}) differs from the versioned reference (${ref.sha256}, ${ref.source})`);
+    if (ref.sha256 !== digest) throw new Error(`the classification used (${digest}) differs from the versioned reference (${ref.sha256})`);
   } catch (e) {
-    if (official) throw new Refusal(e.message, 2);
     ref = { error: e.message };
   }
+  return { data: JSON.parse(bytes.toString('utf8')), source: fromTree ? 'measured-tree' : 'harness', sha256: digest, reference: ref };
+}
+
+function classificationFromBlobs(root, repo, sha) {
+  if (!repo || !sha) throw new Error('refusing: the official classification needs the measured repository and SHA');
+  const inCommit = gitBlob(repo, sha, CLASSIFICATION_PATH);
+  const refInCommit = gitBlob(repo, sha, REFERENCE_PATH);
+  let bytes;
+  let refText;
+  let source;
+  if (inCommit) {
+    if (!refInCommit) throw new Error(`refusing: the measured commit carries the classification but not ${REFERENCE_PATH}`);
+    bytes = inCommit;
+    refText = refInCommit;
+    source = `measured commit ${sha}`;
+  } else {
+    if (refInCommit) throw new Error(`refusing: the measured commit carries ${REFERENCE_PATH} but not the classification`);
+    for (const p of [CLASSIFICATION_PATH, REFERENCE_PATH]) {
+      if (existsSync(join(root, ...p.split('/')))) throw new Error(`refusing: ${p} is present in the snapshot but not in the measured commit ${sha}`);
+    }
+    const harnessHead = resolveSha(defaultRepo, 'HEAD');
+    bytes = gitBlob(defaultRepo, harnessHead, CLASSIFICATION_PATH);
+    refText = gitBlob(defaultRepo, harnessHead, REFERENCE_PATH);
+    if (!bytes || !refText) throw new Error(`refusing: the harness commit ${harnessHead} does not carry ${CLASSIFICATION_PATH} and ${REFERENCE_PATH}`);
+    source = `harness commit ${harnessHead}`;
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const reference = parseClassificationReference(refText.toString('utf8'));
+  if (reference !== digest) throw new Error(`refusing: the committed classification (${digest}) differs from the committed reference (${reference}) in the ${source}`);
   return {
     data: JSON.parse(bytes.toString('utf8')),
-    source: fromTree ? 'measured-tree' : 'harness',
+    source: inCommit ? 'measured-commit' : 'harness-commit',
     sha256: digest,
-    reference: ref,
+    reference: { sha256: reference, source: `committed ${REFERENCE_PATH} blob of the ${source}`, official: true },
   };
 }
 
@@ -347,7 +383,7 @@ function buildResult({ mode, args, rulesSha, sha, rulesFrozen, root, mapFile, de
       sha,
       snapshot:
         mode === 'official'
-          ? 'git checkout-index of the measured SHA into a new directory under os.tmpdir(), removed after the run; frozen install and spike builds ran there'
+          ? 'raw git blobs of the measured SHA (cat-file, neutral git config: no attributes, filters, eol conversion or hooks) written into a new directory under os.tmpdir(), removed after the run; frozen install and spike builds ran there'
           : 'working tree of --repo as it is (dry run); builds are whatever is in dist/',
       treeClean: facts.treeClean,
       packageMapSha256: sha256(mapFile),
@@ -378,10 +414,12 @@ function buildResult({ mode, args, rulesSha, sha, rulesFrozen, root, mapFile, de
               corepackHome: 'fresh empty directory inside the isolated HOME (asserted empty before use); the package manager is obtained per the packageManager field',
               path: allowlistedPath().map((e) => e.kind),
               processes: 'every child process gets its paths and values as argv elements (no shell)',
-              store: "--store-dir: the user's content-addressed pnpm store, passed as one argv element; integrity comes from the lockfile",
+              store: extra.prepared?.store ?? null,
+              installMs: extra.prepared?.installMs ?? null,
+              nodeModulesLinks: extra.prepared?.links ?? null,
               installFlags: INSTALL_ARGS.slice(1),
-              packageManager: extra.packageManager ?? null,
-              pnpmConfig: extra.pnpmConfig ?? null,
+              packageManager: extra.prepared?.packageManager ?? null,
+              pnpmConfig: extra.prepared?.pnpmConfig ?? null,
             }
           : null,
     },
@@ -443,18 +481,17 @@ export async function runMeasurements(argv, io, deps = {}) {
 /**
  * Parent of the official path: preflight, then the same script as a child with the allowlisted environment
  * (PATH rebuilt from the allowlist) and a fresh isolated user-level configuration. Every path and value goes to the
- * child as one argv element (no shell). Exported for tests only (`seams.receipt`, `seams.storeDir`); the CLI and
- * runMeasurements never pass seams.
+ * child as one argv element (no shell). Exported for tests only (`seams.receipt`); the CLI and runMeasurements
+ * never pass seams.
  * @param {any} args
  * @param {{stdout: Function, stderr: Function}} io
- * @param {{receipt?: string, storeDir?: string}} [seams]
+ * @param {{receipt?: string}} [seams]
  */
 export function runOfficialParent(args, io, seams = {}) {
   const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt: seams.receipt ?? RULES_SHA });
-  const storeDir = seams.storeDir ?? storeDirOf(args.repo);
   const isolation = createConfigIsolation();
   try {
-    const childArgs = ['--official-child', '--repo', args.repo, '--sha', pre.sha, '--store-dir', storeDir];
+    const childArgs = ['--official-child', '--repo', args.repo, '--sha', pre.sha];
     for (const [flag, v] of [['--out', args.out], ['--scenarios', args.scenarios], ['--manual', args.manual]]) if (v) childArgs.push(flag, v);
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...childArgs], {
       env: officialEnv(process.env, isolation),
@@ -473,27 +510,6 @@ export function runOfficialParent(args, io, seams = {}) {
 }
 
 /**
- * Location of the user's content-addressed pnpm store, passed explicitly (one argv element) to the isolated
- * install; integrity comes from the lockfile. Asked with the sanitized environment (allowlisted PATH) and a
- * throwaway COREPACK_HOME, so neither an ambient PATH nor an ambient COREPACK_HOME selects the tool.
- */
-function storeDirOf(repo) {
-  const probe = mkdtempSync(join(tmpdir(), 'badgerds-snapshot-probe-'));
-  try {
-    let out;
-    try {
-      out = runCorepack(repo, ['pnpm', 'store', 'path'], { ...officialEnv(process.env), COREPACK_HOME: probe }).trim().split('\n').pop()?.trim();
-    } catch (e) {
-      throw new Refusal(`could not locate the pnpm store: ${e.message.split('\n')[0]}`, 2);
-    }
-    if (!out || !existsSync(out)) throw new Refusal('could not locate the pnpm store', 2);
-    return out;
-  } finally {
-    removeSnapshot(probe);
-  }
-}
-
-/**
  * The official child: its environment must be the sanitized allowlist, its PATH the allowlisted one and its
  * user-level configuration the FRESH isolated one (checked before anything runs); then the measurement core.
  */
@@ -504,14 +520,47 @@ async function runOfficialChild(args, io) {
   if (!pathIsAllowlisted(process.env)) throw new Refusal('refusing: PATH is not the allowlisted one (node directory, OS system directories, system git)', 2);
   const problem = isolationProblem(process.env, { fresh: true });
   if (problem) throw new Refusal(`refusing: user-level configuration is not isolated: ${problem}`, 2);
-  if (!args.storeDir || !existsSync(args.storeDir)) throw new Refusal('refusing: --store-dir is absent', 2);
   return officialChildCore(args, io);
 }
 
-/** Facts of the child core that feed officialBlockers; any seam makes the run injected (never official). */
-export function childFacts(seams, env) {
+/** Default implementations of the official core; the effective ones are compared with these by identity. */
+export const CORE_DEFAULTS = Object.freeze({
+  receipt: RULES_SHA,
+  install: (root) => ({ ...preparePackageManager(root), ...installIsolated(root) }),
+  build: (root, names) => ({ A: buildPackages(root, names.A), B: buildPackages(root, names.B) }),
+  afterBuild: () => {},
+  toolchain: async (root) => {
+    const requireRoot = createRequire(join(root, 'package.json'));
+    return {
+      toolchain: await loadToolchain(root, { confine: root }),
+      typescript: requireRoot(assertConfined(root, requireRoot.resolve('typescript'), 'typescript')),
+    };
+  },
+  measureBundle: defaultBundle,
+  measureAdaptation: defaultAdaptation,
+});
+
+/**
+ * The implementations the core will use, resolved ONCE through ordinary property access (so inherited,
+ * non-enumerable and getter-provided values count exactly as the core would see them), and whether any of them
+ * differs from the default by identity. Computed before any of them runs.
+ * @param {any} seams
+ */
+export function resolveCoreImplementations(seams) {
+  const impl = {};
+  const replaced = [];
+  for (const [name, fallback] of Object.entries(CORE_DEFAULTS)) {
+    const given = seams == null ? undefined : seams[name];
+    impl[name] = given ?? fallback;
+    if (impl[name] !== fallback) replaced.push(name);
+  }
+  return { impl: Object.freeze(impl), injected: replaced.length > 0, replaced };
+}
+
+/** Facts of the child core that feed officialBlockers. */
+export function childFacts(resolved, env) {
   return {
-    injected: Object.keys(seams ?? {}).length > 0,
+    injected: resolved.injected,
     snapshotBound: true,
     envSanitized: envIsSanitized(env) && envIsIsolated(env) && pathIsAllowlisted(env),
     treeClean: true,
@@ -520,18 +569,16 @@ export function childFacts(seams, env) {
 
 /**
  * The official measurement itself: ONE code path for the real child. Exported so tests can drive it past the
- * install and build steps; the real child passes no seam. ANY seam (receipt, install, build, afterBuild,
- * toolchain, measureBundle, measureAdaptation, classificationReference) marks the run injected, so official is
- * false.
+ * install and build steps; the real child passes no seam. The implementations are resolved first
+ * (resolveCoreImplementations); any one that is not the default marks the run injected, so official is false.
  * @param {any} args
  * @param {{stdout: Function, stderr: Function}} io
- * @param {{receipt?: string, install?: (root: string) => any, build?: (root: string, names: Record<string, string[]>) => Record<string, string | null>,
- *   afterBuild?: (root: string) => void, toolchain?: (root: string) => Promise<{toolchain: any, typescript: any}>,
- *   measureBundle?: typeof defaultBundle, measureAdaptation?: typeof defaultAdaptation,
- *   classificationReference?: () => {sha256: string, source: string, official: boolean}}} [seams]
+ * @param {any} [seams] receipt, install, build, afterBuild, toolchain, measureBundle, measureAdaptation
  */
 export async function officialChildCore(args, io, seams = {}) {
-  const receipt = seams.receipt ?? RULES_SHA;
+  const resolved = resolveCoreImplementations(seams);
+  const { impl } = resolved;
+  const receipt = impl.receipt;
   const pre = officialPreflight({ repo: args.repo, sha: args.sha, receipt });
   let root = null;
   try {
@@ -540,39 +587,28 @@ export async function officialChildCore(args, io, seams = {}) {
     const mapFile = join(root, 'spike', 'package-map.json');
     if (sha256(mapFile) !== pre.mapSha256) throw new Error('the snapshot package map differs from the one read at the measured SHA');
     const packageMap = JSON.parse(readFileSync(mapFile, 'utf8'));
-    const namesOf = (impl) => {
-      const names = new Set(Object.values(packageMap.implementations[impl]));
+    const namesOf = (implName) => {
+      const names = new Set(Object.values(packageMap.implementations[implName]));
       for (const n of [...names]) for (const [dep, v] of Object.entries(packageMap.packages[n].dependencies ?? {})) if (v === 'workspace') names.add(dep);
       return [...names];
     };
-    const realInstall = (r) => {
-      const prepared = preparePackageManager(r); // version (and hash) asserted, no user pnpm configuration
-      installSnapshot(r, args.storeDir);
-      return prepared;
-    };
-    const prepared = (seams.install ?? realInstall)(root) ?? {};
+    const prepared = impl.install(root) ?? {};
     const names = { A: namesOf(APPROACHES.A), B: namesOf(APPROACHES.B) };
-    const buildFailures = seams.build ? seams.build(root, names) : { A: buildPackages(root, names.A), B: buildPackages(root, names.B) };
+    const buildFailures = impl.build(root, names);
     const pkgDirs = Object.values(packageMap.packages).map((p) => join(root, p.workspace));
     const artifactHashes = recordArtifactHashes(root, pkgDirs);
     const verify = () => verifyArtifactHashes(root, pkgDirs, artifactHashes);
-    seams.afterBuild?.(root);
+    impl.afterBuild(root);
     verify(); // before anything is measured, and again before every entry and at the end
-    const loadTools = async () => {
-      const requireRoot = createRequire(join(root, 'package.json'));
-      return {
-        toolchain: await loadToolchain(root, { confine: root }),
-        typescript: requireRoot(assertConfined(root, requireRoot.resolve('typescript'), 'typescript')),
-      };
-    };
-    const { toolchain, typescript } = await (seams.toolchain ?? loadTools)(root);
-    const classification = loadClassification(root, { official: true, reference: seams.classificationReference });
+    const { toolchain, typescript } = await impl.toolchain(root);
+    // from git blobs of the measured commit (or of the harness commit), never from files in the snapshot
+    const classification = loadClassification(root, { official: true, repo: args.repo, sha: pre.sha });
     const collected = await collect({
       root,
       packageMap,
       runs: OFFICIAL_RUNS,
-      measureBundle: seams.measureBundle ?? defaultBundle,
-      measureAdaptation: seams.measureAdaptation ?? defaultAdaptation,
+      measureBundle: impl.measureBundle,
+      measureAdaptation: impl.measureAdaptation,
       toolchain,
       typescript,
       classification,
@@ -595,8 +631,8 @@ export async function officialChildCore(args, io, seams = {}) {
       typescript,
       classification,
       // snapshotBound is a fact of this path: marker verified, map hash equal, artifact hashes recorded and re-verified
-      facts: childFacts(seams, process.env),
-      extra: { artifactHashes, packageManager: prepared.packageManager, pnpmConfig: prepared.pnpmConfig, scenarios: readJsonOpt(args.scenarios), manual: readJsonOpt(args.manual) },
+      facts: childFacts(resolved, process.env),
+      extra: { artifactHashes, prepared, scenarios: readJsonOpt(args.scenarios), manual: readJsonOpt(args.manual) },
     });
     emit(result, args, io);
     return result.official ? 0 : 1;
