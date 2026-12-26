@@ -1,0 +1,3 @@
+# Configuracao confiavel do gitleaks: so as regras padrao, sem excecoes.
+[extend]
+useDefault = true

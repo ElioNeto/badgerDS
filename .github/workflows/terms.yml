@@ -1,0 +1,95 @@
+name: terms
+
+# Varredura de termos proibidos, so por disparo manual (workflow_dispatch) sobre um SHA candidato.
+#
+# Desenho:
+#   - Este workflow so roda a partir de main: o primeiro passo falha se github.ref nao for
+#     refs/heads/main. O scanner e a definicao vem de main em github.sha (checkout em trusted/).
+#   - O SHA candidato (input target_sha) e obtido em data/ apenas como DADO: sem scripts, sem
+#     gerenciador de pacotes, nada do conteudo e executado; persist-credentials false.
+#   - A lista vem do segredo TERMS_LIST e e gravada em $RUNNER_TEMP, fora dos dois checkouts.
+#     Segredo ausente ou vazio faz o job falhar.
+#   - A saida e so passou/falhou e contagem; nunca o termo, o trecho ou o arquivo.
+#
+# Cobertura: arvore e historico de commits ate o SHA candidato (conteudo do PR, objeto de merge ou
+# SHA promovido, conforme o SHA informado). Nao cobre: binarios; termos fora da lista; SHA nao
+# informado.
+#
+# Barreira antes do merge (conta pessoal, sem workflow obrigatorio de organizacao): o pre-push
+# local mais uma execucao deste workflow sobre o SHA candidato antes do merge. Configurar check
+# obrigatorio ou ruleset e a Tarefa 11; nada e configurado no GitHub pela Tarefa 2.
+#
+# Politica: permissions contents: read; sem id-token; sem pull_request_target; sem pull_request
+# nem push (o PR nao dispara este workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: SHA completo (40 caracteres hexadecimais) a varrer como dado
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  terms:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require main and a full SHA
+        env:
+          REF: ${{ github.ref }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "FAIL: este workflow so roda a partir de main"
+            exit 1
+          fi
+          if ! printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "FAIL: target_sha deve ser um SHA completo"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: data
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: trusted/.nvmrc
+      - name: Write the terms list outside both checkouts
+        env:
+          TERMS_LIST: ${{ secrets.TERMS_LIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TERMS_LIST" ]; then
+            echo "FAIL: segredo TERMS_LIST ausente ou vazio"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$TERMS_LIST" > "$RUNNER_TEMP/terms.txt"
+          if [ ! -s "$RUNNER_TEMP/terms.txt" ]; then
+            echo "FAIL: lista de termos vazia"
+            exit 1
+          fi
+      - name: Scan the candidate SHA (data only, scanner from trusted/)
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          node trusted/scripts/scan-terms.mjs \
+            --terms-file "$RUNNER_TEMP/terms.txt" \
+            --outside-of "$GITHUB_WORKSPACE" \
+            --path data \
+            --range "$TARGET_SHA" \
+            --cwd data

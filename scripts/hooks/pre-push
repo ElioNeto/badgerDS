@@ -1,0 +1,107 @@
+#!/bin/sh
+# Guarda de push: identidade dos commits, gitleaks e varredura de termos sobre o intervalo enviado.
+# Falha fechada: ferramenta ou lista ausente bloqueia o push.
+# Chamadas diretas a node; nunca pnpm.
+# badgerds-managed-hook
+
+zero="0000000000000000000000000000000000000000"
+
+top="$(git rev-parse --show-toplevel)" || { echo "BLOQUEADO: nao foi possivel localizar o repositorio." >&2; exit 1; }
+
+if [ ! -f "$top/scripts/check-identity.mjs" ] || [ ! -f "$top/scripts/scan-terms.mjs" ]; then
+  echo "BLOQUEADO: scripts/check-identity.mjs ou scripts/scan-terms.mjs ausente neste checkout." >&2
+  exit 1
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "BLOQUEADO: node nao encontrado no PATH." >&2
+  exit 1
+fi
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "BLOQUEADO: gitleaks nao encontrado no PATH. Instale o gitleaks (ex.: winget install Gitleaks.Gitleaks) e tente de novo." >&2
+  exit 1
+fi
+
+# Configuracao do gitleaks: so a copia instalada ao lado dos hooks (fora do checkout avaliado),
+# conferida contra o manifesto instalado junto (POLICY.sha256). Nada aqui le o checkout avaliado:
+# a lista de arquivos e fixa neste hook e o calculo roda com node a partir do diretorio da copia.
+gl_dir="$(cd "$(dirname "$0")" && pwd)/badgerds-gitleaks"
+if [ ! -f "$gl_dir/gitleaks.toml" ] || [ ! -f "$gl_dir/.gitleaksignore" ] || [ ! -f "$gl_dir/POLICY.sha256" ]; then
+  echo "BLOQUEADO: copia confiavel da configuracao do gitleaks ausente ($gl_dir). Rode: node scripts/install-hooks.mjs" >&2
+  exit 1
+fi
+if ! (cd "$gl_dir" && node -e '
+const fs = require("node:fs"), crypto = require("node:crypto");
+const files = ["gitleaks.toml", ".gitleaksignore"];
+const exp = {};
+for (const line of fs.readFileSync("POLICY.sha256", "utf8").split("\n")) {
+  if (line === "") continue;
+  const m = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
+  if (!m || !files.includes(m[2]) || m[2] in exp) process.exit(1);
+  exp[m[2]] = m[1];
+}
+for (const f of files) {
+  if (exp[f] !== crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex")) process.exit(1);
+}
+'); then
+  echo "BLOQUEADO: sha256 da copia confiavel do gitleaks nao confere com o POLICY.sha256 instalado ($gl_dir)." >&2
+  echo "  Revise a politica no commit e reinstale com: node scripts/install-hooks.mjs --refresh-policy" >&2
+  exit 1
+fi
+
+if [ -z "$TERMS_FILE" ]; then
+  echo "BLOQUEADO: variavel TERMS_FILE nao definida." >&2
+  echo "  A varredura de termos exige a lista privada, mantida FORA do repositorio." >&2
+  echo "  Crie o arquivo (um termo por linha, # para comentario) e aponte a variavel, por exemplo:" >&2
+  echo "    PowerShell: \$env:TERMS_FILE = \"C:\\caminho\\fora-do-repo\\termos.txt\"" >&2
+  echo "    sh:         export TERMS_FILE=/caminho/fora-do-repo/termos.txt" >&2
+  exit 1
+fi
+
+if [ ! -r "$TERMS_FILE" ]; then
+  echo "BLOQUEADO: TERMS_FILE aponta para um arquivo que nao existe ou nao pode ser lido." >&2
+  exit 1
+fi
+
+common="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
+common_root="$(dirname "$common")"
+
+status=0
+checked=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$local_sha" ] && continue
+  # exclusao de ramo remoto: nada a inspecionar
+  if [ "$local_sha" = "$zero" ]; then
+    continue
+  fi
+  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    # ref nova no destino: a presenca dos commits no destino nao e comprovada (URL trocada, remoto
+    # recriado, refs de rastreamento antigas), entao varre TODO o historico alcancavel do sha enviado
+    range="$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  checked=1
+
+  echo "pre-push: intervalo $range"
+
+  if ! (cd "$top" && node scripts/check-identity.mjs $range); then
+    echo "BLOQUEADO: identidade invalida em commit do intervalo." >&2
+    status=1
+  fi
+
+  # fonte = diretorio git (nao a arvore) e configuracao instalada fora do checkout: a arvore avaliada nao pode suprimir achados
+  if ! (cd "$top" && gitleaks git --no-banner --redact --log-opts="$range" --config "$gl_dir/gitleaks.toml" --gitleaks-ignore-path "$gl_dir" --ignore-gitleaks-allow "$common"); then
+    echo "BLOQUEADO: gitleaks encontrou segredo no intervalo (ou falhou)." >&2
+    status=1
+  fi
+
+  if ! (cd "$top" && node scripts/scan-terms.mjs --terms-file "$TERMS_FILE" --outside-of "$top" --outside-of "$common_root" --range "$range"); then
+    echo "BLOQUEADO: varredura de termos falhou no intervalo (ou lista invalida)." >&2
+    status=1
+  fi
+done
+
+exit $status

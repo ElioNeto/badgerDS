@@ -1,0 +1,285 @@
+name: ci
+
+# Cobertura de cada check (o que ve e o que NAO ve).
+#
+# Objetos inspecionados:
+#   PR        = os commits do PR (base..head) e o conteudo do ramo do PR.
+#   merge     = o commit do merge group (merge queue), que e o objeto que entra em main.
+#   promovido = o SHA que chega a main por push (inclui merge feito pela interface).
+#
+# lint, typecheck, test
+#   Veem: a arvore do merge de teste do PR (refs/pull/N/merge), do merge group e do push em main.
+#   Nao veem: historico de commits; comportamento fora do que os testes cobrem.
+# audit (pnpm audit), osv (OSV-Scanner), licenses (allowlist)
+#   Veem: o lockfile e as dependencias instaladas no mesmo objeto acima (PR, merge, promovido).
+#   Nao veem: vulnerabilidade ainda nao publicada na base; dependencia fora do lockfile; codigo proprio.
+# gitleaks
+#   Ve: o diff e a mensagem de cada commit do intervalo (PR base..head; merge group base..head;
+#   push before..sha), com configuracao e exclusoes da base confiavel (fonte = data/.git, pois o gitleaks tambem le .gitleaksignore da fonte; --config e
+#   --gitleaks-ignore-path em trusted/; gitleaks:allow ignorado).
+#   Nao ve: segredo ja presente antes do intervalo; segredo sem padrao conhecido.
+# Bootstrap: identity e gitleaks usam script, politica e configuracao da base confiavel. Se a base
+#   nao tiver o guard, o job FALHA FECHADO ("trusted base has no guard; bootstrap required"); nunca
+#   cai para a copia do PR. Na criacao de main (before zerado) nao ha base independente: os jobs falham fechado. O bootstrap esta descrito no ADR 0001.
+# identity
+#   Ve: autor e committer de cada commit do intervalo, no PR e no objeto final do merge group e do
+#   push promovido. O script e a politica (.identity-policy.json) vem da revisao confiavel (base do
+#   PR, base do merge group, SHA anterior de main); a revisao avaliada entra so como objetos git.
+#   Nao ve: o commit efemero de merge que o GitHub
+#   cria em refs/pull/N/merge (nunca entra em main); commits anteriores ao intervalo.
+# terms (terms.yml, workflow separado, so workflow_dispatch a partir de main sobre um SHA candidato)
+#   Nao e um check automatico de PR. A barreira antes do merge e o pre-push local mais uma
+#   execucao do terms.yml sobre o SHA candidato (PR, objeto de merge ou SHA promovido); check
+#   obrigatorio e ruleset ficam para a Tarefa 11. Detalhes em terms.yml.
+#
+# Politica: permissions contents: read; sem id-token; sem pull_request_target; sem token de
+# publicacao; actions fixadas por SHA; nada e publicado no npm.
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  ACTIONLINT_VERSION: 1.7.12
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Install actionlint (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm lint
+        env:
+          REQUIRE_ACTIONLINT: "1"
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Install gitleaks (hook tests call it)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm test
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
+
+  osv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --lockfile=pnpm-lock.yaml
+
+  licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm licenses
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require independent trusted base (fail closed)
+        env:
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          zeros="0000000000000000000000000000000000000000"
+          if [ "$EVENT" = "push" ] && { [ -z "$PUSH_BEFORE" ] || [ "$PUSH_BEFORE" = "$zeros" ]; }; then
+            echo "FAIL: no independent trusted base (new main); see docs/adr/0001-delivery-architecture.md, section Bootstrap das guardas de CI"
+            exit 1
+          fi
+      # Configuracao e exclusoes vem da revisao confiavel (trusted/), nunca da arvore avaliada (data/).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: data
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Require trusted guard (fail closed)
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in .nvmrc .identity-policy.json scripts/check-identity.mjs scripts/gitleaks/gitleaks.toml scripts/gitleaks/.gitleaksignore; do
+            if [ ! -f "trusted/$f" ]; then
+              echo "FAIL: trusted base has no guard ($f missing); bootstrap required"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" gitleaks
+      - name: Scan the commit range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          zeros="0000000000000000000000000000000000000000"
+          case "$EVENT" in
+            pull_request) range="${PR_BASE}..${PR_HEAD}" ;;
+            merge_group) range="${MG_BASE}..${MG_HEAD}" ;;
+            push)
+              if [ "$PUSH_BEFORE" = "$zeros" ]; then range="$PUSH_SHA"; else range="${PUSH_BEFORE}..${PUSH_SHA}"; fi ;;
+            *) echo "evento nao suportado"; exit 1 ;;
+          esac
+          "$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact --log-opts="$range"             --config trusted/scripts/gitleaks/gitleaks.toml             --gitleaks-ignore-path trusted/scripts/gitleaks             --ignore-gitleaks-allow data/.git
+
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require independent trusted base (fail closed)
+        env:
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          zeros="0000000000000000000000000000000000000000"
+          if [ "$EVENT" = "push" ] && { [ -z "$PUSH_BEFORE" ] || [ "$PUSH_BEFORE" = "$zeros" ]; }; then
+            echo "FAIL: no independent trusted base (new main); see docs/adr/0001-delivery-architecture.md, section Bootstrap das guardas de CI"
+            exit 1
+          fi
+      # Script e politica vem da revisao confiavel (base do PR, base do merge group, ou o SHA
+      # anterior de main no push). A revisao avaliada entra so como objetos git em data/.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: data
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Require trusted guard (fail closed)
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in .nvmrc .identity-policy.json scripts/check-identity.mjs scripts/gitleaks/gitleaks.toml scripts/gitleaks/.gitleaksignore; do
+            if [ ! -f "trusted/$f" ]; then
+              echo "FAIL: trusted base has no guard ($f missing); bootstrap required"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: trusted/.nvmrc
+      - name: Check author and committer of every commit in the range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          zeros="0000000000000000000000000000000000000000"
+          case "$EVENT" in
+            pull_request) range="${PR_BASE}..${PR_HEAD}" ;;
+            merge_group) range="${MG_BASE}..${MG_HEAD}" ;;
+            push)
+              if [ "$PUSH_BEFORE" = "$zeros" ]; then range="$PUSH_SHA"; else range="${PUSH_BEFORE}..${PUSH_SHA}"; fi ;;
+            *) echo "evento nao suportado"; exit 1 ;;
+          esac
+          node trusted/scripts/check-identity.mjs --cwd data --policy trusted/.identity-policy.json "$range"

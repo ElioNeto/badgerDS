@@ -1,0 +1,19 @@
+#!/bin/sh
+# Guarda de identidade: este repositorio so aceita commits do ElioNeto (noreply).
+# Usa a identidade efetiva (git var), que considera variaveis de ambiente e configuracao.
+expected="18756830+ElioNeto@users.noreply.github.com"
+
+email_of() {
+  git var "$1" | sed -n 's/^[^<]*<\([^>]*\)>.*$/\1/p'
+}
+
+author="$(email_of GIT_AUTHOR_IDENT)"
+committer="$(email_of GIT_COMMITTER_IDENT)"
+
+if [ "$author" != "$expected" ] || [ "$committer" != "$expected" ]; then
+  echo "BLOQUEADO: e-mail de autor/committer diferente do noreply do ElioNeto." >&2
+  echo "  autor:     $author" >&2
+  echo "  committer: $committer" >&2
+  echo "  esperado:  $expected" >&2
+  exit 1
+fi

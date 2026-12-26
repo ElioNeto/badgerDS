@@ -112,3 +112,69 @@ GitHub, sem citar o e-mail; a fonte do valor é a observação da API.
   os arquivos de `pathsAllowed`.
 - `pathsAllowed` (globs exatos): `package.json`, `packages/*/package.json`, `CHANGELOG.md`,
   `packages/*/CHANGELOG.md`.
+
+## Evidências externas
+
+Pendente (Tarefa 11, nada configurado no GitHub pela Tarefa 2): o repositório está em conta pessoal,
+sem workflow obrigatório de organização. O `terms.yml` roda só por `workflow_dispatch` a partir de
+`main`, sobre um SHA candidato (o scanner vem de `main`; o SHA é lido como dado). A barreira antes
+do merge é, portanto, o `pre-push` local (lista em `TERMS_FILE`, fora do repositório) mais uma
+execução do `terms.yml` sobre o SHA candidato. A Tarefa 11 deve criar o segredo `TERMS_LIST`,
+avaliar ruleset ou check obrigatório conforme o plano do GitHub e, se indisponível, manter o
+repositório privado.
+
+## Bootstrap das guardas de CI
+
+Os jobs `identity` e `gitleaks` do `ci.yml` usam script, política (`.identity-policy.json`) e
+configuração do gitleaks (`scripts/gitleaks/`) da **base confiável** (base do PR, base do merge
+group ou SHA anterior de `main`), e leem a revisão avaliada só como objetos git. Falham fechado
+(sem fallback para a cópia do PR) em dois casos, com mensagem explícita: a base confiável não tem
+as guardas (`trusted base has no guard; bootstrap required`) e não existe base independente,
+que é o push que cria `main` (`before` zerado; `no independent trusted base`). Os testes
+`scripts/ci-guard.test.mjs` executam esses dois passos.
+
+`terms.yml` só roda a partir de `main` e carrega o scanner dessa revisão; hoje `main` não tem o
+workflow nem o scanner, então ele não pode ser o primeiro portão. Sequência de bootstrap (decisão
+provisória, o autor pode mudá-la):
+
+1. O repositório fica **privado** durante todo o bootstrap. Nada é público antes do passo 5.
+2. Primeiro portão, local, executado pelo autor: o `pre-push` (identidade, gitleaks com a cópia
+   confiável instalada ao lado dos hooks, e varredura de termos com a lista do autor em
+   `TERMS_FILE`, fora do repositório) passa sobre o intervalo a enviar.
+3. O autor envia os primeiros commits com as guardas para `main`. Os jobs `identity` e
+   `gitleaks` desse primeiro push falham fechado (sem base independente), o que é esperado. Não
+   há merge em `main` sem o autor.
+4. Confirmação: o autor cria o segredo `TERMS_LIST` e dispara o `terms.yml`
+   (`workflow_dispatch`) sobre o SHA já promovido. É uma exceção única, sem exposição porque o
+   repositório é privado. A partir daí os PRs seguintes têm base confiável com as guardas.
+5. A abertura pública só ocorre no portão de abertura, que reexecuta tudo (identidade, gitleaks,
+   termos, licenças, auditoria) sobre o histórico completo, também pelo autor.
+
+Política do gitleaks no `pre-push` (cadeia de confiança local):
+
+- `scripts/gitleaks/POLICY.sha256` é o manifesto versionado com o sha256 de `gitleaks.toml` e
+  `.gitleaksignore`; só muda por commit revisado.
+- `scripts/install-hooks.mjs` instala a cópia confiável (os dois arquivos e o manifesto) em
+  `<git common dir>/hooks/badgerds-gitleaks/`, fora de qualquer checkout, e só depois de conferir
+  que os arquivos do checkout batem com o manifesto do checkout.
+- O `prepare` automático (`pnpm install`) só instala o que falta: a cópia confiável só quando
+  ausente por inteiro, o `pre-push` só quando ausente. Cópia ou `pre-push` existentes e diferentes
+  ficam como estão, com aviso de que há atualização. Um checkout avaliado adulterado (política,
+  exclusões, manifesto e até o próprio `scripts/hooks/pre-push`) não muda, numa reinstalação
+  comum, nem a política, nem o manifesto em que o hook confia, nem a comparação.
+- Atualizar exige o comando explícito do mantenedor
+  `node scripts/install-hooks.mjs --refresh-policy`, que imprime o sha256 de cada arquivo
+  instalado para conferência com o commit.
+- O `pre-push` lê só a cópia instalada, recalcula o sha256 dos dois arquivos com uma lista fixa
+  no próprio hook e compara com o manifesto instalado; cópia ou manifesto ausente, manifesto
+  malformado ou hash diferente bloqueiam o push (falha fechada).
+
+Suposição residual de confiança: a primeira instalação (bootstrap) e cada `--refresh-policy`
+confiam no checkout de onde o comando roda. O mantenedor executa esse comando só sobre uma
+revisão que revisou e confere os hashes impressos contra o `POLICY.sha256` do commit. Quem já
+escreve no diretório de hooks do clone pode trocar o próprio hook; isso está fora do alcance desta
+guarda. `check-identity.mjs` e `scan-terms.mjs` ainda são executados a partir do checkout que faz
+o push. Hashes registrados no bootstrap (commit que introduziu o manifesto):
+
+- `gitleaks.toml`: `881ca8614058116c2f7c7ec9c667ea91d3ac48e52f943c301927bb6c44cd29a8`
+- `.gitleaksignore`: `5d374069438ef7a9fbfd867e6d7aa18d7ba0b9801cccb46e44560fff45f8ba53`

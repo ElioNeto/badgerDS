@@ -7,13 +7,20 @@
     "node": "24.18.1",
     "pnpm": "12.31.0"
   },
-  "scripts": {},
+  "scripts": {
+    "prepare": "node scripts/install-hooks.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.scripts.json",
+    "lint": "node scripts/lint.mjs",
+    "licenses": "node scripts/check-licenses.mjs"
+  },
   "devDependencies": {
     "@angular/cli": "22.3.2",
     "@angular/core": "22.3.4",
     "@size-limit/file": "14.3.0",
     "@stencil/core": "4.45.8",
     "@tauri-apps/cli": "2.13.1",
+    "@types/node": "24.19.5",
     "@vitest/browser-playwright": "5.1.2",
     "lit": "3.3.3",
     "playwright": "1.66.1",
