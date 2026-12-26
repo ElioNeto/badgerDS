@@ -1,1 +1,14 @@
-{}
+{
+  "spike-a-lit-angular": {
+    "align-exports.mjs": {
+      "class": "sharedTooling",
+      "reason": "build script that aligns the published export paths; byte-identical copy of the one in spike-b-angular; excluded from adaptation by the controller's ruling"
+    }
+  },
+  "spike-b-angular": {
+    "align-exports.mjs": {
+      "class": "sharedTooling",
+      "reason": "build script that aligns the published export paths; byte-identical copy of the one in spike-a-lit-angular; excluded from adaptation by the controller's ruling"
+    }
+  }
+}

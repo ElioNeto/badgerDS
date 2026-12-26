@@ -2,7 +2,8 @@
 // come from this directory, which is created under os.tmpdir() (outside every worktree), never reuses a
 // pre-existing dist/ or node_modules/, and is removed after the run.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -27,9 +28,14 @@ export function resolveSha(repo, rev) {
   return out;
 }
 
-/** True when the repository has uncommitted changes in the paths that decide the measurement. */
+/** True when the repository has ANY uncommitted change (tracked or untracked): git status --porcelain not empty. */
 export function isDirty(repo) {
-  return git(repo, ['status', '--porcelain', '--', 'spike', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json']).trim() !== '';
+  return git(repo, ['status', '--porcelain']).trim() !== '';
+}
+
+/** Full SHA of the checked-out HEAD. */
+export function headOf(repo) {
+  return resolveSha(repo, 'HEAD');
 }
 
 /** Exact tree of `sha` written to a new temp directory (no archive filters, no line-ending conversion). */
@@ -69,7 +75,7 @@ export function assertInside(root, file) {
 
 /** Runs a command (corepack pnpm ...) in the snapshot; throws with the output tail on failure. */
 export function runIn(dir, command, args) {
-  const r = spawnSync([command, ...args].join(' '), { cwd: dir, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, CI: '1', NG_CLI_ANALYTICS: 'false' } });
+  const r = spawnSync([command, ...args].join(' '), { cwd: dir, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024, env: officialEnv(process.env) });
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
   if (r.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${r.status}): ${out.split('\n').slice(-15).join('\n')}`);
   return out;
@@ -99,4 +105,67 @@ export function removeSnapshot(dir) {
   const tmp = resolve(tmpdir());
   if (dirname(root) !== tmp || !basename(root).startsWith(PREFIX)) throw new Error(`refusing to remove ${dir}: not a snapshot directory`);
   rmSync(root, { recursive: true, force: true });
+}
+
+/**
+ * Environment of every child process of the official path: an ALLOWLIST (never a denylist). Anything that could
+ * change resolution, the bundler or the package manager (NODE_OPTIONS, NODE_PATH, ESBUILD_BINARY_PATH, VITE_*,
+ * npm_config_*, BROWSERSLIST*, pnpm overrides, ...) is simply not passed on. NODE_ENV is fixed to production.
+ * Proxy and CA variables stay because they only affect transport; package integrity is checked by the lockfile.
+ */
+export const ENV_ALLOWLIST = Object.freeze([
+  'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'HOMEDRIVE', 'HOMEPATH',
+  'USERPROFILE', 'LOGONSERVER', 'USERDOMAIN', 'COMPUTERNAME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'USERNAME', 'LANG',
+  'LC_ALL', 'COREPACK_HOME', 'PNPM_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
+]);
+const FIXED_ENV = Object.freeze({ NODE_ENV: 'production', CI: '1', NG_CLI_ANALYTICS: 'false' });
+
+/** @param {NodeJS.ProcessEnv} parent @returns {Record<string, string>} */
+export function officialEnv(parent) {
+  const allowed = new Set(ENV_ALLOWLIST.map((k) => k.toUpperCase()));
+  const env = {};
+  for (const [k, v] of Object.entries(parent)) if (v !== undefined && allowed.has(k.toUpperCase())) env[k] = v;
+  return { ...env, ...FIXED_ENV };
+}
+
+/** Keys of `env` that are neither allowlisted nor fixed. */
+export function unexpectedEnvKeys(env) {
+  const allowed = new Set([...ENV_ALLOWLIST, ...Object.keys(FIXED_ENV)].map((k) => k.toUpperCase()));
+  return Object.keys(env).filter((k) => !allowed.has(k.toUpperCase()));
+}
+
+/** True when every key of `env` is allowlisted or fixed (the child checks its own environment with this). */
+export function envIsSanitized(env) {
+  const allowed = new Set([...ENV_ALLOWLIST, ...Object.keys(FIXED_ENV)].map((k) => k.toUpperCase()));
+  return Object.keys(env).every((k) => allowed.has(k.toUpperCase())) && env.NODE_ENV === 'production';
+}
+
+function filesUnder(dir) {
+  const out = [];
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, d.name);
+    if (d.isDirectory()) out.push(...filesUnder(abs));
+    else if (d.isFile()) out.push(abs);
+  }
+  return out.sort();
+}
+
+/** sha256 of every file under <pkgDir>/dist for the given package directories, keyed by path relative to root. */
+export function recordArtifactHashes(root, pkgDirs) {
+  const hashes = {};
+  for (const pkg of pkgDirs) {
+    const dist = join(pkg, 'dist');
+    if (!existsSync(dist)) continue;
+    for (const f of filesUnder(dist)) hashes[relative(root, f).split(sep).join('/')] = createHash('sha256').update(readFileSync(f)).digest('hex');
+  }
+  return hashes;
+}
+
+/** Throws unless the artifacts on disk are exactly the ones recorded right after the build (same files, same bytes). */
+export function verifyArtifactHashes(root, pkgDirs, recorded) {
+  const now = recordArtifactHashes(root, pkgDirs);
+  const keys = new Set([...Object.keys(recorded), ...Object.keys(now)]);
+  for (const k of [...keys].sort()) {
+    if (recorded[k] !== now[k]) throw new Error(`artifact ${k} changed between the build and the measurement (${recorded[k] ? 'content differs or file removed' : 'unexpected file'})`);
+  }
 }

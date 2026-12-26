@@ -195,8 +195,9 @@ export function measureAdaptation(dir, options = {}) {
       if (seen.has(file)) continue;
       seen.add(file);
       const rel = posix(relative(pkgRoot, file));
-      // Generated intermediaries (re-export barrels, *.generated.*) are walked through but never counted.
-      const generated = /\.generated\./.test(rel);
+      // Generated intermediaries (re-export barrels: *.generated.* files and anything under generated/) are walked
+      // through to follow their re-exports, but never counted.
+      const generated = /\.generated\./.test(rel) || rel.split('/').slice(0, -1).includes('generated');
       if (isExcluded(rel) && !generated) continue;
       if (!generated) (isCore ? core : own).add(file);
       if (!CODE_EXT.some((e) => file.endsWith(e))) continue;
@@ -284,9 +285,12 @@ export function measureAdaptation(dir, options = {}) {
       if (!CLASSES.has(c.class) || typeof c.reason !== 'string' || c.reason.trim() === '') {
         throw new Error(`classification of ${posix(relative(root, f))} needs a class (${[...CLASSES].join(', ')}) and a reason`);
       }
-      (c.class === 'sharedTooling' ? tooling : ignored).push(f);
-    } else if (peerHashes.has(sha(f))) tooling.push(f);
-    else unassigned.push(f);
+      if (c.class === 'sharedTooling') {
+        // a byte-identical copy without an owner is tooling only when explicitly classified AND the copy exists
+        if (!peerHashes.has(sha(f))) throw new Error(`${posix(relative(root, f))} is classified sharedTooling but no byte-identical copy exists in another package`);
+        tooling.push(f);
+      } else ignored.push(f);
+    } else unassigned.push(f);
   }
   // Every framework-specific-looking source file needs an owner. Only checkable when all entry points were walked.
   if (options.entry === undefined && unassigned.length > 0) {

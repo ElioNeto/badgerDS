@@ -22,6 +22,22 @@ export function toDecideInput(measurements, scenarios, manual, options = {}) {
     throw new TypeError(`refusing a measurement that is not official (official: ${measurements?.official})${why ? `: ${why}` : ''}`);
   }
   if (measurements.runs !== 5) throw new TypeError(`refusing a measurement with N = ${measurements.runs}; the ADR value is 5`);
+  const p = measurements.provenance;
+  for (const k of ['A', 'B']) {
+    const rf = measurements.rulesFrozen?.[k];
+    if (rf?.ancestor !== true || rf?.sectionUnchanged !== true) throw new TypeError(`refusing: the rules gate is not proven for ${k} (rulesFrozen)`);
+  }
+  if (p?.treeClean !== true) throw new TypeError('refusing: the measured tree was not clean (provenance.treeClean)');
+  const declared = p?.declaredEntryPointSets;
+  if (!declared?.A || !declared?.B) throw new TypeError('refusing: the declared entry-point sets are absent from the provenance');
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  for (const fw of new Set([...Object.keys(declared.A), ...Object.keys(declared.B)])) {
+    if (!same(declared.A[fw], declared.B[fw])) throw new TypeError(`refusing: declared entry-point sets of A and B differ for ${fw}`);
+  }
+  for (const k of ['A', 'B']) {
+    const m = p.entryPointSets?.[k];
+    if (m && !same(m, declared[k])) throw new TypeError(`refusing: the measured entry points of ${k} differ from the declared ones`);
+  }
   const approaches = measurements?.approaches;
   if (!approaches?.A || !approaches?.B) throw new TypeError('measurements must contain both approach A and approach B');
   /** @param {'A' | 'B'} key */
@@ -44,13 +60,22 @@ export function toDecideInput(measurements, scenarios, manual, options = {}) {
     // validity metadata of the measurement, preserved for the record (decide ignores it)
     provenance: {
       official: true,
-      sha: measurements.provenance?.sha,
+      sha: p.sha,
       measuredShas: measurements.measuredShas,
       rulesSha: measurements.rulesSha,
+      rulesFrozen: measurements.rulesFrozen,
+      treeClean: p.treeClean,
       runs: measurements.runs,
       mode: measurements.mode,
-      packageMapSha256: measurements.provenance?.packageMapSha256,
-      lockfileSha256: measurements.provenance?.lockfileSha256,
+      packageMapSha256: p.packageMapSha256,
+      lockfileSha256: p.lockfileSha256,
+      declaredEntryPointSets: declared,
+      measuredEntryPointSets: p.entryPointSets,
+      classification: p.classification,
+      artifactHashes: p.artifactHashes,
+      tools: measurements.tools,
+      environment: measurements.environment,
+      bundlingPolicy: measurements.bundlingPolicy,
       unmeasured: Object.fromEntries(Object.entries(approaches).filter(([, v]) => v.unmeasured).map(([k, v]) => [k, v.unmeasured])),
     },
   };

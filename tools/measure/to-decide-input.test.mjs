@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decide, MODES, SCENARIO_IDS } from './decide.mjs';
 import { toDecideInput } from './to-decide-input.mjs';
 
+const SETS = { A: { react: ['react:.'], angular: ['angular:./input'] }, B: { react: ['react:.'], angular: ['angular:./input'] } };
 const entry = (base, lines, files) => ({
   framework: 'react',
   compressedBytes: base,
@@ -16,7 +17,16 @@ const measurements = (bytes, lines) => ({
   mode: 'official',
   rulesSha: 'r'.repeat(40),
   measuredShas: { A: 's'.repeat(40), B: 's'.repeat(40) },
-  provenance: { sha: 's'.repeat(40), packageMapSha256: 'm', lockfileSha256: 'l' },
+  rulesFrozen: { A: { ancestor: true, sectionUnchanged: true }, B: { ancestor: true, sectionUnchanged: true } },
+  provenance: {
+    sha: 's'.repeat(40),
+    packageMapSha256: 'm',
+    lockfileSha256: 'l',
+    treeClean: true,
+    declaredEntryPointSets: SETS,
+    entryPointSets: SETS,
+    classification: { source: 'measured-tree', sha256: 'c' },
+  },
   approaches: {
     A: { entryPoints: { 'react:.': entry(bytes, lines, 2), 'angular:./input': entry(bytes, lines, 1) }, aggregate: {} },
     B: { entryPoints: { 'react:.': entry(bytes + 50, lines + 5, 3), 'angular:./input': entry(bytes + 50, lines + 5, 2) }, aggregate: {} },
@@ -52,7 +62,7 @@ describe('toDecideInput', () => {
   });
 
   it('rejects measurements without both approaches', () => {
-    expect(() => toDecideInput({ official: true, runs: 5, approaches: { A: { entryPoints: {} } } }, {}, {})).toThrow(/approach/);
+    expect(() => toDecideInput({ ...measurements(1000, 10), approaches: { A: { entryPoints: {} } } }, {}, {})).toThrow(/approach/);
   });
 
   it('refuses anything that is not official, a dry run included, and says why', () => {
@@ -62,9 +72,23 @@ describe('toDecideInput', () => {
     expect(() => toDecideInput({ ...measurements(1000, 10), runs: 3 }, {}, {})).toThrow(/N = 3/);
   });
 
+  it('refuses an unproven gate, a dirty tree, unequal declared sets and measured sets that differ from the declared ones', () => {
+    const base = measurements(1000, 10);
+    const bad = (patch) => ({ ...base, ...patch, provenance: { ...base.provenance, ...(patch.provenance ?? {}) } });
+    expect(() => toDecideInput(bad({ rulesFrozen: { A: { ancestor: true, sectionUnchanged: true }, B: { ancestor: true, sectionUnchanged: false } } }), {}, {})).toThrow(/rules gate.*B/);
+    expect(() => toDecideInput(bad({ rulesFrozen: undefined }), {}, {})).toThrow(/rules gate/);
+    expect(() => toDecideInput(bad({ provenance: { treeClean: false } }), {}, {})).toThrow(/not clean/);
+    const unequal = { A: SETS.A, B: { ...SETS.B, react: ['react:.', 'react:./input'] } };
+    expect(() => toDecideInput(bad({ provenance: { declaredEntryPointSets: unequal } }), {}, {})).toThrow(/declared entry-point sets.*react/);
+    expect(() => toDecideInput(bad({ provenance: { declaredEntryPointSets: undefined } }), {}, {})).toThrow(/declared/);
+    const other = { A: { ...SETS.A, react: ['react:./x'] }, B: SETS.B };
+    expect(() => toDecideInput(bad({ provenance: { entryPointSets: other } }), {}, {})).toThrow(/differ from the declared/);
+  });
+
   it('preserves the validity metadata of the measurement', () => {
-    const input = toDecideInput(measurements(1000, 10), {}, {});
-    expect(input.provenance).toMatchObject({ official: true, sha: 's'.repeat(40), rulesSha: 'r'.repeat(40), runs: 5, mode: 'official', packageMapSha256: 'm' });
+    const base2 = measurements(1000, 10);
+    const input = toDecideInput(base2, {}, {});
+    expect(input.provenance).toMatchObject({ rulesFrozen: base2.rulesFrozen, treeClean: true, declaredEntryPointSets: SETS, measuredEntryPointSets: SETS, classification: { source: 'measured-tree', sha256: 'c' }, official: true, sha: 's'.repeat(40), rulesSha: 'r'.repeat(40), runs: 5, mode: 'official', packageMapSha256: 'm' });
   });
 
   it('accepts a variant without measurements (evidence only) and decide takes the measurable one when the other is ineligible', () => {

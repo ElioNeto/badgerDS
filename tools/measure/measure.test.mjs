@@ -101,6 +101,34 @@ describe('measureBundle (real bundle of a fixture)', () => {
     }
   }, 120000);
 
+  it('is not changed by an ambient NODE_ENV: development builds of a dependency are never selected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'badgerds-nodeenv-test-'));
+    const previous = process.env.NODE_ENV;
+    try {
+      const dep = join(dir, 'node_modules', 'condpkg');
+      mkdirSync(dep, { recursive: true });
+      writeFileSync(
+        join(dep, 'package.json'),
+        JSON.stringify({ name: 'condpkg', version: '1.0.0', type: 'module', exports: { development: './dev.js', default: './prod.js' } }),
+      );
+      writeFileSync(join(dep, 'dev.js'), `export const mode = "development"; ${'/* dev only */ '.repeat(40)}\n`);
+      writeFileSync(join(dep, 'prod.js'), 'export const mode = "production";\n');
+      writeFileSync(join(dir, 'entry.js'), 'import { mode } from "condpkg";\nexport const m = mode;\n');
+      delete process.env.NODE_ENV;
+      const unset = await measureBundle(join(dir, 'entry.js'), 1, { keepOutput: true });
+      process.env.NODE_ENV = 'development';
+      const dev = await measureBundle(join(dir, 'entry.js'), 1, { keepOutput: true });
+      expect(process.env.NODE_ENV).toBe('development'); // restored after the build
+      expect(unset.output).toContain('production');
+      expect(dev.output).toBe(unset.output);
+      expect(dev.compressedBytes).toBe(unset.compressedBytes);
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
+
   it('requires linkerContext when link is requested', async () => {
     await expect(measureBundle(entry, 1, { link: true })).rejects.toThrow(/linkerContext/);
   });

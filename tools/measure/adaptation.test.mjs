@@ -123,7 +123,7 @@ describe('measureAdaptation', () => {
     expect(r.sourceFiles).toEqual(['input/index.ts', 'src/index.ts']);
   });
 
-  it('reports byte-identical tooling copies shared between packages as sharedTooling, excluded', () => {
+  it('reports explicitly classified byte-identical tooling copies as sharedTooling, excluded; a copy without classification fails', () => {
     const align = 'import fs from "node:fs";\nfs.x();\n';
     const root = tree({
       'one/package.json': pkgJson({ exports: { '.': { import: './dist/index.js' } } }),
@@ -134,14 +134,34 @@ describe('measureAdaptation', () => {
       'two/align.mjs': align,
     });
     const opts = { peerDirs: [join(root, 'two')] };
-    // a source file with no owner and no classification fails the run (all-entries mode)
-    expect(() => measureAdaptation(join(root, 'one'), opts)).toThrow(/without an owner.*other\.mjs/);
-    const classification = { 'other.mjs': { class: 'ignored', reason: 'local helper script, not shipped' } };
+    // an identical copy with no owner and no classification fails too: no automatic exemption
+    expect(() => measureAdaptation(join(root, 'one'), opts)).toThrow(/without an owner.*align\.mjs/);
+    const classification = {
+      'other.mjs': { class: 'ignored', reason: 'local helper script, not shipped' },
+      'align.mjs': { class: 'sharedTooling', reason: 'copy of the build script of the sibling package' },
+    };
     const r = measureAdaptation(join(root, 'one'), { ...opts, classification });
     expect(r.sharedTooling).toEqual({ lines: 2, files: 1, paths: ['align.mjs'] });
     expect(r.classified).toEqual(['other.mjs']);
     expect(r.unassigned).toEqual([]);
     expect(r).toMatchObject({ lines: 1, files: 1 });
+    // sharedTooling must really be an identical copy
+    const lie = { ...classification, 'other.mjs': { class: 'sharedTooling', reason: 'claimed' } };
+    expect(() => measureAdaptation(join(root, 'one'), { ...opts, classification: lie })).toThrow(/no byte-identical copy/);
+  });
+
+  it('walks generated barrels, also under generated/, to follow re-exports without counting them', () => {
+    const root = tree({
+      ...base,
+      'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@lib/*': ['src/lib/*'] }, moduleResolution: 'bundler', module: 'esnext' } }),
+      'src/input/index.ts': "import { v } from '@lib/value';\nexport * from '../generated/barrel.js';\nexport const b = v;\n",
+      'src/lib/value.ts': 'export const v = 1;\n',
+      'src/generated/barrel.ts': "export * from '../lib/value.js';\nexport * from '../real.js';\n",
+      'src/real.ts': 'export const r = 1;\n',
+    });
+    const r = measureAdaptation(root, { entry: './input' });
+    expect(r.sourceFiles).toEqual(['src/input/index.ts', 'src/lib/value.ts', 'src/real.ts']);
+    expect(r.files).toBe(3);
   });
 
   it('rejects a classification without a valid class and reason', () => {

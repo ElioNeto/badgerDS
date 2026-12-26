@@ -71,6 +71,7 @@ export function bundlingPolicy() {
     external: DEFAULT_EXTERNAL.map(String),
     bundled:
       'everything else reachable from the entry: third-party dependencies (lit), the approach-A core, sibling entry points of the same package',
+    nodeEnv: 'production, forced during every build whatever the ambient NODE_ENV is',
     treeShaking: 'rollup default; the whole public API of the entry is retained (library entry), no consumer-side pruning',
     angularLinker: 'applied to Angular entries of A and of B alike, before bundling (see tools.angularLinker)',
     meter:
@@ -88,6 +89,10 @@ export async function buildOnce(entryPath, { external = DEFAULT_EXTERNAL, keepOu
   const entry = resolve(entryPath);
   const tc = toolchain ?? (await ownToolchain());
   const out = mkdtempSync(join(tmpdir(), 'badgerds-bundle-'));
+  // The condition set vite resolves with (lit's development builds, for one) follows NODE_ENV, which an ambient
+  // variable could change for the same SHA: production is forced for the duration of the build.
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
   try {
     await tc.vite.build({
       root: dirname(entry),
@@ -129,6 +134,8 @@ export async function buildOnce(entryPath, { external = DEFAULT_EXTERNAL, keepOu
       ? { bytes, compressedBytes, artifacts: artifacts.length, output }
       : { bytes, compressedBytes, artifacts: artifacts.length };
   } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
     rmSync(out, { recursive: true, force: true });
   }
 }
@@ -138,7 +145,7 @@ export async function buildOnce(entryPath, { external = DEFAULT_EXTERNAL, keepOu
  * `link: true` applies the Angular linker (resolved from `linkerContext`, a package directory) before bundling.
  * @param {string} entry absolute path of the entry module
  * @param {number} runs N (5 in the ADR)
- * @param {{build?: typeof buildOnce, external?: (string | RegExp)[], keepOutput?: boolean, toolchain?: any, link?: boolean, linkerContext?: string}} [options]
+ * @param {{build?: typeof buildOnce, external?: (string | RegExp)[], keepOutput?: boolean, toolchain?: any, link?: boolean, linkerContext?: string, confine?: string}} [options]
  * @returns {Promise<{bytes: number, compressedBytes: number, variation: number, runsBytes: number[], output?: string}>}
  */
 export async function measureBundle(entry, runs, options = {}) {
@@ -147,7 +154,7 @@ export async function measureBundle(entry, runs, options = {}) {
   let linker;
   if (options.link) {
     if (!options.linkerContext) throw new TypeError('link requires linkerContext (an Angular package directory)');
-    linker = await createLinkerPlugin(options.linkerContext);
+    linker = await createLinkerPlugin(options.linkerContext, options.confine);
   }
   const results = [];
   for (let i = 0; i < runs; i++) results.push(await build(entry, { ...options, linker }));
