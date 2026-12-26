@@ -106,6 +106,15 @@ aliases `{grupo.token}`) e validados contra o schema oficial
 consome esse formato; o perfil não depende de transformações que não estejam no Style Dictionary
 instalado.
 
+Ensaio (`spike/dtcg-rehearsal`, Style Dictionary 5.8.1, schema 2025.10 vendorizado e validado com
+Ajv 8.20.0): cor com alfa estruturado, cadeia de alias em três camadas e saídas CSS, JSON e `.d.ts`
+funcionam. Limites encontrados: o Style Dictionary não valida contra o schema (a validação é etapa
+separada); converte toda cor para sRGB (perde gamut amplo em `oklch` e `display-p3`); ignora o
+componente `none` e o `hex` de fallback; descarta sem erro token escrito com `$ref` (JSON Pointer),
+então o perfil usa só aliases `{chave}` até novo teste; só nomeia o token nos erros de alias com
+`log.verbosity: 'verbose'`; não traz formato de declarações com valores (o ensaio registra um formato
+próprio). Detalhes em `spike/dtcg-rehearsal/README.md`.
+
 ### Instalação e licenças
 
 - Lockfile versionado; instalação com `pnpm install --frozen-lockfile`.

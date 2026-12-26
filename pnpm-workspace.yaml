@@ -5,6 +5,7 @@ packages:
   - "spike/a-lit-angular"
   - "spike/b-react"
   - "spike/b-angular"
+  - "spike/dtcg-rehearsal"
 allowBuilds:
   "@parcel/watcher": false
   esbuild: false

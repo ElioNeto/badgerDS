@@ -1,0 +1,5 @@
+/* CSS consumer: uses only the emitted custom properties (dist/tokens.css must be loaded first). */
+.dialog-backdrop {
+  background: var(--dialog-backdrop-color);
+  padding: var(--dialog-padding);
+}
