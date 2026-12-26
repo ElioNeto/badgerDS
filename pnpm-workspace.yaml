@@ -2,5 +2,7 @@ packages:
   - "packages/*"
   - "spike/a-lit"
   - "spike/a-lit-react"
+  - "spike/a-lit-angular"
 allowBuilds:
+  "@parcel/watcher": false
   esbuild: false

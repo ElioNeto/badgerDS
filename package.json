@@ -10,7 +10,7 @@
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p spike/contract/tsconfig.json && corepack pnpm --filter spike-a-lit --filter spike-a-lit-react run build",
+    "typecheck": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p spike/contract/tsconfig.json && corepack pnpm --filter spike-a-lit --filter spike-a-lit-react --filter spike-a-lit-angular run build",
     "lint": "node scripts/lint.mjs",
     "licenses": "node scripts/check-licenses.mjs"
   },
