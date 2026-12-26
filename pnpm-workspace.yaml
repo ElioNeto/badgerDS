@@ -1,4 +1,6 @@
 packages:
   - "packages/*"
+  - "spike/a-lit"
+  - "spike/a-lit-react"
 allowBuilds:
   esbuild: false
