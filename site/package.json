@@ -1,0 +1,19 @@
+{
+  "name": "badgerds-site",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": "24.18.1",
+    "pnpm": "12.31.0"
+  },
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

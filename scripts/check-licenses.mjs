@@ -77,7 +77,10 @@ function main() {
   const allowlist = JSON.parse(
     readFileSync(fileURLToPath(new URL('../.license-allowlist.json', import.meta.url)), 'utf8'),
   );
-  const out = execSync('corepack pnpm licenses list --json', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  // Optional: --dir <path> checks the dependencies installed in another pnpm root (for example site/).
+  const dirIdx = process.argv.indexOf('--dir');
+  const cwd = dirIdx > -1 ? process.argv[dirIdx + 1] : undefined;
+  const out = execSync('corepack pnpm licenses list --json', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd });
   const violations = findViolations(JSON.parse(out), allowlist.allowed, allowlist.exceptions ?? []);
   if (violations.length) {
     for (const v of violations) console.log(`licenca fora da allowlist: ${v.name}@${v.versions.join(',')} (${v.license})`);

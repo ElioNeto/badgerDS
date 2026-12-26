@@ -66,6 +66,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or a pull request
 
 The design document and the ADRs are currently written in Portuguese.
 
+A documentation site (VitePress) is in `site/`. Its planned address is
+`https://elioneto.github.io/badgerDS/` (not published yet; publishing is off until the repository
+is opened).
+
 ## Security
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md). Do not open a

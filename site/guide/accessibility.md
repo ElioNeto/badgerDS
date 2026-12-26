@@ -1,0 +1,33 @@
+# Accessibility
+
+The target is WCAG 2.2 level AA. These are requirements of the project, not extras. The library
+is pre-alpha, so this page states goals and the method used to check them, not conformance.
+
+## Requirements
+
+- **Contrast.** At least 4.5:1 for text and 3:1 for user-interface components and focus
+  indicators. Contrast is computed for every declared token pair by an automated test, using the
+  real pair of each state.
+- **Focus.** A visible focus indicator of 2px, stricter than the WCAG minimum, that is not
+  obscured by other content.
+- **State beyond color.** The state of an agent is never conveyed by color alone. Each state has a
+  color, an icon with a distinct shape and a text label.
+- **Keyboard.** Every component is fully operable by keyboard, following the WAI-ARIA Authoring
+  Practices patterns.
+- **Target size and dragging.** Targets are at least 24px, and every drag interaction has an
+  alternative that works by click, touch and keyboard.
+- **Reduced motion.** Animation and transitions respect `prefers-reduced-motion`.
+- **Forced colors.** Components stay usable when `forced-colors` is active.
+
+## How it is checked
+
+- Automated checks (axe-core and contrast tests) run in CI. Zero axe violations is a partial
+  check, not proof of conformance.
+- A human screen-reader pass at each phase, with NVDA on Windows and VoiceOver on macOS, with
+  recorded evidence for the critical flows (approval, account switch and kanban). Automated tools
+  and agents do not replace this pass.
+
+## This site
+
+The documentation site uses a temporary palette until the token package exists. Its text and focus
+colors are checked against the same contrast thresholds.

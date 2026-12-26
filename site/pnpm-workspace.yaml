@@ -1,0 +1,4 @@
+# Isolated from the root workspace: this file makes site/ its own pnpm root.
+packages: []
+allowBuilds:
+  esbuild: false

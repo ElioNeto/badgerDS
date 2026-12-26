@@ -1,0 +1,99 @@
+name: docs
+
+# Documentation site (VitePress, in site/) and its guarded publication on GitHub Pages.
+#
+# The repository is private, but GitHub Pages publishes publicly. For that reason the deploy
+# job stays OFF until the author clears the opening gate and sets the repository variable
+# PAGES_DEPLOY_ENABLED to "true". Until then, only the build job runs: it builds the site,
+# computes the sha256 of a deterministic tar of the output and uploads the artifact.
+#
+# Deploy only runs when ALL of these hold:
+#   - the event is a manual workflow_dispatch;
+#   - the ref is refs/heads/main;
+#   - vars.PAGES_DEPLOY_ENABLED == 'true';
+#   - the input artifact_sha256 equals the digest computed by the build job in the same run.
+# The digest to type is the one of the artifact that went through the gate item "Varredura nos
+# artefatos exatos" (terms scan on the exact artifact). Any other value fails closed.
+#
+# Permissions: the workflow default is contents: read. Only the deploy job has pages: write and
+# id-token: write; the build job has neither.
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/docs.yml"
+  push:
+    paths:
+      - "site/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+    inputs:
+      artifact_sha256:
+        description: "sha256 of the scanned site artifact (required for deploy)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - name: Install site dependencies
+        working-directory: site
+        run: pnpm install --frozen-lockfile
+      - name: Build site
+        working-directory: site
+        run: pnpm run build
+      - name: Compute artifact digest
+        id: digest
+        run: |
+          set -euo pipefail
+          digest="$(tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+            --format=gnu -cf - -C site/.vitepress/dist . | sha256sum | cut -d' ' -f1)"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "Artifact sha256: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.PAGES_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check artifact digest (fail closed)
+        env:
+          EXPECTED: ${{ inputs.artifact_sha256 }}
+          ACTUAL: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED}" ] || [ "${EXPECTED}" != "${ACTUAL}" ]; then
+            echo "::error::artifact_sha256 is missing or differs from the digest built in this run. Deploy refused: the artifact must be the one scanned in the opening gate item 'Varredura nos artefatos exatos'."
+            exit 1
+          fi
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
