@@ -164,12 +164,13 @@ describe('package-map.json', () => {
     }
   });
 
-  it('declares peers per package with the versions pinned in the ADR, and nothing from the other framework', () => {
+  it('declares peers per package as caret ranges of the versions pinned in the ADR, and nothing from the other framework', () => {
     const adr = readFileSync(join(spikeDir, '..', 'docs', 'adr', '0001-delivery-architecture.md'), 'utf8');
     expect(adr).toContain('React / React DOM | 19.3.1');
     expect(adr).toContain('Angular (`@angular/core`) | 22.3.4');
-    const react = { react: '19.3.1', 'react-dom': '19.3.1' };
-    const angular = { '@angular/core': '22.3.4', '@angular/common': '22.3.4', '@angular/forms': '22.3.4' };
+    expect(adr).toContain('caret');
+    const react = { react: '^19.3.1', 'react-dom': '^19.3.1' };
+    const angular = { '@angular/core': '^22.3.4', '@angular/common': '^22.3.4', '@angular/forms': '^22.3.4' };
     expect(pkgs['spike-a-lit-react'].peerDependencies).toEqual(react);
     expect(pkgs['spike-b-react'].peerDependencies).toEqual(react);
     expect(pkgs['spike-a-lit-angular'].peerDependencies).toEqual(angular);

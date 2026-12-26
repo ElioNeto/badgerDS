@@ -74,8 +74,16 @@ terceiros) e instala com `--frozen-lockfile`; os pacotes internos entram depois,
 `overrides`. A allowlist de licenças da raiz vale para a árvore final. No consumidor Angular,
 `@angular/build` 22.3.2 traz o Vite 8 e este o `lightningcss` (MPL-2.0); o `overrides` do consumidor
 o remove (`lightningcss: "-"`), e o `ng build` continua funcionando. Resta `caniuse-lite` 1.0.30001835
-(CC-BY-4.0, dados), via `browserslist`, sem remoção possível; ele não está na allowlist e a decisão
-sobre a exceção fica com o autor.
+(CC-BY-4.0, dados), via `browserslist`, sem remoção possível. Exceção de licença **só para esse
+pacote** (`packageExceptions` em `.license-allowlist.json`, aplicada por `scripts/check-licenses.mjs`):
+nome `caniuse-lite`, licença `CC-BY-4.0`, motivo: dados do browserslist usados em tempo de build pelo
+consumidor Angular, que nunca entram em pacote publicado; revisão: reavaliar no release. A
+CC-BY-4.0 continua proibida para qualquer outro pacote.
+
+Convenção de `peerDependencies`: faixa caret da versão fixada nesta seção (por exemplo `^19.3.1` para
+`react` e `react-dom`, `^22.3.4` para `@angular/core`, `@angular/common` e `@angular/forms`), declarada
+por pacote em `spike/package-map.json`; as dependências de desenvolvimento e dos consumidores seguem
+exatas.
 
 ### Perfil DTCG adotado
 

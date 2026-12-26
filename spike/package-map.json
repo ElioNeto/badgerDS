@@ -1,5 +1,5 @@
 {
-  "$comment": "Workspace to publishable manifest map for the F0 spike. Exports use ESM plus a types file per subpath; peers are declared per package with the exact versions pinned in ADR-0001 ('Versoes fixadas'); internal dependencies use the value 'workspace'.",
+  "$comment": "Workspace to publishable manifest map for the F0 spike. Exports use ESM plus a types file per subpath; peers are declared per package as caret ranges of the versions pinned in ADR-0001 ('Versoes fixadas'); internal dependencies use the value 'workspace'.",
   "implementations": {
     "a-lit": {
       "react": "spike-a-lit-react",
@@ -72,8 +72,8 @@
         "spike-a-lit": "workspace"
       },
       "peerDependencies": {
-        "react": "19.3.1",
-        "react-dom": "19.3.1"
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
       }
     },
     "spike-a-lit-angular": {
@@ -106,9 +106,9 @@
         "spike-a-lit": "workspace"
       },
       "peerDependencies": {
-        "@angular/core": "22.3.4",
-        "@angular/common": "22.3.4",
-        "@angular/forms": "22.3.4"
+        "@angular/core": "^22.3.4",
+        "@angular/common": "^22.3.4",
+        "@angular/forms": "^22.3.4"
       }
     },
     "spike-b-react": {
@@ -139,8 +139,8 @@
       },
       "dependencies": {},
       "peerDependencies": {
-        "react": "19.3.1",
-        "react-dom": "19.3.1"
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
       }
     },
     "spike-b-angular": {
@@ -171,9 +171,9 @@
       },
       "dependencies": {},
       "peerDependencies": {
-        "@angular/core": "22.3.4",
-        "@angular/common": "22.3.4",
-        "@angular/forms": "22.3.4"
+        "@angular/core": "^22.3.4",
+        "@angular/common": "^22.3.4",
+        "@angular/forms": "^22.3.4"
       }
     }
   }

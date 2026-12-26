@@ -20,5 +20,5 @@ export function checkInstalledLicenses(dir, internalNames = []) {
   const filtered = Object.fromEntries(
     Object.entries(byLicense).map(([license, pkgs]) => [license, pkgs.filter((p) => !skip.has(p.name))]),
   );
-  return findViolations(filtered, allowlist.allowed, allowlist.exceptions ?? []);
+  return findViolations(filtered, allowlist.allowed, allowlist.exceptions ?? [], allowlist.packageExceptions ?? []);
 }

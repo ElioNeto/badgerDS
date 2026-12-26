@@ -35,4 +35,30 @@ describe('check-licenses', () => {
     const v = findViolations({ MIT: [{ name: 'a', versions: ['1'] }], 'MPL-2.0': [{ name: 'b', versions: ['2'] }] }, allowed);
     expect(v).toEqual([{ name: 'b', versions: ['2'], license: 'MPL-2.0' }]);
   });
+  it('allows a license only for the package named in packageExceptions', () => {
+    const pkgEx = [{ name: 'caniuse-lite', license: 'CC-BY-4.0', reason: 'build-time data', review: 'reavaliar no release' }];
+    const byLicense = {
+      'CC-BY-4.0': [
+        { name: 'caniuse-lite', versions: ['1.0.30001835'] },
+        { name: 'other-data', versions: ['1.0.0'] },
+      ],
+    };
+    expect(findViolations(byLicense, allowed, [], pkgEx)).toEqual([{ name: 'other-data', versions: ['1.0.0'], license: 'CC-BY-4.0' }]);
+    expect(findViolations({ 'CC-BY-4.0': [byLicense['CC-BY-4.0'][0]] }, allowed, [], pkgEx)).toEqual([]);
+    // the exception names a license: another license on the same package stays a violation
+    expect(findViolations({ 'MPL-2.0': [{ name: 'caniuse-lite', versions: ['2'] }] }, allowed, [], pkgEx)).toHaveLength(1);
+    // WITH rules unchanged by a package exception
+    expect(isAllowed('MIT WITH Classpath-exception-2.0', allowed, [])).toBe(false);
+  });
+
+  it('keeps CC-BY-4.0 disallowed globally in the committed allowlist, with the exception only for caniuse-lite', async () => {
+    const { readFileSync } = await import('node:fs');
+    const list = JSON.parse(readFileSync(new URL('../.license-allowlist.json', import.meta.url), 'utf8'));
+    expect(list.allowed).not.toContain('CC-BY-4.0');
+    expect(list.exceptions).toEqual([]);
+    expect(list.packageExceptions).toEqual([
+      expect.objectContaining({ name: 'caniuse-lite', license: 'CC-BY-4.0', review: 'reavaliar no release' }),
+    ]);
+    expect(list.packageExceptions[0].reason).toBeTruthy();
+  });
 });
