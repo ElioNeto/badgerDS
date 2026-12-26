@@ -178,3 +178,135 @@ o push. Hashes registrados no bootstrap (commit que introduziu o manifesto):
 
 - `gitleaks.toml`: `881ca8614058116c2f7c7ec9c667ea91d3ac48e52f943c301927bb6c44cd29a8`
 - `.gitleaksignore`: `5d374069438ef7a9fbfd867e6d7aa18d7ba0b9801cccb46e44560fff45f8ba53`
+
+## Regras pré-registradas
+
+Status: pré-registrado em 2026-12-26, antes de qualquer spike e de qualquer medição. Reproduz as
+"Regras fixadas antes de começar o spike" da fase F0 em
+`docs/superpowers/specs/2026-12-26-badgerds-design.md`, que é a autoridade; em divergência, vale a
+spec. Esta seção não é ajustada depois dos números. O SHA do commit que a introduz é o recibo do
+pré-registro, confirmado pelo autor; os spikes derivam desse SHA.
+
+### Cenários obrigatórios e elegibilidade
+
+- Cenários automáticos (identificadores usados pelos testes e por `decide`): `value`, `validation`,
+  `submit`, `reset`, `disabled`, `touched`, `dialog-focus`, `dialog-return-focus` e
+  `tooltip-keyboard`.
+- Modos em que cada cenário roda: `react-controlled`, `react-uncontrolled` (React controlado e não
+  controlado), `angular-reactive` e `angular-template` (formulário reativo e template-driven no
+  Angular). Todo cenário roda nos quatro modos.
+- Evidência manual (Tarefa 10): smoke no Tauri com WebView2 real (Dialog abre, foco entra, `Esc`
+  fecha e o foco volta; Input recebe texto; Tooltip por teclado) e passada com leitor de tela no
+  Dialog. Os snapshots em Linux complementam, não substituem, o smoke. O WebView2 é o mínimo
+  obrigatório; cada runtime adicional que o autor incluir no suporte (WKWebView, WebKitGTK) exige o
+  próprio smoke. A lista de runtimes adicionais exigidos é **uma só para a decisão** e vale igual
+  para A e para B.
+- **Elegibilidade:** só compete a variante que passa em **todos** os cenários automáticos nos quatro
+  modos **e** em toda a evidência manual acima, incluindo o smoke de cada runtime da lista exigida.
+  Variante que falha em qualquer um deles é inelegível. Resultado ausente conta como falha, também
+  para o smoke de um runtime exigido.
+- Variante inelegível pode não ter medições (por exemplo, falhou antes de gerar bundle); isso não
+  impede a decisão. Na tabela, as métricas dela ficam como indisponíveis. Variante elegível
+  precisa de medições completas.
+
+### Matriz de versões e runtimes
+
+As versões de React, Angular, Lit, Stencil, Style Dictionary e Node são as da seção "Versões
+fixadas". WebView2 (Windows), WKWebView (macOS) e WebKitGTK (Linux) são alvos distintos, limitados
+aos runtimes que o Tauri suporta de fato.
+
+### Geração de wrappers e tokens
+
+O spike testa a geração real dos wrappers (ou a escrita deles) nas versões fixadas de Lit ou
+Stencil, não só a teoria. A versão do Style Dictionary e o schema DTCG são os da seção "Versões
+fixadas" e do "Perfil DTCG adotado", com teste de aliases e de saídas (CSS, JSON e tipos).
+
+### SSR
+
+SSR não faz parte do contrato inicial e fica registrado como **limite conhecido**. Passa a integrar
+o contrato só se o autor decidir que algum consumidor o exige; nesse caso este ADR registra a data
+da decisão e a F0 testa renderização e hidratação de ponta a ponta.
+
+### Medição
+
+- **Mesmas condições nas duas abordagens:** mesma ferramenta de bundle e medidor (`size-limit`
+  14.3.0 com `@size-limit/file` 14.3.0), mesmo compressor (Brotli qualidade 11 pelo `node:zlib`),
+  ambos conforme a seção "Versões fixadas"; mesmo lockfile e mesmo cenário em A e em B.
+- **Peso inicial:** bytes comprimidos do bundle por entry point. Entram as dependências de
+  terceiros empacotadas no bundle; não entram as `peerDependencies` de framework (React, Angular).
+- **Custo de adaptação:** linhas e arquivos específicos por framework depois de cumprido o
+  contrato, contados **por entry point**. Forma de contagem: linhas não vazias dos arquivos-fonte
+  específicos do framework atribuídos ao entry point, sem testes, sem arquivos gerados e sem
+  lockfile (hipótese do controlador, sem fonte; o autor pode mudar antes do recibo).
+- **Repetição:** `N = 5` execuções independentes da mesma medição por entry point (hipótese do
+  controlador, sem fonte; o autor pode mudar antes do recibo). O peso de um entry point é a mediana
+  das `N` execuções.
+- **Variação:** por entry point, amplitude (maior − menor) dividida pela mediana das `N`
+  execuções, **em proporção (adimensional, não em bytes)**. A variação usada na decisão é o
+  **máximo** entre todos os entry points de A e de B. Nenhum limiar numérico é fixado de antemão,
+  porque nenhum tem fonte: a F0 mede a variação.
+- **Agregação:** peso agregado de cada abordagem = **soma dos bytes (comprimidos, mediana) de todos
+  os entry points**; linhas e arquivos agregados = soma por entry point.
+- **Ordem das métricas de adaptação:** primeiro linhas, depois arquivos (arquivos só desempatam
+  linhas iguais). Se linhas e arquivos apontarem para abordagens diferentes, o caso vai ao autor.
+
+### Regra de decisão
+
+1. C (React primeiro, Angular depois) só entra com autorização explícita do autor; sem ela, a
+   decisão para e pede a autorização.
+2. Nenhuma de A e B elegível: vai ao autor.
+3. Só uma elegível: ela vence.
+4. As duas elegíveis: vence a de menor custo de adaptação agregado, **desde que** o peso agregado
+   dela não seja pior que o da outra por mais do que a variação medida. "Pior por mais do que a
+   variação" significa `(peso dela − peso da outra) / peso da outra > variação`; com variação zero,
+   qualquer diferença de peso conta como pior.
+5. Vão ao autor, com a tabela completa: empate dentro da variação (adaptação igual e pesos dentro
+   da variação); adaptação igual com pesos diferentes além da variação; caso em que a opção de
+   menor adaptação tem peso pior além da variação; indicadores de adaptação que divergem entre si;
+   entry points que divergem no resultado (a mesma regra, aplicada a cada entry point com a mesma
+   variação, não dá o vencedor do agregado em todos eles).
+6. Se a saída exigir um ou mais pacotes além de `@teamcode/badgerds`, a decisão volta ao autor
+   (conferido pelo mapa de entry points, fora de `decide`).
+
+### Entry points e pacotes
+
+O spike entrega um mapa explícito de workspace para manifest publicável (subpaths, `exports`,
+formatos de tipos, dependências externas e `peerDependencies` por pacote) e prova esse mapa
+instalando o tarball real em consumidores limpos de React e de Angular, cada um sem o outro
+framework. Os entry points medidos são os do consumidor e são o mesmo conjunto em A e em B.
+
+### Função `decide`
+
+`tools/measure/decide.mjs` implementa a regra acima como função pura. Entrada: para A e para B,
+`scenarios[modo][cenário]` (booleano), `manual` (`webview2Smoke`, `screenReaderDialog` e
+`extraRuntimes`, um booleano por runtime adicional) e `entryPoints[nome]` com `compressedBytes`
+(as `N` medições), `lines` e `files`; mais `requiredRuntimes` (a lista única de runtimes
+adicionais exigidos, aplicada a A e a B), `requestC` e `cAuthorized`. Para variante elegível,
+medições ausentes ou inválidas (número de execuções diferente de `N`, contagem negativa) e
+conjuntos de entry points diferentes entre A e B, quando as duas são elegíveis, são entrada
+inválida (erro), não desfecho. Para variante inelegível, medições ausentes ou inválidas não geram
+erro: as métricas dela ficam `null` na tabela. Saída discriminada por `outcome`:
+
+- `winner`, com `approach` `A` ou `B` e `reason` `only-eligible` ou `lower-adaptation`;
+- `author`, com `reason` `none-eligible`, `tie-within-variation`,
+  `lighter-adaptation-heavier-weight`, `adaptation-indicators-diverge`, `entry-points-diverge` ou
+  `adaptation-tie`;
+- `needs-author-authorization`, com `approach` `C`, quando C é pedido sem autorização;
+- `author-chose-c`, com `approach` `C`, quando C é pedido com autorização.
+
+Dois desfechos não estão na lista da spec e foram acrescentados nesta função: `adaptation-tie`
+(adaptação igual, linhas e arquivos, com pesos diferentes além da variação; a spec não dá regra
+para esse caso, então ele vai ao autor) e `author-chose-c` (C autorizado; a medição não decide C,
+só registra a escolha do autor). O autor confirma os dois no recibo deste pré-registro.
+
+Os desfechos `winner` e `author` trazem `table` (variação, totais e linha por entry point) para a
+tabela do ADR.
+
+### Congelamento
+
+`tools/measure/check-rules-frozen.mjs` expõe `checkRulesFrozen(rulesSha, head)`, que devolve
+`ancestor` (`git merge-base --is-ancestor rulesSha head`) e `sectionUnchanged` (esta seção, do
+título até o próximo título de nível 2, idêntica nas duas revisões; só as linhas em branco no fim
+são desconsideradas, e qualquer outro caractere, inclusive espaço no fim de linha, conta). Falha ao
+executar o git (git ausente, diretório inválido) ou revisão desconhecida gera erro. A verificação roda para **cada SHA efetivamente medido** (um por build de A e de B), não só
+para o HEAD; medição com `ancestor` ou `sectionUnchanged` falso é descartada.
