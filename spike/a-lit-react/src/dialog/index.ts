@@ -1,7 +1,7 @@
 import 'spike-a-lit/dialog';
 import type { BdsDialog } from 'spike-a-lit/dialog';
-import { createElement, forwardRef, useCallback, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
-import { setRef, useNativeEvent } from '../internal.js';
+import { createElement, forwardRef, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { useComposedRef, useNativeEvent } from '../internal.js';
 
 export type { BdsDialog };
 export type DialogProps = Omit<HTMLAttributes<BdsDialog>, 'onClose' | 'children'> & {
@@ -14,13 +14,7 @@ export type DialogProps = Omit<HTMLAttributes<BdsDialog>, 'onClose' | 'children'
 export const Dialog = forwardRef<BdsDialog, DialogProps>(function Dialog(props, forwardedRef) {
   const { open, onClose, children, ...rest } = props;
   const el = useRef<BdsDialog | null>(null);
-  const ref = useCallback(
-    (node: BdsDialog | null) => {
-      el.current = node;
-      setRef(forwardedRef, node);
-    },
-    [forwardedRef],
-  );
+  const ref = useComposedRef(el, forwardedRef);
   useLayoutEffect(() => {
     if (el.current) el.current.open = !!open;
   });

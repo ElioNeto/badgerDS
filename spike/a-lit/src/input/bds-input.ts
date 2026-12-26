@@ -14,7 +14,7 @@ export class BdsInput extends LitElement {
     name: { type: String, reflect: true },
     type: { type: String, reflect: true },
     placeholder: { type: String },
-    required: { type: Boolean, reflect: true },
+    required: { type: Boolean, reflect: true, noAccessor: true },
     disabled: { type: Boolean, reflect: true },
     touched: { type: Boolean, reflect: true },
     defaultValue: { type: String, attribute: 'default-value' },
@@ -52,11 +52,11 @@ export class BdsInput extends LitElement {
   declare name: string;
   declare type: string;
   declare placeholder: string;
-  declare required: boolean;
   declare disabled: boolean;
   declare touched: boolean;
   declare defaultValue: string;
   #value = '';
+  #required = false;
   #fieldsetDisabled = false;
   readonly #internals = this.attachInternals();
 
@@ -65,10 +65,22 @@ export class BdsInput extends LitElement {
     this.name = '';
     this.type = 'text';
     this.placeholder = '';
-    this.required = false;
     this.disabled = false;
     this.touched = false;
     this.defaultValue = '';
+    // an untouched named field still submits `name=`, and starts with the right validity
+    this.#internals.setFormValue('');
+    this.#syncValidity();
+  }
+
+  get required(): boolean {
+    return this.#required;
+  }
+  set required(next: boolean) {
+    const old = this.#required;
+    this.#required = !!next;
+    this.#syncValidity();
+    this.requestUpdate('required', old);
   }
 
   get value(): string {
@@ -78,6 +90,7 @@ export class BdsInput extends LitElement {
     const old = this.#value;
     this.#value = next == null ? '' : String(next);
     this.#internals.setFormValue(this.#value);
+    this.#syncValidity();
     this.requestUpdate('value', old);
   }
 

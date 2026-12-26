@@ -7,6 +7,7 @@ export const tokens = css`
     --bds-color-bg: Canvas;
     --bds-color-border: GrayText;
     --bds-color-focus: Highlight;
+    --bds-color-backdrop: color-mix(in srgb, CanvasText 40%, transparent);
     --bds-color-invalid: #b00020;
     --bds-radius: 4px;
     --bds-space: 8px;

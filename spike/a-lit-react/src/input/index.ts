@@ -1,7 +1,7 @@
 import 'spike-a-lit/input';
 import type { BdsInput } from 'spike-a-lit/input';
-import { createElement, forwardRef, useCallback, useLayoutEffect, useRef, type HTMLAttributes } from 'react';
-import { setRef, useNativeEvent } from '../internal.js';
+import { createElement, forwardRef, useLayoutEffect, useRef, type HTMLAttributes } from 'react';
+import { useComposedRef, useNativeEvent } from '../internal.js';
 
 export type { BdsInput };
 /** Event whose `target` is the custom element, so `event.target.value` works as on a native input. */
@@ -29,13 +29,7 @@ export type InputProps = Omit<HTMLAttributes<BdsInput>, 'onChange' | 'onInput' |
 export const Input = forwardRef<BdsInput, InputProps>(function Input(props, forwardedRef) {
   const { value, defaultValue, name, type, placeholder, required, disabled, onChange, onInput, onCommit, onBlur, onFocus, ...rest } = props;
   const el = useRef<BdsInput | null>(null);
-  const ref = useCallback(
-    (node: BdsInput | null) => {
-      el.current = node;
-      setRef(forwardedRef, node);
-    },
-    [forwardedRef],
-  );
+  const ref = useComposedRef(el, forwardedRef);
 
   // Properties, not attributes: the element owns its state and the wrapper only pushes what React owns.
   useLayoutEffect(() => {

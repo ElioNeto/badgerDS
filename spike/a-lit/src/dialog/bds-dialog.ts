@@ -1,8 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import { define, deepActiveElement, tokens } from '../shared.js';
-
-const FOCUSABLE =
-  'a[href], button, input, select, textarea, bds-input, bds-button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+import { activeStopIndex, isTabStop } from './tab-order.js';
 
 /**
  * Modal dialog over the native <dialog> (showModal): top layer, inert page, Esc closes. Focus moves to
@@ -25,7 +23,7 @@ export class BdsDialog extends LitElement {
         padding: calc(var(--bds-space) * 2);
       }
       dialog::backdrop {
-        background: rgb(0 0 0 / 0.4);
+        background: var(--bds-color-backdrop);
       }
     `,
   ];
@@ -44,8 +42,8 @@ export class BdsDialog extends LitElement {
   #focusables(): HTMLElement[] {
     const slot = this.renderRoot.querySelector('slot');
     const roots = (slot?.assignedElements({ flatten: true }) ?? []) as HTMLElement[];
-    const found = roots.flatMap((el) => [...(el.matches(FOCUSABLE) ? [el] : []), ...el.querySelectorAll<HTMLElement>(FOCUSABLE)]);
-    return found.filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0);
+    const found = roots.flatMap((el) => [el, ...el.querySelectorAll<HTMLElement>('*')]).filter(isTabStop);
+    return found.filter((el) => el.getClientRects().length > 0);
   }
 
   protected override updated(changed: Map<string, unknown>): void {
@@ -55,7 +53,11 @@ export class BdsDialog extends LitElement {
     if (this.open && !dialog.open) {
       this.#returnTo = deepActiveElement();
       dialog.showModal();
-      this.#focusables()[0]?.focus();
+      const first = this.#focusables()[0];
+      // a Lit child opened in the same turn has no inner control until its first render
+      const ready = (first as { updateComplete?: Promise<unknown> } | undefined)?.updateComplete;
+      if (ready) void ready.then(() => first?.focus());
+      else first?.focus();
     } else if (!this.open && dialog.open) {
       dialog.close();
     }
@@ -74,15 +76,15 @@ export class BdsDialog extends LitElement {
     if (e.key !== 'Tab') return;
     const items = this.#focusables();
     if (items.length === 0) return;
-    const first = items[0]!;
-    const last = items[items.length - 1]!;
-    const active = deepActiveElement();
-    if (e.shiftKey && (active === first || !items.includes(active as HTMLElement))) {
+    const at = activeStopIndex(items, deepActiveElement());
+    const last = items.length - 1;
+    // the active stop is found through the composed tree, so a control inside a delegating host counts
+    if (e.shiftKey && (at <= 0)) {
       e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && (active === last || !items.includes(active as HTMLElement))) {
+      items[last]!.focus();
+    } else if (!e.shiftKey && (at === -1 || at === last)) {
       e.preventDefault();
-      first.focus();
+      items[0]!.focus();
     }
   };
 
