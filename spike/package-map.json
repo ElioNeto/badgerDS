@@ -13,6 +13,7 @@
   "packages": {
     "spike-a-lit": {
       "workspace": "spike/a-lit",
+      "license": "MIT",
       "exports": {
         ".": {
           "types": "./dist/index.d.ts",
@@ -44,6 +45,7 @@
     },
     "spike-a-lit-react": {
       "workspace": "spike/a-lit-react",
+      "license": "MIT",
       "exports": {
         ".": {
           "types": "./dist/index.d.ts",
@@ -78,6 +80,7 @@
     },
     "spike-a-lit-angular": {
       "workspace": "spike/a-lit-angular",
+      "license": "MIT",
       "exports": {
         ".": {
           "types": "./dist/index.d.ts",
@@ -113,6 +116,7 @@
     },
     "spike-b-react": {
       "workspace": "spike/b-react",
+      "license": "MIT",
       "exports": {
         ".": {
           "types": "./dist/index.d.ts",
@@ -145,6 +149,7 @@
     },
     "spike-b-angular": {
       "workspace": "spike/b-angular",
+      "license": "MIT",
       "exports": {
         ".": {
           "types": "./dist/index.d.ts",

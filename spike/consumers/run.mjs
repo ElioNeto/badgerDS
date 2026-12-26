@@ -5,10 +5,12 @@
 // Order: (0) every tarball of the implementation and of its internal dependencies must exist, else
 // `FAILURE-CLASS: missing-artifact` before anything is installed; (1) frozen-lockfile install of the
 // consumer's third-party tree in a fresh temp dir OUTSIDE the workspace; (2) the internal tarballs are
-// pinned by `file:` path and as pnpm overrides, so no internal name is ever asked of the registry;
-// (3) isolation and license checks on the final tree; (4) build (`tsc` for React, `ng build` for
-// Angular); (5) the nine scenarios in a real browser (Vitest browser mode, Playwright, Chromium).
-// A failing step prints `FAILURE-CLASS: missing-artifact | missing-import | assertion | other`.
+// pinned by `file:` path and as pnpm overrides (no internal name is ever asked of the registry), and the
+// external packages of the resulting lockfile must equal the committed one (closed world, else
+// `external-drift`); (3) isolation and license checks on the WHOLE final tree, internal packages
+// included; (4) build (`tsc` for React, `ng build` for Angular); (5) the nine scenarios in a real
+// browser (Vitest browser mode, Playwright, Chromium).
+// A failing step prints `FAILURE-CLASS: missing-artifact | missing-import | external-drift | assertion | other`.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyFailure } from '../contract/classify.mjs';
 import { resolveArtifacts } from './artifacts.mjs';
+import { diffExternal } from './closed-world.mjs';
 import { isInside } from './contain.mjs';
 import { pinInternalTarballs } from './install-internal.mjs';
 import { checkInstalledLicenses } from './license-check.mjs';
@@ -102,16 +105,29 @@ function execute(args, entry, found, tmp) {
   // template (with its versioned lockfile) and the shared contract files, never the fakes or controls
   cpSync(join(here, fw), tmp, { recursive: true });
   mkdirSync(join(tmp, 'contract'), { recursive: true });
-  for (const f of ['scenarios.ts', 'browser-host.ts']) cpSync(join(spikeDir, 'contract', f), join(tmp, 'contract', f));
+  for (const f of ['scenarios.ts', 'browser-host.ts', 'visibility.ts']) cpSync(join(spikeDir, 'contract', f), join(tmp, 'contract', f));
   writeFileSync(join(tmp, 'src', 'impl.ts'), `export * from '${entry}';\n`);
 
   // 1. third-party tree, exactly as locked. Dependency build scripts stay blocked (allowBuilds).
   let r = run('install third-party (frozen)', 'corepack pnpm install --frozen-lockfile', tmp);
   if (!r.ok) return fail('install-frozen', r.output);
 
-  // 2. internal packages by file: path only (dependency and override for every internal name)
+  // 2. internal packages by file: path only (dependency and override for every internal name).
+  // First resolve into the lockfile only and check the closed world, so nothing new is downloaded
+  // before the external set is proven identical to the committed lockfile; then install frozen.
+  const committedLock = readFileSync(join(tmp, 'pnpm-lock.yaml'), 'utf8');
   pinInternalTarballs(tmp, found);
-  r = run('install internal tarballs (file:)', 'corepack pnpm install --no-frozen-lockfile', tmp);
+  r = run('resolve internal tarballs (lockfile only)', 'corepack pnpm install --lockfile-only --no-frozen-lockfile', tmp);
+  if (!r.ok) return fail('resolve-internal', r.output);
+  const drift = diffExternal(committedLock, readFileSync(join(tmp, 'pnpm-lock.yaml'), 'utf8'));
+  if (drift.added.length || drift.removed.length) {
+    for (const p of drift.added) console.log(`external package not in the committed lockfile: ${p}`);
+    for (const p of drift.removed) console.log(`external package missing from the final lockfile: ${p}`);
+    console.log('\nFAILURE-CLASS: external-drift (step: closed-world)');
+    return 1;
+  }
+  console.log('closed world: external packages identical to the committed lockfile');
+  r = run('install internal tarballs (frozen)', 'corepack pnpm install --frozen-lockfile', tmp);
   if (!r.ok) return fail('install-internal', r.output);
 
   // 3. checks on the final installed tree (top level and pnpm virtual store)
@@ -121,7 +137,7 @@ function execute(args, entry, found, tmp) {
     console.log('FAILURE-CLASS: other (step: other-framework-check)');
     return 1;
   }
-  const violations = checkInstalledLicenses(tmp, Object.keys(found));
+  const violations = checkInstalledLicenses(tmp);
   if (violations.length) {
     for (const v of violations) console.log(`license outside allowlist: ${v.name}@${v.versions.join(',')} (${v.license})`);
     console.log('FAILURE-CLASS: other (step: licenses)');

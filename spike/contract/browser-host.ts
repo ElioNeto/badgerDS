@@ -1,6 +1,7 @@
 // Host over a real browser (Vitest browser mode, Playwright provider). Used by the clean consumers
 // only; the contract tests never import this file. Keys are sent by the browser itself.
 import { userEvent } from 'vitest/browser';
+import { anyVisible, parentOf, type NodeLike, type VisibilityEnv } from './visibility';
 import type { FormModelState, FormState, Host, MountOptions } from './scenarios';
 
 /** What a framework harness returns after mounting a fixture into the container. */
@@ -21,33 +22,19 @@ function byId(id: string): HTMLElement {
   return el;
 }
 
-/** First match in the document, looking through open shadow roots. */
-function deepQuery(selector: string, root: Document | ShadowRoot = document): HTMLElement | null {
-  const direct = root.querySelector<HTMLElement>(selector);
-  if (direct) return direct;
+/** Every match in the document, looking through open shadow roots. */
+function deepQueryAll(selector: string, root: Document | ShadowRoot = document): HTMLElement[] {
+  const found = [...root.querySelectorAll<HTMLElement>(selector)];
   for (const el of root.querySelectorAll<HTMLElement>('*')) {
-    if (el.shadowRoot) {
-      const found = deepQuery(selector, el.shadowRoot);
-      if (found) return found;
-    }
+    if (el.shadowRoot) found.push(...deepQueryAll(selector, el.shadowRoot));
   }
-  return null;
+  return found;
 }
 
-/** Parent in the flat tree: slot, then DOM parent, then shadow host. */
-function parentOf(node: Node): Node | null {
-  return (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null;
-}
-
-/** Effective visibility: exists, no hidden or aria-hidden up the tree, and actually rendered. */
-function isVisible(el: HTMLElement | null): boolean {
-  if (!el) return false;
-  for (let node: Node | null = el; node; node = parentOf(node)) {
-    if (node instanceof HTMLElement && (node.hidden || node.hasAttribute('aria-hidden'))) return false;
-  }
-  const style = getComputedStyle(el);
-  return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
-}
+const domEnv: VisibilityEnv<HTMLElement> = {
+  computedStyle: (el) => getComputedStyle(el),
+  rectCount: (el) => el.getClientRects().length,
+};
 
 function deepActiveElement(): Element | null {
   let active: Element | null = document.activeElement;
@@ -56,8 +43,8 @@ function deepActiveElement(): Element | null {
 }
 
 function containsDeep(container: Element, target: Element | null): boolean {
-  for (let node: Node | null = target; node; node = parentOf(node)) {
-    if (node === container) return true;
+  for (let node: NodeLike | null = target as NodeLike | null; node; node = parentOf(node)) {
+    if (node === (container as NodeLike)) return true;
   }
   return false;
 }
@@ -109,12 +96,10 @@ export function createDomHost(mountFn: MountFn): DomHost {
         },
         form: mounted.form(),
         ui: {
-          dialogVisible: isVisible(deepQuery(DIALOG)),
-          focusInDialog: (() => {
-            const dialog = deepQuery(DIALOG);
-            return !!dialog && containsDeep(dialog, deepActiveElement());
-          })(),
-          tooltipVisible: isVisible(deepQuery(TOOLTIP)),
+          // any matching occurrence counts: the first one may be a hidden template or stale copy
+          dialogVisible: anyVisible(deepQueryAll(DIALOG), domEnv),
+          focusInDialog: deepQueryAll(DIALOG).some((d) => anyVisible([d], domEnv) && containsDeep(d, deepActiveElement())),
+          tooltipVisible: anyVisible(deepQueryAll(TOOLTIP), domEnv),
         },
       };
     },

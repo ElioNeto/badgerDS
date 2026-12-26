@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { findViolations } from '../../scripts/check-licenses.mjs';
+import { diffExternal, externalPackages } from './closed-world.mjs';
 import { isInside } from './contain.mjs';
+import { checkInstalledLicenses } from './license-check.mjs';
 import { pinInternalTarballs } from './install-internal.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +59,102 @@ describe('consumer runner', () => {
       expect(lock, fw).not.toMatch(/(specifier|version|tarball): *'?file:/);
     }
   });
+});
+
+describe('closed world for external dependencies', () => {
+  const lockOf = (fw: string) => readFileSync(join(here, fw, 'pnpm-lock.yaml'), 'utf8');
+  const map = JSON.parse(readFileSync(join(here, '..', 'package-map.json'), 'utf8'));
+
+  it('resolves every external dependency of the internal packages in each consumer lockfile', () => {
+    const external = new Map<string, string>();
+    for (const pkg of Object.values<any>(map.packages)) {
+      for (const [name, range] of Object.entries<string>(pkg.dependencies)) if (!map.packages[name]) external.set(name, range);
+    }
+    expect([...external.keys()]).toContain('lit');
+    for (const fw of ['react', 'angular']) {
+      const pkg = JSON.parse(readFileSync(join(here, fw, 'package.json'), 'utf8'));
+      const locked = externalPackages(lockOf(fw));
+      for (const [name, version] of external) {
+        expect(pkg.dependencies[name], `${fw} ${name}`).toBe(version);
+        expect(locked.has(`${name}@${version}`), `${fw} lock ${name}@${version}`).toBe(true);
+      }
+    }
+  });
+
+  it('parses name@version from packages, ignoring file: entries and snapshots', () => {
+    const lock = [
+      'lockfileVersion: 1',
+      'packages:',
+      '',
+      "  '@scope/a@1.0.0':",
+      '    resolution: {integrity: x}',
+      '  lit@3.3.3:',
+      '    resolution: {integrity: y}',
+      '  spike-x-core@file:../t/spike-x-core-1.0.0.tgz:',
+      '    resolution: {tarball: file:../t/spike-x-core-1.0.0.tgz}',
+      'snapshots:',
+      '  ghost@9.9.9: {}',
+      '',
+    ].join('\n');
+    expect([...externalPackages(lock)].sort()).toEqual(['@scope/a@1.0.0', 'lit@3.3.3']);
+  });
+
+  it('fails when an internal tarball brings a new or changed external package', () => {
+    const committed = 'packages:\n  lit@3.3.3:\n    resolution: {integrity: y}\n';
+    expect(diffExternal(committed, committed)).toEqual({ added: [], removed: [] });
+    const extra = `${committed}  left-pad@1.3.0:\n    resolution: {integrity: z}\n`;
+    expect(diffExternal(committed, extra)).toEqual({ added: ['left-pad@1.3.0'], removed: [] });
+    const changed = 'packages:\n  lit@3.3.4:\n    resolution: {integrity: y}\n';
+    expect(diffExternal(committed, changed)).toEqual({ added: ['lit@3.3.4'], removed: ['lit@3.3.3'] });
+  });
+});
+
+describe('license gate covers internal packages', () => {
+  const pkgs = JSON.parse(readFileSync(join(here, '..', 'package-map.json'), 'utf8')).packages;
+  const allowlist = JSON.parse(readFileSync(join(here, '..', '..', '.license-allowlist.json'), 'utf8'));
+
+  it('declares MIT for every spike package in the map', () => {
+    for (const [name, pkg] of Object.entries<any>(pkgs)) expect(pkg.license, name).toBe('MIT');
+  });
+
+  it('flags an internal package with CC-BY-4.0 (the caniuse-lite exception is exact by name)', () => {
+    const v = findViolations(
+      { 'CC-BY-4.0': [{ name: 'spike-a-lit', versions: ['1.0.0'] }] },
+      allowlist.allowed,
+      allowlist.exceptions,
+      allowlist.packageExceptions,
+    );
+    expect(v).toEqual([{ name: 'spike-a-lit', versions: ['1.0.0'], license: 'CC-BY-4.0' }]);
+  });
+
+  it('flags it in a really installed tree, with no skip of internal names', () => {
+    const base = mkdtempSync(join(tmpdir(), 'badgerds-lic-'));
+    try {
+      const src = join(base, 'src');
+      mkdirSync(src, { recursive: true });
+      writeFileSync(join(src, 'package.json'), JSON.stringify({ name: 'spike-x-core', version: '1.0.0', license: 'CC-BY-4.0', main: 'index.js' }));
+      writeFileSync(join(src, 'index.js'), 'module.exports = {};\n');
+      const out = join(base, 'tarballs');
+      mkdirSync(out);
+      const packed = spawnSync('npm pack --silent --pack-destination ' + JSON.stringify(out), { cwd: src, shell: true, encoding: 'utf8' });
+      expect(packed.status, packed.stderr).toBe(0);
+      const dir = join(base, 'consumer');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'c', private: true, version: '0.0.0', packageManager: 'pnpm@12.31.0' }));
+      writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'allowBuilds:\n  esbuild: false\n');
+      pinInternalTarballs(dir, { 'spike-x-core': join(out, 'spike-x-core-1.0.0.tgz') });
+      const r = spawnSync('corepack pnpm install --no-frozen-lockfile', {
+        cwd: dir,
+        shell: true,
+        encoding: 'utf8',
+        env: { ...process.env, CI: '1', npm_config_registry: 'http://127.0.0.1:9/' },
+      });
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(checkInstalledLicenses(dir)).toEqual([expect.objectContaining({ name: 'spike-x-core', license: 'CC-BY-4.0' })]);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 60000);
 });
 
 describe('internal packages resolve from local tarballs only', () => {

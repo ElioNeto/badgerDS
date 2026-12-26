@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.31.0",
   "dependencies": {
+    "lit": "3.3.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
