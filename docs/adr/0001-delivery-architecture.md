@@ -214,7 +214,8 @@ Registro da Tarefa 11, com data de cada observação. Só evidência sanitizada:
 dado pessoal ou caminho local. As observações do GitHub foram feitas pelo controlador em
 2026-12-27 e são registradas como observadas; o que for escolha de projeto, e não medição, vem
 dito como tal. O `terms.yml` roda só por `workflow_dispatch` a partir de `main`, sobre um SHA
-candidato (o scanner vem de `main`; o SHA é lido como dado).
+candidato (o scanner vem de `main`; o SHA é lido como dado). Em cada pull request, a varredura de
+termos passa a ser o job `guard-terms` do `guards.yml` (ver "Bootstrap das guardas de CI").
 
 ### Plano do GitHub e proteção de `main` (2026-12-27)
 
@@ -226,9 +227,10 @@ candidato (o scanner vem de `main`; o SHA é lido como dado).
 - O repositório `badgerDS` passou a ser um repositório novo, sem o histórico antigo (ver abaixo),
   e ficou público. Proteção aplicada a `main`: pull request obrigatório com **0 aprovações**
   (o autor não aprova o próprio pull request, então as aprovações ficam em 0 enquanto houver um
-  único mantenedor; este raciocínio é escolha de projeto, não medição), **12 checks obrigatórios**
+  único mantenedor; este raciocínio é escolha de projeto, não medição), **13 checks obrigatórios**
   (`lint`, `typecheck`, `test`, `visual`, `audit`, `osv`, `licenses`, `gitleaks`, `identity`,
-  `tokens` em ubuntu-24.04 e em windows-2025, e `tokens-compare`), `enforce_admins` ligado,
+  `changesets`, `tokens (ubuntu-24.04)`, `tokens (windows-2025)` e `tokens-compare`; a versão
+  anterior deste registro listava 12 e omitia `changesets`), `enforce_admins` ligado,
   force push e exclusão bloqueados. O SonarCloud (integração da conta, fora do `ci.yml`) não é
   obrigatório.
 - A proteção foi aplicada a pedido do autor em 2026-12-27.
@@ -258,6 +260,28 @@ O segredo `TERMS_LIST` foi criado a partir da lista local do autor (nunca impres
 `2042a0b0c5ebfd6adb8d45879cd1428471cb1203` concluiu com sucesso (execução 52161214166, workflow
 `terms`). Isto cobre a varredura de termos sobre esse SHA; as varreduras sobre o digest do tarball
 npm e do build do Storybook (item 3) ainda não existem.
+
+Em 2026-12-27 o segredo `TERMS_LIST` passou a ser segredo do environment `terms` do GitHub,
+restrito ao branch `main`; o `terms.yml` e o job `guard-terms` declaram `environment: terms`. O
+segredo de mesmo nome no nível do repositório ainda existe e será apagado depois que a mudança que
+declara o environment entrar em `main` (antes disso, o `terms.yml` de `main` ainda lê o segredo do
+repositório).
+
+### Varredura de segredos do GitHub (2026-12-27)
+
+A varredura de segredos (secret scanning) e a proteção de push (push protection) do GitHub foram
+habilitadas no repositório em 2026-12-27. Complementam, sem substituir, o gitleaks local
+(`pre-push`) e o de CI.
+
+### Achado: o pull request podia redefinir as guardas (2026-12-27)
+
+Duas revisões de segurança independentes do SHA `60b0575` chegaram ao mesmo achado. No gatilho
+`pull_request` do `ci.yml`, a **definição** do workflow vem do próprio pull request, embora o
+script, a política e a configuração do gitleaks venham da base confiável. Um pull request podia
+editar o `ci.yml` e fazer os jobs `identity` e `gitleaks` passarem no vazio (por exemplo
+`run: exit 0` ou `if: false`); com 0 aprovações obrigatórias, o merge passaria. Além disso, a
+varredura de termos não era check obrigatório e o segredo `TERMS_LIST` era segredo do repositório
+inteiro. A decisão do autor e o novo desenho estão em "Bootstrap das guardas de CI".
 
 ### Barreira de promoção (item 1, Tarefa 11 passo 4, 2026-12-27)
 
@@ -363,6 +387,56 @@ group ou SHA anterior de `main`), e leem a revisão avaliada só como objetos gi
 as guardas (`trusted base has no guard; bootstrap required`) e não existe base independente,
 que é o push que cria `main` (`before` zerado; `no independent trusted base`). Os testes
 `scripts/ci-guard.test.mjs` executam esses dois passos.
+
+### Guardas avaliadas a partir de `main` (`guards.yml`, decisão do autor em 2026-12-27)
+
+Achado (ver "Evidências externas"): no gatilho `pull_request` a definição do workflow vem do pull
+request, que podia neutralizar os jobs `identity` e `gitleaks` editando o `ci.yml`. Decisão do
+autor: um workflow novo, `.github/workflows/guards.yml`, com gatilho único `pull_request_target`
+(tipos `opened`, `synchronize`, `reopened`, `ready_for_review`, base `main`), cuja definição o
+GitHub sempre lê de `main`. Ele tem três jobs, que serão os checks obrigatórios:
+`guard-identity`, `guard-gitleaks` e `guard-terms`. Os nomes não repetem `identity`, `gitleaks`
+nem `terms`, porque dois workflows publicando o mesmo nome de check tornam ambígua a resolução do
+check obrigatório.
+
+Modelo de confiança do `guards.yml`:
+
+- O único checkout (`trusted/`) é a base do pull request, fixada em
+  `github.event.pull_request.base.sha`, com `persist-credentials: false`. Script, política,
+  configuração do gitleaks e scanner de termos vêm dela. Um pull request que altere
+  `scripts/check-identity.mjs`, `.identity-policy.json`, `scripts/gitleaks/*`,
+  `scripts/scan-terms.mjs` ou o próprio `guards.yml` é julgado pelas versões da base.
+- O pull request entra só como **dado**: seus commits são buscados (`refs/pull/N/head` e a base)
+  num repositório git nu fora do workspace, sem checkout, sem executar nada do pull request e sem
+  gerenciador de pacotes. Os scripts da base o inspecionam por `git log` e `git diff-tree`. O
+  intervalo avaliado é `merge-base(base, cabeça)..cabeça`, com a cabeça igual ao SHA do evento.
+- Valores de `github.event` chegam ao shell só por `env:` e são validados antes do uso (número do
+  pull request; SHAs de 40 hexadecimais). `permissions: {}` no topo e `contents: read` em cada job.
+  Actions fixadas por SHA (as mesmas do `ci.yml`).
+- `guard-identity` e `guard-gitleaks` repetem a lógica dos jobs do `ci.yml`, inclusive a mensagem
+  de falha fechada (`trusted base has no guard; bootstrap required`). O gitleaks usa o binário
+  fixado com sha256 conferido, a configuração e as exclusões da base, ignora `gitleaks:allow`, e a
+  fonte é o repositório nu, que não tem árvore (nenhum `.gitleaksignore` do pull request é lido).
+- `guard-terms` declara `environment: terms`. A lista vem do segredo do environment, é gravada em
+  `$RUNNER_TEMP` com `umask 077` (segredo ausente ou vazio falha fechado) e apagada no fim. O
+  scanner da base varre as mensagens, autores e diffs do intervalo e a árvore da cabeça, gravada
+  como blobs soltos nomeados pelo próprio SHA (sem caminhos do pull request e sem seguir link
+  simbólico). A saída é só `PASS`/`FAIL` e a contagem, nunca o termo, o trecho ou o arquivo.
+- Risco que fica: a contagem e o resultado de `guard-terms` ficam visíveis a quem abre o pull
+  request, o que permite testar palavras candidatas contra a lista; o conteúdo dela nunca é
+  impresso.
+
+O `terms.yml` manual continua, para SHAs candidatos fora de pull request (objeto de merge, SHA
+promovido).
+
+Bootstrap desta troca (ovo e galinha): `pull_request_target` executa a definição de `main`, então
+o `guards.yml` só passa a valer depois de entrar em `main`. O pull request que o introduz é julgado
+pelos jobs `identity` e `gitleaks` do `ci.yml`, que ficam inalterados nele. Se os checks
+obrigatórios fossem trocados antes do merge, esse pull request esperaria checks que ainda não
+podem rodar. Por isso a sequência é: (1) merge do pull request que cria o `guards.yml`; (2) num
+passo seguinte, troca dos checks obrigatórios `identity` e `gitleaks` por `guard-identity`,
+`guard-gitleaks` e `guard-terms`, e remoção dos jobs `identity` e `gitleaks` do evento de pull
+request do `ci.yml`; (3) exclusão do segredo `TERMS_LIST` do nível do repositório.
 
 `terms.yml` só roda a partir de `main` e carrega o scanner dessa revisão; hoje `main` não tem o
 workflow nem o scanner, então ele não pode ser o primeiro portão. Sequência de bootstrap (decisão
