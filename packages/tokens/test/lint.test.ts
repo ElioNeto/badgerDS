@@ -90,6 +90,88 @@ describe('literal-color lint', () => {
     expect(findLiteralColors('.a { color: red;', 'css')[0]?.match).toMatch(/^unparsable css/);
   });
 
+  describe('round 3: ordinary code', () => {
+    const found = (source: string, kind?: 'css' | 'html' | 'tsx') => findLiteralColors(source, kind).map((f) => `${f.line}:${f.match}`);
+
+    it('inline CSS recovers like a browser: a bad declaration does not hide the valid ones', () => {
+      expect(found('<p style="color:red; bogus; padding:0">x</p>', 'html')).toEqual(['1:red']);
+      expect(found('export const a = <p style="color:red; bogus; padding:0" />;', 'tsx')).toEqual(['1:red']);
+      expect(found("el.style.cssText = 'padding:0; bogus; background: #fff';", 'tsx')).toEqual(['1:#fff']);
+      expect(found('<p style="bogus; color: tomato">x</p>', 'html')).toEqual(['1:tomato']);
+    });
+
+    it('template literals: static branches, mixin interpolations, untagged stylesheets and multiline source lines', () => {
+      expect(found("export const a = css`color: ${ok ? 'red' : 'blue'};`;", 'tsx')).toEqual(['1:red', '1:blue']);
+      expect(found('export const a = css`\n  ${mixin}\n  color: red;\n`;', 'tsx')).toEqual(['3:red']);
+      expect(found("styleEl.textContent = '.a { color: red; }';", 'tsx')).toEqual(['1:red']);
+      expect(found("sheet.replaceSync('.a { COLOR: #fff }');", 'tsx')).toEqual(['1:#fff']);
+      expect(found("style.innerHTML = `.a { background: rgb(0 0 0); }`;", 'tsx')).toEqual(['1:rgb(0 0 0)']);
+      expect(found("export const a = css`\n  ${[\n    'x',\n    'y',\n  ].join('')}\n  color: red;\n`;", 'tsx')).toEqual(['6:red']);
+    });
+
+    it('custom properties and CSSOM: --x in style objects, setProperty, cssText in any case', () => {
+      expect(found("export const a = { '--accent': 'red' };", 'tsx')).toEqual(['1:red']);
+      expect(found("export const a = <p style={{ ['--accent']: '#fff' }} />;", 'tsx')).toEqual(['1:#fff']);
+      expect(found("el.style.setProperty('--accent', 'red');", 'tsx')).toEqual(['1:red']);
+      expect(found("el.style.cssText = 'COLOR: RED';", 'tsx')).toEqual(['1:RED']);
+      expect(found("el.style['css-text'] = 'color: red';", 'tsx')).toEqual(['1:red']);
+      expect(found("el.style.CSSTEXT = 'color: red';", 'tsx')).toEqual(['1:red']);
+      expect(found("export const a = { '--gap': '4px', '--accent': 'var(--x)' };", 'tsx')).toEqual([]);
+    });
+
+    it('known non-color contexts are not read: href/src/srcSet/action/poster, selectors, ids, URLs and data URIs', () => {
+      const source = [
+        'export const a = <a href="#abcdef" />;',
+        'export const b = <img src="#abcdef" srcSet="color: red" poster="#abcdef" />;',
+        'export const c = <form action="#abcdef" />;',
+        "export const d = [document.querySelector('#abcdef'), document.querySelectorAll('#abcdef'), el.matches('#abcdef'), el.closest('#abcdef'), document.getElementById('#abcdef')];",
+        "export const e = new URL('#abcdef', base);",
+        "export const f = 'data:image/svg+xml;utf8,<svg fill=\"red\" stroke=\"#abcdef\"/>';",
+        "export const g = 'see data:image/png;base64,AAA=#abcdef';",
+        'export const h = <a href={`#abcdef`} />;',
+      ].join('\n');
+      expect(found(source, 'tsx')).toEqual([]);
+    });
+
+    it('relative color with ONLY literal output channels paints a fixed color; reference channels are fine', () => {
+      for (const fn of ['rgb(from var(--brand) 255 0 0)', 'hsl(from var(--b) 10 20% 30%)', 'hwb(from var(--b) 10 20% 30%)', 'lab(from var(--b) 50 10 10)', 'lch(from var(--b) 50 10 10)', 'oklab(from var(--b) 0.5 0.1 0.1)', 'oklch(from var(--b) 0.5 0.1 20)', 'color(from var(--b) srgb 1 0 0)', 'rgb(from var(--brand) none none none)']) {
+        expect(found(`.a { color: ${fn}; }`, 'css'), fn).toEqual([`1:${fn}`]);
+      }
+      for (const fn of ['rgb(from var(--brand) r g b)', 'rgb(from var(--brand) r g 0)', 'hsl(from var(--b) h s calc(l * 0.5))', 'color(from var(--b) srgb r g b)', 'rgb(from var(--brand) r g b / 50%)', 'lab(from var(--b) l a b)']) {
+        expect(found(`.a { color: ${fn}; }`, 'css'), fn).toEqual([]);
+      }
+    });
+
+    it('one-argument API: a JSX snippet is TSX, plain markup and <style> stay HTML', () => {
+      expect(found("<svg fill={'red'} />")).toEqual(['1:red']);
+      expect(found("<p style={{ color: '#fff' }}>x</p>")).toEqual(['1:#fff']);
+      expect(found('<p style="color:#fff">x</p>')).toEqual(['1:#fff']);
+      expect(found('<style>.a { color: red }</style>')).toEqual(['1:red']);
+      expect(found('<div>\n  <svg fill={cond ? "red" : "blue"} />\n</div>')).toEqual(['2:red', '2:blue']);
+      expect(found('<p>Alert color: red {x}</p>')).toEqual([]);
+    });
+
+    it('paths are compared as path components, not as a rewritten string', () => {
+      // on POSIX a backslash is an ordinary character of a file name
+      expect(isAllowedPath('packages/tokens/src/tokens\\button.css', { windows: false })).toBe(false);
+      expect(isAllowedPath(['packages', 'tokens', 'src', 'tokens\\button.css'])).toBe(false);
+      expect(isAllowedPath(['packages', 'tokens', 'src', 'tokens', 'x.css'])).toBe(true);
+      // on Windows it is a separator
+      expect(isAllowedPath('packages\\tokens\\src\\tokens\\x.css', { windows: true })).toBe(true);
+      expect(isAllowedPath('packages\\tokens\\src\\tokens\\..\\..\\..\\ui\\x.css', { windows: true })).toBe(false);
+      expect(isAllowedPath('packages/tokens/dist/x.css', { windows: false })).toBe(true);
+      // the walker passes segments, so a real file named `tokens\\button.css` (POSIX) is linted on every platform
+      const root = tempDir('lint-paths-');
+      mkdirSync(join(root, 'packages', 'tokens', 'src'), { recursive: true });
+      try {
+        writeFileSync(join(root, 'packages', 'tokens', 'src', 'tokens\\button.css'), '.a { color: red; }\n');
+      } catch {
+        return; // Windows cannot create a file with a backslash in its name
+      }
+      expect(lintTree(root, ['packages']).map((f) => f.match)).toEqual(['red']);
+    });
+  });
+
   // Deterministic property-style test (fixed seed): known-good constructs never flag; a literal color put into
   // any style context always flags.
   describe('generative (seed 20261227)', () => {
@@ -116,21 +198,27 @@ describe('literal-color lint', () => {
       }
     });
 
-    it('a literal color inserted in any style context among allowed constructs is always flagged', () => {
-      const next = rng(7);
+    // what the lint reports for each inserted literal (a relative color reports its literal operand)
+    const reported = (literal: string): string => (literal === 'rgb(from red r g b)' ? 'red' : literal === 'rgb(from var(--c, navy) r g b)' ? 'navy' : literal);
+
+    it('a literal color inserted in any style context among allowed constructs is flagged, as that literal, on its line', () => {
+      const next = rng(20261227);
       const at = <T>(list: T[]): T => list[Math.floor(next() * list.length)]!;
+      const check = (kind: 'css' | 'tsx' | 'html', parts: string[], contextIndex: number, color: string) => {
+        const source = parts.join('\n');
+        const before = parts.slice(0, contextIndex).join('\n').length + (contextIndex > 0 ? 1 : 0);
+        const line = source.slice(0, before + parts[contextIndex]!.indexOf(color)).split('\n').length;
+        const hits = findLiteralColors(source, kind);
+        expect(hits.some((f) => f.line === line && f.match === reported(color)), `${kind} line ${line} ${color}: ${JSON.stringify(hits)}\n${source}`).toBe(true);
+      };
       for (let round = 0; round < 120; round += 1) {
         const color = at(literals);
-        const css = [at(goodCss), cssContexts[round % cssContexts.length]!(color), at(goodCss)].join('\n');
-        expect(findLiteralColors(css, 'css').length, `css: ${css}`).toBeGreaterThan(0);
-        const tsx = [at(goodTsx), tsxContexts[round % tsxContexts.length]!(color), at(goodTsx)].join('\n');
-        expect(findLiteralColors(tsx, 'tsx').length, `tsx: ${tsx}`).toBeGreaterThan(0);
-        const html = htmlContexts[round % htmlContexts.length]!(color);
-        expect(findLiteralColors(html, 'html').length, `html: ${html}`).toBeGreaterThan(0);
+        check('css', [at(goodCss), cssContexts[round % cssContexts.length]!(color), at(goodCss)], 1, color);
+        check('tsx', [at(goodTsx), tsxContexts[round % tsxContexts.length]!(color), at(goodTsx)], 1, color);
+        check('html', [htmlContexts[round % htmlContexts.length]!(color)], 0, color);
       }
     });
   });
-
   it('a color-mix of only tokens, system colors and keywords is allowed; one literal makes it a finding', () => {
     expect(findLiteralColors('.a { color: color-mix(in srgb, var(--a) 30%, var(--b)); }')).toEqual([]);
     expect(findLiteralColors('.a { color: color-mix(in oklab, currentColor, transparent); }')).toEqual([]);

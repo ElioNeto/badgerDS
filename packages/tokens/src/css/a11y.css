@@ -14,14 +14,19 @@
  *                    --bds-focus-room (focus offset + focus width) on every side of the control.
  *
  * The focus ring is an OUTLINE, offset by the focus offset: it is never inset (the offset is a gap that
- * exposes the adjacent surface) and never clippable (author decision, F1). What guarantees "never clippable"
- * is the supported composition: put the focusable control inside .bds-focus-room. The wrapper is transparent
- * (so the gap shows the surface behind it) and reserves --bds-focus-room = focus offset + focus width (4px) on
- * every side, so the outline always falls inside the wrapper's box and a clipping ancestor (overflow: hidden)
- * cannot cut it. A focusable control OUTSIDE this composition has no such guarantee: an ancestor with
- * overflow: hidden and less room will clip the ring. The browser tests prove the composition on the five
- * surfaces with the six state fills, using only this css.
- */
+ * exposes the adjacent surface) and never clippable (author decision, F1).
+ *
+ * SUPPORTED CONTRACT (exactly this, nothing more): put the focusable control inside `.bds-focus-room`.
+ *   - The wrapper is transparent, so the gap shows the surface behind it, and it reserves
+ *     --bds-focus-room = focus offset + focus width (4px) as its OWN padding on every side, so the outline always
+ *     falls inside the wrapper's box.
+ *   - The wrapper is the unit that must not be clipped. A clipping ancestor (overflow: hidden) must be at least as
+ *     large as the wrapper (for an 80px control: 88px). An ancestor smaller than the wrapper clips the ring and the
+ *     gap, and no class here can prevent that.
+ *   - A focusable control OUTSIDE this composition has no guarantee.
+ * The browser tests prove the composition on the five surfaces with the six state fills, using only this css, with
+ * a host exactly the size of the wrapper, and detect a host 2px smaller, a control without the wrapper, and an
+ * inset ring. */
 :root {
   --bds-motion-duration: 150ms;
   --bds-motion-easing: ease;

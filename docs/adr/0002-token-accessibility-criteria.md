@@ -54,7 +54,7 @@ limite foi alterado.
 O par azul e violeta foi verificado primeiro (acento `#0099ff` contra `account-switched` `#a78bfa`):
 visão normal 23,59; protanopia **0,66**; deuteranopia **5,59**; tritanopia 21,18. Sob protanopia os dois ficam
 praticamente iguais. A tabela completa de distâncias (visão normal e as três simulações, 21 pares) está no
-relatório da Tarefa 15 e é impressa pelo teste.
+relatório da Tarefa 15; o teste só a imprime com a variável de ambiente `COLORBLIND_TABLE=1` (por padrão não imprime nada).
 
 Margens estreitas, ainda acima do limite: awaiting-approval/denied em tritanopia (10,87), denied/limit-reached
 em deuteranopia (10,96) e limit-reached/done em deuteranopia (10,54).
@@ -106,7 +106,5 @@ A decisão do autor da F1 continua: o anel `focus.ring.on-state` (branco, 2px) n
 O que sustenta isso é uma composição suportada no CSS empacotado (`dist/a11y.css`): o controle focável fica dentro
 de `.bds-focus-room`, um invólucro transparente que reserva `--bds-focus-room` (deslocamento do foco + largura do
 foco, 4px) em todos os lados. O vão mostra a superfície atrás do invólucro e o contorno cai dentro da caixa do
-invólucro, então um ancestral com `overflow: hidden` não o corta. Fora dessa composição não há garantia. Os testes de
-navegador (`forced-colors.test.ts`) provam a composição nas cinco superfícies com os seis preenchimentos de estado,
-dentro de `overflow: hidden` e sem preenchimento adicionado pela fixture, e mantêm os testes negativos (sem a
-composição e com anel interno).
+invólucro. O contrato suportado é exatamente este: o invólucro é a unidade que não pode ser cortada e o espaço reservado é o próprio preenchimento (padding) dele; um ancestral com `overflow: hidden` precisa ser pelo menos do tamanho do invólucro (para um controle de 80px, 88px). Um ancestral menor que o invólucro corta o anel e o vão, e nada no CSS impede isso. Fora dessa composição não há garantia. Os testes de
+navegador (`forced-colors.test.ts`) provam a composição nas cinco superfícies com os seis preenchimentos de estado, sem preenchimento adicionado pela fixture, com um hospedeiro cortante exatamente do tamanho do invólucro (88 x 40), e detectam, com o mesmo predicado, um hospedeiro 2px menor, o controle sem o invólucro e o anel interno.

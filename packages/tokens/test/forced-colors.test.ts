@@ -257,6 +257,31 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
       await tight.close();
     });
 
+    // SUPPORTED CONTRACT, stated exactly (a11y.css comment, ADR-0002): the wrapper `.bds-focus-room` is the unit that
+    // must not be clipped, and the room it reserves is its OWN padding. A clipping ancestor must be at least as large
+    // as the wrapper (here 80px + 2 x 4px = 88px wide, 32px + 2 x 4px = 40px high); one smaller than the wrapper clips
+    // the ring and the gap. Nothing more is claimed.
+    it('a clipping host exactly the size of the wrapper (88 x 40) shows the full ring and gap on every side', async () => {
+      const want = expected('base', 'running');
+      const page = await open(supported('running').replace('SURFACE', 'base').replace('overflow:hidden', 'overflow:hidden;width:88px;height:40px'));
+      const size = await page.evaluate(() => {
+        const room = document.getElementById('room')!.getBoundingClientRect();
+        return { width: room.width, height: room.height };
+      });
+      expect(size).toEqual({ width: 88, height: 40 });
+      expect(ringIsExposed(await focusAndProbe(page), want)).toBe(true);
+      await page.close();
+    });
+
+    it('negative: a clipping host smaller than the wrapper (86 wide, or 38 high) is detected by the same predicate', async () => {
+      const want = expected('base', 'running');
+      for (const size of ['width:86px;height:40px', 'width:88px;height:38px']) {
+        const page = await open(supported('running').replace('SURFACE', 'base').replace('overflow:hidden', `overflow:hidden;${size}`));
+        expect(ringIsExposed(await focusAndProbe(page), want), size).toBe(false);
+        await page.close();
+      }
+    });
+
     it('negative: an inset ring (drawn over the control) is detected as well', async () => {
       const want = expected('base', 'running');
       const inset = await open(supported('running').replace('SURFACE', 'base'));

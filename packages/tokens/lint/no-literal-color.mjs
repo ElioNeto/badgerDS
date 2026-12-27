@@ -1,6 +1,19 @@
 // Literal-color lint. Product code takes every color from a token (var(--token)) or from a system
 // color; a color literal outside the token sources is a finding.
 //
+// THREAT MODEL. This lint catches ACCIDENTAL literal colors in product source of a single-maintainer project. It
+// is not a defence against deliberate obfuscation.
+//
+// KNOWN LIMITS (parked on purpose, outside that threat model; the CSS and TS paths real components use are covered):
+//   - HTML attribute character references are not decoded (`fill=&#x72;ed`, `color:&#35;abc`), and HTML text
+//     elements are not modelled (markup inside a textarea is read as markup).
+//   - CSS escapes inside an unquoted url( ... ) (`url(icon\(small.svg) red`) can end the URL early; a hash
+//     written with a CSS escape (`#\61bc`) is not read as a hex color.
+//   - A free-standing prose string that starts with a lower-case `color: red` is read as a declaration; a
+//     free-standing `'#add'` (3 or 4 hex digits) or bare named-color string is not read, because it is ambiguous
+//     without a style context.
+//   - Colors built at run time (string concatenation, values from variables) are not seen.
+//
 // This is a PARSER-based rule, not a pattern scan. Three real parsers read the sources:
 //
 //   CSS   postcss builds the stylesheet (rules, at-rules, declarations, comments) and a small CSS value
@@ -52,7 +65,7 @@
 // (node_modules is never walked.) lintTree() applies the rule to the .css, .ts, .tsx and .html files of the
 // given directories; a CSS file that postcss cannot parse is itself a finding (the lint fails closed).
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { join, sep } from 'node:path';
 import postcss from 'postcss';
 import ts from 'typescript';
 
@@ -76,6 +89,7 @@ const namedColors = new Set(
   ).split(' '),
 );
 
+const colorSpaceNames = new Set(['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz', 'xyz-d50', 'xyz-d65']);
 const colorFunctions = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color']);
 /** Functions whose arguments are colors wherever they are written. */
 const colorArgumentFunctions = /gradient$|^(?:light-dark|drop-shadow|color-contrast)$/;
@@ -304,8 +318,13 @@ function scanFunction(fn, named, out) {
   } else if (colorFunctions.has(name)) {
     const first = args[0];
     if (first?.type === 'ident' && first.name === 'from') {
-      // relative color: the color comes from the operand, which is examined (named colors count there)
-      if (args[1]) scanNodes([args[1]], true, out);
+      // Relative color. Rule: if every OUTPUT channel (before the alpha) is a non-reference number or `none`, the
+      // color is a fixed literal whatever the origin is (rgb(from var(--brand) 255 0 0)); otherwise the color comes
+      // from the origin (channel keywords r g b / h s l / ..., or calc() over them), so only the origin is
+      // examined (named colors count there).
+      const outputs = (splitOn(args.slice(2), 'slash')[0] ?? []).filter((node) => !(node.type === 'ident' && colorSpaceNames.has(node.name ?? '')));
+      if (outputs.length > 0 && outputs.every((node) => node.type === 'num' || (node.type === 'ident' && node.name === 'none'))) out.push(fn);
+      else if (args[1]) scanNodes([args[1]], true, out);
     } else if (channelsAreLiteral(args)) out.push(fn);
   } else if (name === 'color-mix') {
     /** @type {{ start: number; end: number }[]} */
@@ -336,14 +355,46 @@ function scanValue(raw, named) {
 /** @typedef {{ index: number; match: string }} Found */
 
 /**
+ * Splits a declaration list on top-level `;` (outside strings, parentheses and comments).
+ * @param {string} text
+ * @returns {{ start: number; text: string }[]}
+ */
+function splitStatements(text) {
+  /** @type {{ start: number; text: string }[]} */
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      i += 1;
+      while (i < text.length && text[i] !== c) i += text[i] === '\\' ? 2 : 1;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (c === '(') depth += 1;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ';' && depth === 0) {
+      parts.push({ start, text: text.slice(start, i) });
+      start = i + 1;
+    }
+  }
+  parts.push({ start, text: text.slice(start) });
+  return parts;
+}
+
+/**
  * Reads a stylesheet, or (wrapped) a list of declarations such as a style attribute, with postcss.
- * `base` is the offset of `css` in the original source.
+ * `base` is the offset of `css` in the original source. A stylesheet that does not parse is a finding. A
+ * declaration list that does not parse is read declaration by declaration, like a browser recovers: the
+ * valid declarations are kept and the invalid ones are dropped.
  * @param {string} css
  * @param {number} base
  * @param {boolean} wrapped
+ * @param {boolean} [recover]
  * @returns {Found[]}
  */
-function analyzeCss(css, base, wrapped) {
+function analyzeCss(css, base, wrapped, recover = true) {
   const prefix = wrapped ? 'a{' : '';
   const source = `${prefix}${css}${wrapped ? '\n}' : ''}`;
   /** @type {postcss.Root} */
@@ -351,7 +402,8 @@ function analyzeCss(css, base, wrapped) {
   try {
     root = postcss.parse(source);
   } catch (error) {
-    return wrapped ? [] : [{ index: base, match: `unparsable css: ${/** @type {{ reason?: string }} */ (error).reason ?? 'syntax error'}` }];
+    if (!wrapped) return [{ index: base, match: `unparsable css: ${/** @type {{ reason?: string }} */ (error).reason ?? 'syntax error'}` }];
+    return recover ? splitStatements(css).flatMap((part) => analyzeCss(part.text, base + part.start, true, false)) : [];
   }
   const lineStarts = [0];
   for (let i = 0; i < source.length; i += 1) if (source[i] === '\n') lineStarts.push(i + 1);
@@ -380,28 +432,30 @@ const looksLikeDeclarations = (text) => /^\s*(?:--[\w-]+|[a-z][a-z-]*)\s*:/.test
 /** The tag of a template literal is a CSS tag. @param {string} tag */
 const isCssTag = (tag) => /^(?:css|keyframes|createGlobalStyle|injectGlobal|styled\b[\s\S]*|[\s\S]*\.(?:attrs|withConfig)\([\s\S]*\))$/.test(tag);
 
+/** Calls whose string argument is a selector, an id or a URL, never a color. */
+const nonColorCalls = new Set(['querySelector', 'querySelectorAll', 'matches', 'closest', 'getElementById', 'getElementsByClassName', 'getElementsByName']);
+
+/** @typedef {{ text: string; map: (index: number) => number }} StaticText text and a map from an index in `text` to an offset in the source */
+
 /**
- * Static text of an expression and where it starts: string and template literals (static interpolations are
- * expanded, other interpolations read as an unknown word), through conditionals, parentheses, assertions and
- * `||`, `??`, `&&`.
+ * Static texts of an expression: string and template literals (a template gives one variant per static
+ * branch of its interpolations, so `${ok ? 'red' : 'blue'}` reads both; a non-static interpolation reads as a
+ * placeholder), through conditionals, parentheses, assertions and `||`, `??`, `&&`. Each text carries a map
+ * from its indexes back to source offsets (so the reported line is right after multiline substitutions).
  * @param {ts.Node | undefined} expression
- * @returns {{ text: string; start: number }[]}
+ * @returns {StaticText[]}
  */
 function staticTexts(expression) {
-  /** @type {{ text: string; start: number }[]} */
+  /** @type {StaticText[]} */
   const out = [];
   /** @param {ts.Node | undefined} node */
   const visit = (node) => {
     if (!node) return;
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) out.push({ text: node.text, start: node.getStart() + 1 });
-    else if (ts.isTemplateExpression(node)) {
-      let text = node.head.text;
-      for (const span of node.templateSpans) {
-        const inner = staticTexts(span.expression);
-        text += (inner.length === 1 ? inner[0]?.text : ts.isNumericLiteral(span.expression) ? span.expression.text : '__v__') + span.literal.text;
-      }
-      out.push({ text, start: node.getStart() + 1 });
-    } else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node) || ts.isJsxExpression(node)) visit(node.expression);
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      const start = node.getStart() + 1;
+      out.push({ text: node.text, map: (i) => start + i });
+    } else if (ts.isTemplateExpression(node)) out.push(...templateVariants(node));
+    else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node) || ts.isJsxExpression(node)) visit(node.expression);
     else if (ts.isConditionalExpression(node)) {
       visit(node.whenTrue);
       visit(node.whenFalse);
@@ -414,6 +468,59 @@ function staticTexts(expression) {
   return out;
 }
 
+/**
+ * The variants of a template with interpolations: one with the first static option of every interpolation, and
+ * one more for each further static option of an interpolation. A non-static interpolation becomes a comment
+ * where a statement can start (a mixin) and an unknown word inside a value.
+ * @param {ts.TemplateExpression} node
+ * @returns {StaticText[]}
+ */
+function templateVariants(node) {
+  const spans = node.templateSpans;
+  const options = spans.map((span) => {
+    const found = staticTexts(span.expression);
+    return found.length > 0 ? found : null;
+  });
+  /** @type {number[][]} */
+  const specs = [spans.map(() => 0)];
+  options.forEach((choices, i) => {
+    for (let k = 1; k < (choices?.length ?? 0) && specs.length < 16; k += 1) {
+      const spec = spans.map(() => 0);
+      spec[i] = k;
+      specs.push(spec);
+    }
+  });
+  return specs.map((spec) => {
+    /** @type {{ from: number; length: number; map: (index: number) => number }[]} */
+    const segments = [];
+    let text = '';
+    const add = (/** @type {string} */ piece, /** @type {(index: number) => number} */ map) => {
+      segments.push({ from: text.length, length: piece.length, map });
+      text += piece;
+    };
+    const headStart = node.head.getStart() + 1;
+    add(node.head.text, (i) => headStart + i);
+    spans.forEach((span, j) => {
+      const choice = options[j]?.[spec[j] ?? 0];
+      if (choice) add(choice.text, choice.map);
+      else {
+        const statement = /(?:^|[;{}])\s*$/.test(text);
+        const at = span.expression.getStart();
+        add(statement ? '/*x*/' : '__v__', () => at);
+      }
+      const literalStart = span.literal.getStart() + 1;
+      add(span.literal.text, (i) => literalStart + i);
+    });
+    return {
+      text,
+      map: (index) => {
+        const segment = [...segments].reverse().find((s) => s.from <= index) ?? segments[0];
+        return segment ? segment.map(Math.min(Math.max(index - segment.from, 0), segment.length)) : 0;
+      },
+    };
+  });
+}
+
 /** A static property key: identifier, string, number, or a computed key that is a string literal. @param {ts.Node} name @returns {string | null} */
 function keyName(name) {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name) || ts.isNumericLiteral(name)) return name.text;
@@ -422,6 +529,29 @@ function keyName(name) {
     if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) return inner.text;
   }
   return null;
+}
+
+/**
+ * Whether a string is read for the style it may hold when it stands alone. Strings that are selectors, ids,
+ * URLs, data URIs or the values of non-style JSX attributes (href, src, srcSet, action, poster, ...) are not.
+ * @param {ts.Node} node
+ * @param {string} text
+ */
+function isStandaloneStyleCandidate(node, text) {
+  if (/^\s*(?:data|https?|file|blob|mailto|tel|javascript):/i.test(text) || /\bdata:[\w/+.-]*[;,]/i.test(text)) return false;
+  /** @type {ts.Node} */
+  let current = node;
+  for (let parent = node.parent; parent; current = parent, parent = parent.parent) {
+    if (ts.isJsxAttribute(parent)) return false;
+    if (ts.isCallExpression(parent) && parent.arguments.includes(/** @type {ts.Expression} */ (current))) {
+      const callee = parent.expression;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : '';
+      return !nonColorCalls.has(name);
+    }
+    if (ts.isNewExpression(parent) && parent.arguments?.includes(/** @type {ts.Expression} */ (current))) return !(ts.isIdentifier(parent.expression) && parent.expression.text === 'URL');
+    if (!(ts.isParenthesizedExpression(parent) || ts.isJsxExpression(parent) || ts.isConditionalExpression(parent) || ts.isAsExpression(parent) || ts.isBinaryExpression(parent) || ts.isTemplateSpan(parent) || ts.isTemplateExpression(parent))) break;
+  }
+  return true;
 }
 
 /**
@@ -436,15 +566,21 @@ function analyzeScript(text, base, jsx) {
   /** @type {Found[]} */
   const found = [];
   /** A color value (the value of a color property or presentation attribute). */
-  const colorValue = (/** @type {string} */ value, /** @type {number} */ start, /** @type {boolean} */ named) => {
-    for (const hit of scanValue(value, named)) found.push({ index: base + start + hit.start, match: value.slice(hit.start, hit.end) });
+  const colorValue = (/** @type {StaticText} */ value) => {
+    for (const hit of scanValue(value.text, true)) found.push({ index: base + value.map(hit.start), match: value.text.slice(hit.start, hit.end) });
   };
-  const declarations = (/** @type {string} */ value, /** @type {number} */ start) => {
-    for (const hit of analyzeCss(value, base + start, true)) found.push(hit);
+  /** A style attribute, cssText or a CSS template: a list of declarations, read with error recovery. */
+  const declarations = (/** @type {StaticText} */ value) => {
+    for (const hit of analyzeCss(value.text, 0, true)) found.push({ index: base + value.map(hit.index), match: hit.match });
+  };
+  /** A complete stylesheet (style.textContent, CSSStyleSheet.replaceSync). */
+  const sheet = (/** @type {StaticText} */ value) => {
+    for (const hit of analyzeCss(value.text, 0, false)) found.push({ index: base + value.map(hit.index), match: hit.match });
   };
   const forProperty = (/** @type {string} */ property, /** @type {ts.Node | undefined} */ value) => {
-    if (property === 'style' || property === 'csstext') for (const { text: t, start } of staticTexts(value)) declarations(t, start);
-    else if (isColorProperty(property) || isPresentationAttribute(property)) for (const { text: t, start } of staticTexts(value)) colorValue(t, start, true);
+    const flat = property.replace(/-/g, '');
+    if (property === 'style' || flat === 'csstext') for (const item of staticTexts(value)) declarations(item);
+    else if (property.startsWith('--') || isColorProperty(property) || isPresentationAttribute(property)) for (const item of staticTexts(value)) colorValue(item);
   };
   /** @param {ts.Node} node */
   const visit = (node) => {
@@ -454,29 +590,36 @@ function analyzeScript(text, base, jsx) {
       const key = keyName(node.name);
       if (key !== null) forProperty(jsProperty(key), node.initializer);
     } else if (ts.isTaggedTemplateExpression(node)) {
-      if (isCssTag(node.tag.getText())) for (const { text: t, start } of staticTexts(node.template)) declarations(t, start);
+      if (isCssTag(node.tag.getText())) for (const item of staticTexts(node.template)) declarations(item);
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = node.left;
-      if ((ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left)) && /\bstyle\b/.test(left.expression.getText())) {
+      if (ts.isPropertyAccessExpression(left) && /^(?:textContent|innerHTML|innerText)$/.test(left.name.text) && /style|sheet|css/i.test(left.expression.getText())) {
+        for (const item of staticTexts(node.right)) sheet(item);
+      } else if ((ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left)) && /\bstyle\b/.test(left.expression.getText())) {
         const key = ts.isPropertyAccessExpression(left) ? left.name.text : keyName(left.argumentExpression);
         if (key !== null) forProperty(jsProperty(key), node.right);
       }
-    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ['setAttribute', 'setProperty'].includes(node.expression.name.text)) {
-      const [nameArg, valueArg] = node.arguments;
-      const key = nameArg ? keyName(nameArg) : null;
-      if (key !== null) forProperty(jsProperty(key), valueArg);
+    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const method = node.expression.name.text;
+      const [first, second] = node.arguments;
+      if (method === 'setAttribute' || method === 'setProperty') {
+        const key = first ? keyName(first) : null;
+        if (key !== null) forProperty(jsProperty(key), second);
+      } else if ((method === 'replaceSync' || method === 'replace') && /sheet|css|style/i.test(node.expression.expression.getText())) {
+        for (const item of staticTexts(first)) sheet(item);
+      }
     }
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
-      const parent = node.parent;
-      const tagged = parent && ts.isTaggedTemplateExpression(parent);
+      const tagged = node.parent && ts.isTaggedTemplateExpression(node.parent);
       if (!tagged) {
-        for (const { text: t, start } of staticTexts(node)) {
-          if (looksLikeDeclarations(t)) declarations(t, start);
+        for (const item of staticTexts(node)) {
+          if (!isStandaloneStyleCandidate(node, item.text)) continue;
+          if (looksLikeDeclarations(item.text)) declarations(item);
           else {
             // a string that is ENTIRELY a literal color: 6 or 8 digit hex, or a color function
-            const nodes = parseValue(t);
+            const nodes = parseValue(item.text);
             const only = nodes.length === 1 ? nodes[0] : undefined;
-            if (only && ((only.type === 'hash' && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(only.text)) || (only.type === 'func' && (colorFunctions.has(only.name ?? '') || only.name === 'color-mix')))) colorValue(t, start, true);
+            if (only && ((only.type === 'hash' && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(only.text)) || (only.type === 'func' && (colorFunctions.has(only.name ?? '') || only.name === 'color-mix')))) colorValue(item);
           }
         }
       }
@@ -555,7 +698,22 @@ function analyzeHtml(html) {
 
 /** Guesses the kind of an inline source (tests and snippets); files get theirs from the extension. @param {string} source @returns {Kind} */
 function detectKind(source) {
-  if (/^\s*</.test(source)) return 'html';
+  if (/^\s*</.test(source)) {
+    // a snippet with an expression container ({...}) that parses as JSX is TSX; plain markup and <style> stay HTML
+    if (source.includes('{')) {
+      const file = ts.createSourceFile('x.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      let container = false;
+      /** @param {ts.Node} node */
+      const walk = (node) => {
+        if (ts.isJsxExpression(node)) container = true;
+        ts.forEachChild(node, walk);
+      };
+      walk(file);
+      const diagnostics = /** @type {{ parseDiagnostics?: unknown[] }} */ (/** @type {unknown} */ (file)).parseDiagnostics ?? [];
+      if (container && diagnostics.length === 0) return 'tsx';
+    }
+    return 'html';
+  }
   if (/(?:^|[;\n])\s*(?:export|import|const|let|function|class)\s|=>/.test(source)) return 'tsx';
   return 'css';
 }
@@ -591,16 +749,28 @@ export function findLiteralColors(source, kind = detectKind(source)) {
 const allowedRoots = ['packages/tokens/src/tokens', 'packages/tokens/dist', 'packages/tokens/lint/fixtures', 'packages/tokens/test'];
 
 /**
- * Whether a path (posix or windows separators, relative to the repository root) is under an allowed root.
- * The match is on whole normalized segments: look-alikes (`packages/ui/src/dist/`, `src/tokens-extra/`), other
- * packages, absolute paths and any `..`, `.` or empty segment are rejected.
- * @param {string} path
+ * Whether a path is under an allowed root, compared by path COMPONENTS, never by a rewritten string. The path is
+ * an array of segments (what the walker passes, the same on every platform) or a string, split on `/` and, on
+ * Windows only (`windows`, by default the platform), on `\` too: on POSIX a backslash is an ordinary character of
+ * a file name, so `packages/tokens/src/tokens\button.css` is a file in `src/`, not in `src/tokens/`.
+ * Look-alikes (`packages/ui/src/dist/`, `src/tokens-extra/`), other packages, absolute paths and any `..`, `.`
+ * or empty segment are rejected.
+ * @param {string | string[]} path
+ * @param {{ windows?: boolean }} [options]
  */
-export function isAllowedPath(path) {
-  const p = path.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return false;
-  if (p.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
-  return allowedRoots.some((root) => p === root || p.startsWith(`${root}/`));
+export function isAllowedPath(path, { windows = sep === '\\' } = {}) {
+  /** @type {string[]} */
+  let segments;
+  if (typeof path === 'string') {
+    const p = windows ? path.replace(/\\/g, '/') : path;
+    if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return false;
+    segments = p.replace(/^\.\//, '').split('/');
+  } else segments = path;
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
+  return allowedRoots.some((root) => {
+    const parts = root.split('/');
+    return segments.length >= parts.length && parts.every((part, i) => segments[i] === part);
+  });
 }
 
 /** @type {Record<string, Kind>} */
@@ -608,6 +778,7 @@ export const lintedExtensions = { '.css': 'css', '.ts': 'ts', '.tsx': 'tsx', '.h
 
 /**
  * Lints every CSS, TS, TSX and HTML file under `dirs` (relative to `root`), skipping the allowed paths.
+ * The walker keeps each path as an array of segments (the entry names exactly as the file system returns them).
  * @param {string} root
  * @param {string[]} dirs
  * @returns {{ file: string; line: number; match: string }[]} findings, sorted by file (posix, relative to root) and line
@@ -615,12 +786,12 @@ export const lintedExtensions = { '.css': 'css', '.ts': 'ts', '.tsx': 'tsx', '.h
 export function lintTree(root, dirs) {
   /** @type {{ file: string; line: number; match: string }[]} */
   const findings = [];
-  /** @param {string} relative */
+  /** @param {string[]} relative */
   const walk = (relative) => {
-    const full = join(root, relative);
+    const full = join(root, ...relative);
     if (!existsSync(full)) return;
     for (const entry of readdirSync(full, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      const child = posix.join(relative.replace(/\\/g, '/'), entry.name);
+      const child = [...relative, entry.name];
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules' && entry.name !== '.git') walk(child);
         continue;
@@ -628,9 +799,10 @@ export function lintTree(root, dirs) {
       const extension = Object.keys(lintedExtensions).find((ext) => entry.name.endsWith(ext));
       if (!extension || entry.name.endsWith('.d.ts') || isAllowedPath(child)) continue;
       const kind = /** @type {Kind} */ (lintedExtensions[extension]);
-      for (const { line, match } of findLiteralColors(readFileSync(join(root, child), 'utf8'), kind)) findings.push({ file: child, line, match });
+      const file = child.join('/');
+      for (const { line, match } of findLiteralColors(readFileSync(join(root, ...child), 'utf8'), kind)) findings.push({ file, line, match });
     }
   };
-  for (const dir of dirs) walk(dir);
+  for (const dir of dirs) walk(dir.split('/').filter((segment) => segment !== ''));
   return findings;
 }
