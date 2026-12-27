@@ -237,6 +237,67 @@ describe('literal-color lint', () => {
     });
   });
 
+  describe('final review: scopes, selectors, intrinsic input, Lit bindings', () => {
+    const found = (source: string, kind: 'css' | 'html' | 'tsx' = 'tsx') => findLiteralColors(source, kind).map((f) => `${f.line}:${f.match}`);
+
+    it('a parameter or variable typed CSSStyleSheet is a stylesheet receiver in its scope', () => {
+      expect(found("function paint(sheet: CSSStyleSheet) { sheet.replaceSync('.badge { color: red }'); }")).toEqual(['1:red']);
+      expect(found("function paint(sheet: CSSStyleSheet | null) { sheet?.replaceSync('.badge { color: #fff }'); }")).toEqual(['1:#fff']);
+      expect(found("let s: CSSStyleSheet | undefined;\ns?.replace('.a { background: tomato }');")).toEqual(['2:tomato']);
+      expect(found("function f(sheet: string) { return sheet.replace('.css', '.min.css'); }")).toEqual([]);
+      expect(found("function f(sheet: CSSStyleSheet) { sheet.replaceSync('not css {'); }")[0]).toMatch(/unparsable css/);
+    });
+
+    it('bindings are resolved in the lexical scope of the use: a parameter or inner declaration shadows', () => {
+      const source = [
+        "function a() { const el = document.createElement('style'); el.textContent = '.a { color: red }'; }",
+        "function b(el: HTMLElement) { el.textContent = 'Compact mode'; }",
+        "function c() { const el = document.createElement('style'); { const el = other(); el.textContent = 'Compact mode'; } }",
+        "function d() { const sheet = new CSSStyleSheet(); } function e(sheet: Foo) { sheet.replaceSync('not css {'); }",
+      ].join('\n');
+      expect(found(source)).toEqual(['1:red']);
+    });
+
+    it('only the exact style type selector (with attribute, class or id parts) names a style element', () => {
+      for (const selector of ["style-picker", "style + button", "style > b", "style button", "styles", "my-style"]) {
+        expect(found(`const el = document.querySelector('${selector}');\nel.textContent = 'Compact mode';`), selector).toEqual([]);
+        expect(found(`const el = document.querySelector('${selector}');\nel.textContent = 'not css {';`), selector).toEqual([]);
+      }
+      for (const selector of ['style', 'style#theme', 'style.a', 'style[data-x]', "STYLE"]) {
+        expect(found(`const el = document.querySelector('${selector}');\nel.textContent = 'not css {';`)[0], selector).toMatch(/unparsable css/);
+      }
+    });
+
+    it('"unparsable css" is a finding only where the construct is definitive', () => {
+      expect(found("unknown.textContent = 'not css {';")).toEqual([]);
+      expect(found("function f(el) { el.textContent = 'a { b'; }")).toEqual([]);
+      expect(found("const t = css`a { b`;")).toEqual([]);
+      expect(found("export const a = <p style='color: ; {' />;")).toEqual([]);
+      expect(found("const e = document.createElement('style'); e.innerHTML = 'a { b';")[0]).toMatch(/unparsable css/);
+      expect(found('<style>.a { color: red;</style>', 'html')[0]).toMatch(/unparsable css/);
+      expect(found('.a { color: red;', 'css')[0]).toMatch(/unparsable css/);
+    });
+
+    it('the native color input rule applies only to the intrinsic lowercase input element', () => {
+      expect(found("export const a = <FacetOption type='color' value='#ff0000' />;")).toEqual([]);
+      expect(found("export const a = <Input type='color' defaultValue='#ff0000' />;")).toEqual([]);
+      expect(found("export const a = <input type='color' value='#ff0000' />;")).toEqual(['1:#ff0000']);
+      expect(found("export const t = html`<facet-option type='color' value='#ff0000'></facet-option>`;")).toEqual([]);
+      expect(found("export const t = html`<input type='color' value='#ff0000'>`;")).toEqual(['1:#ff0000']);
+      expect(found('<facet-option type="color" value="#ff0000"></facet-option>', 'html')).toEqual([]);
+    });
+
+    it('a Lit attribute binding keeps its attribute context: href/src/srcset/action/poster values are not colors; fill and friends are', () => {
+      expect(found("export const t = html`<a href=${'#abcdef'}>Go</a>`;")).toEqual([]);
+      expect(found("export const t = html`<img src=${'#abcdef'} srcset=${'#abcdef'} poster=${'#abcdef'} />`;")).toEqual([]);
+      expect(found("export const t = html`<form action=${'#abcdef'}></form>`;")).toEqual([]);
+      expect(found("export const t = html`<a href='#abcdef'>Go</a>`;")).toEqual([]);
+      expect(found("export const t = html`<path fill=${'#abcdef'} />`;")).toEqual(['1:#abcdef']);
+      expect(found("export const t = svg`<stop stop-color=${'tomato'} />`;")).toEqual(['1:tomato']);
+      expect(found("export const t = html`<p style=${'color: red'}>x</p>`;")).toEqual(['1:red']);
+    });
+  });
+
   // Deterministic property-style test (fixed seed): known-good constructs never flag; a literal color put into
   // any style context always flags.
   describe('generative (seed 20261227)', () => {

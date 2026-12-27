@@ -22,7 +22,19 @@
 //     when the text parses as CSS with a rule and a color declaration (never a parse error for prose).
 //   - Markup in `html`/`svg` tagged templates is read with the tolerant HTML reader (attribute bindings such as
 //     `.fill=${x}` are opaque); a function named html that is called, not used as a tag, is not read.
-//   - A native color input is recognized by a static `type="color"` on the same element.
+//   - A native color input is recognized by a static `type="color"` on the intrinsic lowercase `input` element only.
+//   - Receivers are resolved in the lexical scope of the use (parameters and declarations of the enclosing
+//     functions and blocks, nearest wins; a type annotation `CSSStyleSheet` or `HTMLStyleElement`, also in a union,
+//     counts). "unparsable css" is a finding only where the construct is definitive: a whole .css file, a `<style>`
+//     block, `replaceSync`/`replace` on a resolved CSSStyleSheet and `textContent`/`innerHTML` of a resolved style
+//     element. Everywhere else a parse failure is silent, and invalid inline declarations are dropped like a browser.
+//   - Template reconstruction (Lit html/svg, css): static interpolations are spliced into the text, so binding data
+//     that looks like markup or CSS syntax (`aria-label=${'Score > target'}` followed by `fill='red'`, or
+//     `<code>${'<path fill=...>'}</code>`) can be misread as syntax. Parked: a known limit of the reconstruction.
+//   - In templates with Unicode escapes, CRLF line endings are not normalized in the offset map: only the reported
+//     line can be off, never the result.
+//   - BEST EFFORT: findings are a guard against accidental hard-coded colors, not a proof. The F2 phase must run
+//     this lint over the first real components and fix the misses found there.
 //
 // This is a PARSER-based rule, not a pattern scan. Three real parsers read the sources:
 //
@@ -529,10 +541,12 @@ function staticTexts(expression) {
  * The variants of a template with interpolations: one with the first static option of every interpolation, and
  * one more for each further static option of an interpolation. A non-static interpolation becomes a comment
  * where a statement can start (a mixin) and an unknown word inside a value.
+ * quoteAttributes (markup templates): a static value bound right after = is quoted, as the attribute value it is.
  * @param {ts.TemplateExpression} node
+ * @param {boolean} [quoteAttributes]
  * @returns {StaticText[]}
  */
-function templateVariants(node) {
+function templateVariants(node, quoteAttributes = false) {
   const spans = node.templateSpans;
   const options = spans.map((span) => {
     const found = staticTexts(span.expression);
@@ -558,7 +572,10 @@ function templateVariants(node) {
     add(node.head.text, rawMapper(node.head.text, rawTextOf(node.head), node.head.getStart() + 1));
     spans.forEach((span, j) => {
       const choice = options[j]?.[spec[j] ?? 0];
-      if (choice) add(choice.text, choice.map);
+      if (choice && quoteAttributes && /=\s*$/.test(text)) {
+        const quote = choice.text.includes('"') ? "'" : '"';
+        add(`${quote}${choice.text}${quote}`, (i) => choice.map(Math.max(i - 1, 0)));
+      } else if (choice) add(choice.text, choice.map);
       else {
         const statement = /(?:^|[;{}])\s*$/.test(text);
         const at = span.expression.getStart();
@@ -600,6 +617,9 @@ function isStandaloneStyleCandidate(node, text) {
   let current = node;
   for (let parent = node.parent; parent; current = parent, parent = parent.parent) {
     if (ts.isJsxAttribute(parent)) return false;
+    // a value bound in a tagged template (Lit html`<a href=${'#abc'}>`) keeps its attribute context: it is read, if
+    // at all, through the template's own markup or CSS reader, never as a free-standing string
+    if (ts.isTemplateSpan(parent) && ts.isTemplateExpression(parent.parent) && ts.isTaggedTemplateExpression(parent.parent.parent)) return false;
     if (ts.isCallExpression(parent) && parent.arguments.includes(/** @type {ts.Expression} */ (current))) {
       const callee = parent.expression;
       const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : '';
@@ -647,12 +667,9 @@ function analyzeScript(text, base, jsx) {
   const file = ts.createSourceFile(jsx ? 'x.tsx' : 'x.ts', text, ts.ScriptTarget.Latest, true, jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   /** @type {Found[]} */
   const found = [];
-  // Bindings, by CONSTRUCT and in this file only (`const x = new CSSStyleSheet()`, `const e =
-  // document.createElement('style')`, `document.head.querySelector('style')`), never by the name of an identifier.
-  /** @type {Set<string>} */
-  const sheetBindings = new Set();
-  /** @type {Set<string>} */
-  const styleElementBindings = new Set();
+  // Receivers are recognized by CONSTRUCT or TYPE, never by an identifier name, and resolved in the LEXICAL SCOPE of
+  // the use (parameters and declarations of the enclosing functions, blocks and the file; the nearest one wins, so a
+  // parameter or an inner declaration shadows an outer binding). Same file only.
   /** @param {ts.Node | undefined} node @returns {ts.Node | undefined} */
   const unwrap = (node) => {
     let current = node;
@@ -661,34 +678,47 @@ function analyzeScript(text, base, jsx) {
   };
   /** @param {ts.Node | undefined} node */
   const isNewSheet = (node) => !!node && ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'CSSStyleSheet';
-  /** @param {ts.Node | undefined} node */
+  /** `document.createElement('style')` or querySelector of exactly the `style` type selector (no combinator, no custom element). @param {ts.Node | undefined} node */
   const isStyleElementExpression = (node) => {
     if (!node || !ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
     const argument = node.arguments[0];
-    const text = argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) ? argument.text : '';
-    return (node.expression.name.text === 'createElement' && text.toLowerCase() === 'style') || (node.expression.name.text === 'querySelector' && /^style\b/i.test(text));
+    const text = argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) ? argument.text.trim() : '';
+    return (node.expression.name.text === 'createElement' && text.toLowerCase() === 'style') || (node.expression.name.text === 'querySelector' && /^style(?:\[[^\]]*\]|\.[\w-]+|#[\w-]+)*$/i.test(text));
   };
-  /** @param {ts.Node} node */
-  const collectBindings = (node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      const value = unwrap(node.initializer);
-      if (isNewSheet(value)) sheetBindings.add(node.name.text);
-      else if (isStyleElementExpression(value)) styleElementBindings.add(node.name.text);
+  /** @param {ts.Node | undefined} type @param {string} name */
+  const typeIs = (type, name) => (!type ? false : ts.isTypeReferenceNode(type) ? ts.isIdentifier(type.typeName) && type.typeName.text === name : ts.isUnionTypeNode(type) ? type.types.some((member) => typeIs(member, name)) : ts.isParenthesizedTypeNode(type) ? typeIs(type.type, name) : false);
+  /** The declaration (parameter or variable) of `name` visible from `from`, nearest scope first. @param {ts.Node} from @param {string} name @returns {ts.ParameterDeclaration | ts.VariableDeclaration | undefined} */
+  const findDeclaration = (from, name) => {
+    for (let scope = from.parent; scope; scope = scope.parent) {
+      if (ts.isFunctionLike(scope)) {
+        const parameter = scope.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === name);
+        if (parameter) return parameter;
+      }
+      if (ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)) {
+        for (const statement of scope.statements) {
+          if (!ts.isVariableStatement(statement)) continue;
+          const declaration = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
+          if (declaration) return declaration;
+        }
+      }
     }
-    ts.forEachChild(node, collectBindings);
+    return undefined;
   };
-  collectBindings(file);
-  /** @param {ts.Node} node */
-  const isSheetReceiver = (node) => {
+  /** @param {ts.Node} node @returns {'sheet' | 'style' | undefined} what the receiver is, if it is known */
+  const receiverKind = (node) => {
     const value = unwrap(node);
-    return isNewSheet(value) || (!!value && ts.isIdentifier(value) && sheetBindings.has(value.text));
-  };
-  /** @param {ts.Node} node */
-  const isStyleElementReceiver = (node) => {
-    const value = unwrap(node);
-    return isStyleElementExpression(value) || (!!value && ts.isIdentifier(value) && styleElementBindings.has(value.text));
-  };
-  /** A color value (the value of a color property or presentation attribute). */
+    if (isNewSheet(value)) return 'sheet';
+    if (isStyleElementExpression(value)) return 'style';
+    if (!value || !ts.isIdentifier(value)) return undefined;
+    const declaration = findDeclaration(value, value.text);
+    if (!declaration) return undefined;
+    if (typeIs(declaration.type, 'CSSStyleSheet')) return 'sheet';
+    if (typeIs(declaration.type, 'HTMLStyleElement')) return 'style';
+    const initializer = ts.isVariableDeclaration(declaration) ? unwrap(declaration.initializer) : undefined;
+    if (isNewSheet(initializer)) return 'sheet';
+    if (isStyleElementExpression(initializer)) return 'style';
+    return undefined;
+  };  /** A color value (the value of a color property or presentation attribute). */
   const colorValue = (/** @type {StaticText} */ value) => {
     for (const hit of scanValue(value.text, true)) found.push({ index: base + value.map(hit.start), match: value.text.slice(hit.start, hit.end) });
   };
@@ -716,7 +746,8 @@ function analyzeScript(text, base, jsx) {
       forProperty(attribute, node.initializer);
       if (attribute === 'value' || attribute === 'default-value') {
         // a native color input: <input type="color" value="#ff0000" /> (type is a static string)
-        const isColorInput = ts.isJsxAttributes(node.parent) && node.parent.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'type' && staticTexts(p.initializer).some((t) => t.text.trim().toLowerCase() === 'color'));
+        const element = ts.isJsxAttributes(node.parent) ? node.parent.parent : undefined;
+        const isColorInput = !!element && (ts.isJsxOpeningElement(element) || ts.isJsxSelfClosingElement(element)) && ts.isIdentifier(element.tagName) && element.tagName.text === 'input' && ts.isJsxAttributes(node.parent) && node.parent.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'type' && staticTexts(p.initializer).some((t) => t.text.trim().toLowerCase() === 'color'));
         if (isColorInput) for (const item of staticTexts(node.initializer)) colorValue(item);
       }
     } else if (ts.isPropertyAssignment(node)) {
@@ -728,14 +759,14 @@ function analyzeScript(text, base, jsx) {
       if (isCssTag(tag.getText())) for (const item of staticTexts(node.template)) declarations(item);
       else if (tagName === 'html' || tagName === 'svg') {
         // Lit (and lit-html) templates: the markup reader, with static interpolations; only when TAGGED
-        for (const item of staticTexts(node.template)) for (const hit of analyzeHtml(item.text)) found.push({ index: base + item.map(hit.index), match: hit.match });
+        for (const item of ts.isTemplateExpression(node.template) ? templateVariants(node.template, true) : staticTexts(node.template)) for (const hit of analyzeHtml(item.text)) found.push({ index: base + item.map(hit.index), match: hit.match });
       }
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = node.left;
       if (ts.isPropertyAccessExpression(left) && /^(?:textContent|innerHTML|innerText)$/.test(left.name.text)) {
         // a style element: a stylesheet (a parse error is a finding); any other receiver: only a parseable
         // stylesheet that has a color-bearing declaration is read ('Compact mode' is never an error)
-        const known = isStyleElementReceiver(left.expression);
+        const known = receiverKind(left.expression) === 'style';
         for (const item of staticTexts(node.right)) (known ? sheet : lenientSheet)(item);
       } else if ((ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left)) && /\bstyle\b/.test(left.expression.getText())) {
         const key = ts.isPropertyAccessExpression(left) ? left.name.text : keyName(left.argumentExpression);
@@ -747,7 +778,7 @@ function analyzeScript(text, base, jsx) {
       if (method === 'setAttribute' || method === 'setProperty') {
         const key = first ? keyName(first) : null;
         if (key !== null) forProperty(jsProperty(key), second);
-      } else if ((method === 'replaceSync' || method === 'replace') && isSheetReceiver(node.expression.expression)) {
+      } else if ((method === 'replaceSync' || method === 'replace') && receiverKind(node.expression.expression) === 'sheet') {
         for (const item of staticTexts(first)) sheet(item);
       }
     }
