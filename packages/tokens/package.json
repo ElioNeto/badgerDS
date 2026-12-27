@@ -20,6 +20,7 @@
   },
   "exports": {
     "./build": "./scripts/build.mjs",
+    "./dist/a11y.css": "./dist/a11y.css",
     "./dist/tokens.css": "./dist/tokens.css",
     "./dist/tokens.json": "./dist/tokens.json",
     "./dist/tokens.d.ts": "./dist/tokens.d.ts",

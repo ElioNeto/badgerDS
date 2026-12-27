@@ -3,6 +3,7 @@ import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
+import { OUTPUT_FILES } from '../scripts/outputs.mjs';
 import { buildTokensForTest } from '../scripts/internal/test-hooks.mjs';
 import { distDigest, distManifest } from '../scripts/manifest.mjs';
 import { cleanup, fixtureSrc, readReal, realSrcDir, tempDir } from './fixtures';
@@ -42,6 +43,7 @@ const rejection = (promise: Promise<unknown>): Promise<Error | undefined> =>
 describe('build', () => {
   it('build emits css, json and d.ts', () => {
     expect(readdirSync(out).sort()).toEqual(['a11y.css', 'tokens.css', 'tokens.d.ts', 'tokens.json']);
+    expect([...OUTPUT_FILES].sort()).toEqual(readdirSync(out).sort());
 
     // css: custom properties for the three layers, dark theme scope, references kept between layers
     expect(css).toContain('--color-gray-900: #1f1f1f;');
@@ -109,14 +111,14 @@ describe('build', () => {
   it('output is byte-identical on a second run', async () => {
     const again = join(tempDir(), 'dist');
     await buildTokens({ srcDir: realSrcDir, outDir: again });
-    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
+    for (const file of OUTPUT_FILES) {
       expect(readFileSync(join(again, file)).equals(readFileSync(join(out, file))), file).toBe(true);
     }
     expect(distDigest(again)).toBe(distDigest(out));
   });
 
   it('output uses LF line endings', () => {
-    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
+    for (const file of OUTPUT_FILES) {
       const text = readFileSync(join(out, file), 'utf8');
       expect(text.includes('\r'), `${file} has no CR`).toBe(false);
       expect(text.endsWith('\n'), `${file} ends with a newline`).toBe(true);
@@ -139,7 +141,7 @@ describe('build', () => {
       },
     );
     expect(calls, 'the seam ran between validation and formatting').toBe(1);
-    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
+    for (const file of OUTPUT_FILES) {
       expect(readFileSync(join(dir, file)).equals(readFileSync(join(out, file))), `${file} equals the build of the validated content`).toBe(true);
     }
   });
@@ -168,7 +170,7 @@ describe('dist manifest', () => {
 
   it('lists every file with the sha256 of its actual bytes, sorted', () => {
     const lines = distManifest(out).trimEnd().split('\n');
-    expect(lines).toEqual(['a11y.css', 'tokens.css', 'tokens.d.ts', 'tokens.json'].map((name) => `${sha(join(out, name))}  ${name}`));
+    expect(lines).toEqual([...OUTPUT_FILES].sort().map((name) => `${sha(join(out, name))}  ${name}`));
     expect(distManifest(out)).not.toContain('\r');
   });
 
