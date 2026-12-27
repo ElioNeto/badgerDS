@@ -10,3 +10,4 @@ target/
 spike/visual/.vitest/
 spike/tauri-smoke/frontend/
 spike/tauri-smoke/.results/
+spike/tauri-smoke/gen/
