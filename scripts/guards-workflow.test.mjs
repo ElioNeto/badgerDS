@@ -44,31 +44,39 @@ const PINNED = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/;
 const REQUIRED_COMMAND = {
   'guard-identity': /^\s*node trusted\/scripts\/check-identity\.mjs --cwd "\$DATA_GIT" --policy trusted\/\.identity-policy\.json "\$RANGE"\s*$/m,
   'guard-gitleaks': /"\$RUNNER_TEMP\/bin\/gitleaks" git [^\n]*--log-opts="\$RANGE"[\s\S]*--config trusted\/scripts\/gitleaks\/gitleaks\.toml[\s\S]*--ignore-gitleaks-allow "\$DATA_GIT"/,
-  'guard-terms': /^\s*if node trusted\/scripts\/scan-terms\.mjs \\$[^;]*--cwd "\$DATA_GIT" > \/dev\/null 2>&1; then\n\s*echo PASS\n\s*else\n\s*echo FAIL\n\s*exit 1\n\s*fi\s*$/m,
+  'guard-terms':
+    /^\s*status=0\n\s*node trusted\/scripts\/scan-terms\.mjs \\\n(?:\s*--[a-z-]+ "?[^"\n]*"? \\\n)*\s*--cwd "\$DATA_GIT" > \/dev\/null 2>&1 \|\| status=\$\?\n\s*if \[ "\$status" -eq 0 \]; then\n\s*echo PASS\n\s*elif \[ "\$status" -eq 3 \]; then\n\s*echo "FAIL: pull request diff exceeds the limit of \$MAX_DIFF_BYTES bytes"\n\s*exit 1\n\s*else\n\s*echo FAIL\n\s*exit 1\n\s*fi\s*$/m,
 };
+const CLEANUP_STEP = 'Remove the terms list';
+// A condicao literal do passo de limpeza no YAML: o harness so aceita exatamente esta.
+const CLEANUP_IF = '${{ always() }}';
 // Saida publica de guard-terms: o passo do scanner descarta stdout e stderr e imprime so PASS ou FAIL.
 const TERMS_SCAN = REQUIRED_COMMAND['guard-terms'];
 const TERMS_LIST_STEP = 'Write the terms list outside the checkout and the data';
 const CHECKOUT_WITH = { path: 'trusted', ref: BASE_REF, 'persist-credentials': false };
 const SETUP_NODE_WITH = { 'node-version-file': 'trusted/.nvmrc' };
 // Limites de producao (o harness de teste pode sobrescrever o env, nunca o YAML).
-const LIMITS = { MAX_COMMITS: 2000, MAX_TREE_ENTRIES: 20000, MAX_BLOB_BYTES: 209715200 };
+const LIMITS = { MAX_COMMITS: 2000, MAX_TREE_ENTRIES: 20000, MAX_BLOB_BYTES: 209715200, MAX_DIFF_BYTES: 134217728 };
 const ciEnv = load(readFileSync(join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')).env;
 
 const sortedJson = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
 
 /**
- * Todo valor (string) do workflow com o caminho onde aparece.
+ * Toda chave e todo escalar string do documento, com o caminho onde aparece (ancoras ja recusadas pelo load).
  * @param {unknown} node
  * @param {string} path
  * @returns {[string, string][]}
  */
-function strings(node, path) {
+function scalars(node, path) {
   if (typeof node === 'string') return [[path, node]];
-  if (Array.isArray(node)) return node.flatMap((x, i) => strings(x, `${path}[${i}]`));
-  if (isPlainObject(node)) return Object.entries(/** @type {object} */ (node)).flatMap(([k, x]) => strings(x, `${path}.${k}`));
+  if (Array.isArray(node)) return node.flatMap((x, i) => scalars(x, `${path}[${i}]`));
+  if (isPlainObject(node)) {
+    return Object.entries(/** @type {object} */ (node)).flatMap(([k, x]) => [[`${path}.${k}#key`, k], ...scalars(x, `${path}.${k}`)]);
+  }
   return [];
 }
+// Qualquer grafia: sem espacos e sem caixa, `secrets` em qualquer posicao (secrets., secrets[, toJSON(secrets), format(...)).
+const mentionsSecrets = (s) => s.replace(/\s+/g, '').toLowerCase().includes('secrets');
 /** @type {[RegExp, string][]} */
 const FORBIDDEN_RUN = [
   [/\$\{\{/, 'interpolates an expression into the shell (pass it through env:)'],
@@ -102,7 +110,7 @@ function violations(wf) {
   for (const [k, value] of Object.entries(LIMITS)) if (env[k] !== value) v.push(`${k} must be ${value}`);
   // secrets.* so no env do passo que grava a lista, e exatamente TERMS_LIST.
   const allowed = `.jobs.guard-terms.steps[${(jobs['guard-terms']?.steps ?? []).findIndex((s) => s?.name === TERMS_LIST_STEP)}].env.TERMS_LIST`;
-  const secretUses = strings(wf, '').filter(([, value]) => /\bsecrets\./.test(value));
+  const secretUses = scalars(wf, '').filter(([, value]) => mentionsSecrets(value));
   for (const [where, value] of secretUses) {
     if (where !== allowed || value !== '${{ secrets.TERMS_LIST }}') v.push(`secrets may only be bound as TERMS_LIST in the step "${TERMS_LIST_STEP}" (found at ${where})`);
   }
@@ -118,6 +126,9 @@ function violations(wf) {
     if (!(typeof job['timeout-minutes'] === 'number' && job['timeout-minutes'] > 0)) v.push(`${name}: timeout-minutes is required`);
     if ('if' in job) v.push(`${name}: a job-level if can skip the guard`);
     if ('continue-on-error' in job) v.push(`${name}: continue-on-error is not allowed`);
+    // O contexto publicado e o name: do job (ou o id); matriz acrescentaria sufixo ao contexto.
+    if (job.name !== undefined && job.name !== name) v.push(`${name}: the job display name must equal the required context ${name} (got ${JSON.stringify(job.name)})`);
+    if ('strategy' in job) v.push(`${name}: a matrix would change the required context name`);
     if (name === 'guard-terms' ? job.environment !== 'terms' : job.environment !== undefined) {
       v.push(`${name}: ${name === 'guard-terms' ? 'must declare environment: terms' : 'must not declare an environment'}`);
     }
@@ -130,7 +141,10 @@ function violations(wf) {
         continue;
       }
       if ('continue-on-error' in step) v.push(`${name}: continue-on-error is not allowed`);
-      if (step.if !== undefined && step.name !== 'Remove the terms list') v.push(`${name}: a step-level if can skip a check (${step.name})`);
+      if (step.name === CLEANUP_STEP) {
+        if (step.if !== CLEANUP_IF) v.push(`${name}: the cleanup step must run with exactly if: ${CLEANUP_IF} (got ${JSON.stringify(step.if)})`);
+        if (step.run !== 'rm -f "$RUNNER_TEMP/terms.txt"') v.push(`${name}: the cleanup step must remove the terms list`);
+      } else if (step.if !== undefined) v.push(`${name}: a step-level if can skip a check (${step.name})`);
       if (step.uses !== undefined) {
         if (typeof step.uses !== 'string' || !PINNED.test(step.uses.trim())) v.push(`${name}: action not pinned to a full SHA: ${JSON.stringify(step.uses)}`);
         const w = isPlainObject(step.with) ? step.with : {};
@@ -159,8 +173,10 @@ function violations(wf) {
         if (REQUIRED_COMMAND[name]?.test(step.run)) commandFound = true;
         if (/\bnode\s+\S*scan-terms\.mjs/.test(step.run) && !TERMS_SCAN.test(step.run)) v.push(`${name}: the terms scanner output must be discarded (PASS or FAIL only)`);
         if (step.run.includes('GITHUB_STEP_SUMMARY')) v.push(`${name}: nothing may be written to the job summary`);
+        if (/\bnode\s+\S*scan-terms\.mjs/.test(step.run) && !step.run.includes('--max-diff-bytes "$MAX_DIFF_BYTES"')) v.push(`${name}: the terms scan must pass --max-diff-bytes "$MAX_DIFF_BYTES"`);
       }
     }
+    if (name === 'guard-terms' && steps.filter((s) => s?.name === CLEANUP_STEP).length !== 1) v.push(`${name}: exactly one cleanup step is required`);
     if (checkouts !== 1) v.push(`${name}: exactly one checkout (the base) is allowed, got ${checkouts}`);
     if (REQUIRED_COMMAND[name] && !commandFound) v.push(`${name}: the guard command is missing`);
   }
@@ -192,6 +208,18 @@ describe('guards.yml structure', () => {
     expect(parsed.jobs['guard-gitleaks'].environment).toBeUndefined();
   });
 
+  it('publishes exactly the three required contexts (job display name, or id when unnamed)', () => {
+    const contexts = Object.entries(parsed.jobs).map(([id, job]) => job.name ?? id);
+    expect(new Set(contexts)).toEqual(new Set(JOBS));
+    expect(contexts).toHaveLength(JOBS.length);
+    for (const j of JOBS) expect(parsed.jobs[j].strategy, j).toBeUndefined();
+  });
+
+  it('has only the cleanup step conditioned, with exactly the literal if of the YAML', () => {
+    const conditioned = JOBS.flatMap((j) => parsed.jobs[j].steps.filter((s) => s.if !== undefined).map((s) => [j, s.name, s.if]));
+    expect(conditioned).toEqual([['guard-terms', CLEANUP_STEP, CLEANUP_IF]]);
+  });
+
   it('reuses only the action SHAs already pinned in ci.yml and terms.yml', () => {
     const known = new Set(
       ['ci.yml', 'terms.yml'].flatMap((f) =>
@@ -206,13 +234,13 @@ describe('guards.yml structure', () => {
   it('cross-checks the raw text: no actions/checkout outside the three parsed checkouts, no expression in a run block', () => {
     expect(real.match(/actions\/checkout@/g)).toHaveLength(3);
     expect(real).not.toMatch(/github\.head_ref|pull_request\.head\.ref|pull_request\.title|pull_request\.body/);
-    expect(real.match(/secrets\./g)).toHaveLength(1);
+    expect(real.match(/secrets/gi)).toHaveLength(1);
   });
 
   it('pins the production values of the fields the jobs use', () => {
     expect(parsed.env.GITLEAKS_VERSION).toBe(ciEnv.GITLEAKS_VERSION);
     expect(parsed.env.GITLEAKS_SHA256).toBe(ciEnv.GITLEAKS_SHA256);
-    expect({ MAX_COMMITS: parsed.env.MAX_COMMITS, MAX_TREE_ENTRIES: parsed.env.MAX_TREE_ENTRIES, MAX_BLOB_BYTES: parsed.env.MAX_BLOB_BYTES }).toEqual(LIMITS);
+    expect(Object.fromEntries(Object.keys(LIMITS).map((k) => [k, parsed.env[k]]))).toEqual(LIMITS);
     for (const j of JOBS) {
       const checkout = parsed.jobs[j].steps.find((s) => s.uses?.startsWith('actions/checkout@'));
       expect(checkout.with, j).toEqual(CHECKOUT_WITH);
@@ -314,11 +342,56 @@ describe('guards.yml policy check fails closed', () => {
       'the terms scan prints the scanner output',
       (wf) => {
         const s = wf.jobs['guard-terms'].steps.find((x) => x.name?.startsWith('Scan'));
-        s.run = s.run.replace(' > /dev/null 2>&1; then', '; then');
+        if (!s.run.includes(' > /dev/null 2>&1 || status=$?')) throw new Error('fixture anchor not found');
+        s.run = s.run.replace(' > /dev/null 2>&1 || status=$?', ' || status=$?');
       },
       /guard-terms: the terms scanner output must be discarded/,
     ],
     ['a step writes the job summary', (wf) => wf.jobs['guard-terms'].steps.push({ run: 'echo x >> "$GITHUB_STEP_SUMMARY"' }), /job summary/],
+    ...[
+      ['${{ success() }}'],
+      ['${{ failure() }}'],
+      ['${{ always() && false }}'],
+      ['always()'],
+      [undefined],
+    ].map(([cond]) => /** @type {[string, (wf: any) => void, RegExp]} */ ([
+      `the cleanup condition becomes ${JSON.stringify(cond)}`,
+      (wf) => {
+        const s = wf.jobs['guard-terms'].steps.find((x) => x.name === CLEANUP_STEP);
+        if (cond === undefined) delete s.if;
+        else s.if = cond;
+      },
+      /the cleanup step must run with exactly if: \$\{\{ always\(\) \}\}/,
+    ])),
+    ['the cleanup step is removed', (wf) => (wf.jobs['guard-terms'].steps = wf.jobs['guard-terms'].steps.filter((x) => x.name !== CLEANUP_STEP)), /exactly one cleanup step/],
+    ['the cleanup step no longer removes the list', (wf) => (wf.jobs['guard-terms'].steps.find((x) => x.name === CLEANUP_STEP).run = 'true'), /must remove the terms list/],
+    ...[
+      ['${{secrets . TERMS_LIST}}', 'guard-terms', 1],
+      ["${{ secrets['TERMS_LIST'] }}", 'guard-identity', -1],
+      ["${{ format('{0}', secrets.TERMS_LIST) }}", 'guard-gitleaks', -1],
+      ['${{ toJSON(secrets) }}', 'guard-terms', -1],
+      ['${{ SECRETS.TERMS_LIST }}', 'guard-identity', -1],
+    ].map(([expr, job, at]) => /** @type {[string, (wf: any) => void, RegExp]} */ ([
+      `a secret spelled ${expr} in ${job}`,
+      (wf) => (wf.jobs[job].steps.at(Number(at)).env = { X: expr }),
+      /secrets may only be bound as TERMS_LIST/,
+    ])),
+    ['a key named secrets (secrets: inherit)', (wf) => (wf.jobs['guard-identity'].secrets = 'inherit'), /secrets may only be bound as TERMS_LIST .*#key/],
+    ['the permitted binding with another spelling', (wf) => (wf.jobs['guard-terms'].steps.find((x) => x.name === TERMS_LIST_STEP).env.TERMS_LIST = "${{ secrets['TERMS_LIST'] }}"), /secrets may only be bound/],
+    ['a job display name other than the context', (wf) => (wf.jobs['guard-identity'].name = 'identity'), /display name must equal the required context guard-identity/],
+    ['two jobs publishing the same context', (wf) => (wf.jobs['guard-gitleaks'].name = 'guard-identity'), /display name must equal the required context guard-gitleaks/],
+    ['a matrix on a guard job', (wf) => (wf.jobs['guard-terms'].strategy = { matrix: { x: [1, 2] } }), /matrix would change the required context/],
+    ['a raised diff-bytes limit', (wf) => (wf.env.MAX_DIFF_BYTES = 2 ** 31), /MAX_DIFF_BYTES must be 134217728/],
+    [
+      'the terms scan without the diff budget',
+      (wf) => {
+        const s = wf.jobs['guard-terms'].steps.find((x) => x.name?.startsWith('Scan'));
+        const without = s.run.replace(/^\s*--max-diff-bytes "\$MAX_DIFF_BYTES" \\\n/m, '');
+        if (without === s.run) throw new Error('fixture anchor not found');
+        s.run = without;
+      },
+      /must pass --max-diff-bytes/,
+    ],
     ['an unexpected action', (wf) => wf.jobs['guard-terms'].steps.push({ uses: `actions/cache@${'a'.repeat(40)}` }), /unexpected action/],
   ];
 
@@ -420,7 +493,7 @@ const GITLEAKS_WRAPPER = 'set -eu; mkdir -p "$RUNNER_TEMP/bin"; printf \'#!/bin/
 
 /**
  * @typedef {{ws: string, temp: string, env: Record<string, string | undefined>, ctx: Record<string, string>}} Fixture
- * @typedef {{event?: Record<string, string>, secrets?: Record<string, string>, limits?: Record<string, number>}} RunOptions
+ * @typedef {{event?: Record<string, string>, secrets?: Record<string, string>, limits?: Record<string, number | string>, bashEnv?: string}} RunOptions
  */
 
 /**
@@ -429,13 +502,15 @@ const GITLEAKS_WRAPPER = 'set -eu; mkdir -p "$RUNNER_TEMP/bin"; printf \'#!/bin/
  * @param {Record<string, string>} context
  */
 function evaluate(value, context) {
-  if (typeof value !== 'string') return String(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value !== 'string') throw new Error(`env value must be a scalar, got ${JSON.stringify(value)}`);
   const m = /^\$\{\{\s*([^}]+?)\s*\}\}$/.exec(value);
   if (!m) {
     if (value.includes('${{')) throw new Error(`unsupported expression in env: ${value}`);
     return value;
   }
-  if (!(m[1] in context)) throw new Error(`expression not provided by the test context: ${m[1]}`);
+  // so propriedade propria: nada herdado do prototipo (constructor, toString, __proto__)
+  if (!Object.hasOwn(context, m[1]) || typeof context[m[1]] !== 'string') throw new Error(`expression not provided by the test context: ${m[1]}`);
   return context[m[1]];
 }
 
@@ -449,9 +524,12 @@ function evaluate(value, context) {
  */
 function stepEnv(jobName, step, fx, opts) {
   // segredo ausente no GitHub vira string vazia na expressao
-  const context = { ...fx.ctx, ...opts.event, 'secrets.TERMS_LIST': opts.secrets?.TERMS_LIST ?? '' };
+  /** @type {Record<string, string>} */
+  const context = Object.assign(Object.create(null), fx.ctx, opts.event, { 'secrets.TERMS_LIST': opts.secrets?.TERMS_LIST ?? '' });
   /** @type {Record<string, string | undefined>} */
   const env = { ...fx.env };
+  // injecao de falha nos testes: o bash le BASH_ENV antes do script (funcao `git` no lugar do binario)
+  if (opts.bashEnv) env.BASH_ENV = opts.bashEnv;
   for (const scope of [parsed.env, opts.limits ?? {}, parsed.jobs[jobName].env ?? {}, step.env ?? {}]) {
     for (const [k, value] of Object.entries(scope)) env[k] = evaluate(value, context);
   }
@@ -463,7 +541,8 @@ function stepEnv(jobName, step, fx, opts) {
 }
 
 /**
- * Roda os passos `run` do job na ordem, como o runner: apos a primeira falha so roda passo com always().
+ * Roda os passos `run` do job na ordem, como o runner: apos a primeira falha so roda o passo com
+ * exatamente `if: ${{ always() }}`; sem falha, todo passo sem `if` roda.
  * Cada passo roda o `run:` extraido do YAML; so o download do gitleaks e trocado (INSTALL_GITLEAKS).
  * @param {string} jobName
  * @param {Fixture} fx
@@ -476,7 +555,9 @@ function runJob(jobName, fx, opts = {}) {
   const executed = [];
   for (const step of parsed.jobs[jobName].steps) {
     if (typeof step.run !== 'string') continue;
-    if (status !== 0 && !String(step.if ?? '').includes('always()')) continue;
+    // so a condicao literal do YAML e entendida; qualquer outra e erro do harness
+    if (step.if !== undefined && step.if !== CLEANUP_IF) throw new Error(`harness does not evaluate if: ${JSON.stringify(step.if)}`);
+    if (status !== 0 && step.if !== CLEANUP_IF) continue;
     const replaced = step.name === INSTALL_GITLEAKS;
     const r = spawnSync(bash, ['-c', replaced ? GITLEAKS_WRAPPER : step.run], { cwd: fx.ws, env: stepEnv(jobName, step, fx, opts), encoding: 'utf8' });
     output += r.stdout + r.stderr;
@@ -808,5 +889,147 @@ describe('guards.yml steps: guard-terms', () => {
       const env = stepEnv('guard-terms', step, fx, { secrets: { TERMS_LIST: TERM } });
       expect(env.TERMS_LIST, step.name).toBe(step.name === TERMS_LIST_STEP ? TERM : undefined);
     }
+  });
+});
+
+describe('guards.yml test harness: expression evaluator', () => {
+  it.each(['github.constructor', 'toString', '__proto__', 'constructor', 'hasOwnProperty'])('rejects the expression %s (own properties only)', (expr) => {
+    const ctx = { 'github.repository': 'owner/repo' };
+    expect(() => evaluate(`\${{ ${expr} }}`, Object.assign(Object.create(null), ctx))).toThrow(/not provided/);
+    expect(() => evaluate(`\${{ ${expr} }}`, { ...ctx })).toThrow(/not provided/);
+  });
+
+  it('rejects a non-scalar env value', () => {
+    expect(() => evaluate({ a: 1 }, {})).toThrow(/must be a scalar/);
+    expect(() => evaluate(['x'], {})).toThrow(/must be a scalar/);
+    expect(() => evaluate(null, {})).toThrow(/must be a scalar/);
+    expect(evaluate(2000, {})).toBe('2000');
+  });
+
+  it('refuses to run a step whose if is not the literal cleanup condition', () => {
+    const step = parsed.jobs['guard-terms'].steps.find((s) => s.name === CLEANUP_STEP);
+    const original = step.if;
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    try {
+      step.if = '${{ always() && false }}';
+      expect(() => runJob('guard-terms', fx, { secrets: { TERMS_LIST: TERM } })).toThrow(/harness does not evaluate if/);
+    } finally {
+      step.if = original;
+    }
+  });
+});
+
+describe('guards.yml steps: the head tree is prepared fail closed', () => {
+  const TREE = 'Write the head tree as loose blobs (data only)';
+  /**
+   * Arquivo BASH_ENV com uma funcao `git` que delega ao git real (`command git`), salvo no caso injetado.
+   * @param {{root: string}} fx
+   * @param {string} body
+   */
+  function fakeGit(fx, body) {
+    const file = join(fx.root, 'fake-git.sh');
+    const counter = `${fwd(fx.root)}/fake-git.count`;
+    writeFileSync(file, `COUNT='${counter}'\ngit() {\n${body}\ncommand git "$@"\n}\n`);
+    return fwd(file);
+  }
+
+  /**
+   * Busca com o git real e depois roda so o passo da arvore.
+   * @param {ReturnType<typeof fixture>} fx
+   * @param {RunOptions} [opts]
+   */
+  function prepare(fx, opts = {}) {
+    const f = runStep('guard-terms', FETCH, fx);
+    expect(f.status, f.stdout + f.stderr).toBe(0);
+    const r = runStep('guard-terms', TREE, fx, opts);
+    return { status: r.status, output: r.stdout + r.stderr, exported: readFileSync(join(fx.temp, 'github_env'), 'utf8') };
+  }
+
+  const pr = (w) => commit(w, { files: { 'b.txt': 'b\n', 'c.txt': 'c\n', 'd.txt': 'd\n' } });
+
+  it('exports PR_TREE and the explicit blob count only after verifying every blob', () => {
+    const fx = fixture(pr);
+    const r = prepare(fx);
+    expect(r.status, r.output).toBe(0);
+    expect(r.exported).toMatch(/^PR_TREE=.*\/pr-tree$/m);
+    const distinct = new Set(git(join(fx.temp, 'data.git'), ['ls-tree', '-r', '--object-only', fx.headSha]).trim().split('\n'));
+    expect(r.exported).toContain(`PR_TREE_BLOBS=${distinct.size}\n`);
+  });
+
+  it('accepts a legitimately empty tree with an explicit count of 0', () => {
+    const fx = fixture((w) => {
+      git(w, ['rm', '-rq', '.']);
+      git(w, ['commit', '-q', '--no-verify', '-m', 'empty'], { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: AUTHOR, GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: AUTHOR });
+      return git(w, ['rev-parse', 'HEAD']).trim();
+    });
+    const r = prepare(fx);
+    expect(r.status, r.output).toBe(0);
+    expect(r.exported).toContain('PR_TREE_BLOBS=0\n');
+    expect(readdirSync(join(fx.temp, 'pr-tree'))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'cat-file fails mid-stream',
+      'case "$*" in *cat-file*) n=$(cat "$COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$COUNT"; if [ $n -ge 2 ]; then return 1; fi;; esac',
+      /FAIL: could not prepare the pull request tree/,
+    ],
+    ['cat-file writes a truncated blob and exits 0', 'case "$*" in *cat-file*) command git "$@" | head -c 1; return 0;; esac', /FAIL: could not prepare the pull request tree/],
+    ['ls-tree fails mid-stream', 'case "$*" in *ls-tree*) command git "$@" | head -n 2; return 128;; esac', /FAIL: could not read the pull request tree/],
+    ['ls-tree prints a truncated line', 'case "$*" in *ls-tree*) command git "$@" | head -n 2; printf "blob 12ab"; return 0;; esac', /FAIL: unexpected tree entry/],
+    ['ls-tree returns nothing but fails', 'case "$*" in *ls-tree*) return 128;; esac', /FAIL: could not read the pull request tree/],
+  ])('fails closed when %s, without exporting PR_TREE', (_name, body, message) => {
+    const fx = fixture(pr);
+    const r = prepare(fx, { bashEnv: fakeGit(fx, body) });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(message);
+    expect(r.exported).not.toMatch(/PR_TREE/);
+  });
+
+  it('fails closed when the tree directory cannot be created, without exporting PR_TREE', () => {
+    const fx = fixture(pr);
+    writeFileSync(join(fx.temp, 'pr-tree'), 'not a directory');
+    const r = prepare(fx);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/FAIL: could not prepare the pull request tree/);
+    expect(r.exported).not.toMatch(/PR_TREE/);
+  });
+
+  it('stops the enumeration at the first entry over the limit (never writes the full listing)', () => {
+    const fx = fixture(pr);
+    const r = prepare(fx, { limits: { MAX_TREE_ENTRIES: 3 } });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/FAIL: pull request tree exceeds the limit of 3 entries/);
+    expect(readFileSync(join(fx.temp, 'pr-tree.all'), 'utf8').trim().split('\n')).toHaveLength(3);
+    expect(r.exported).not.toMatch(/PR_TREE/);
+  });
+});
+
+describe('guards.yml steps: guard-terms diff budget', () => {
+  const scanOf = (r) => r.executed.find((e) => e.name.startsWith('Scan the pull request'))?.output;
+
+  it('fails with the fixed diff-budget message, no count and no term, above MAX_DIFF_BYTES', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': `${TERM}\n${'f'.repeat(4000)}\n` } }));
+    const r = runJob('guard-terms', fx, { limits: { MAX_DIFF_BYTES: 200 }, secrets: { TERMS_LIST: TERM } });
+    expect(r.status).not.toBe(0);
+    expect(scanOf(r)).toBe('FAIL: pull request diff exceeds the limit of 200 bytes\n');
+    expect(r.output).not.toContain(TERM);
+    expect(r.output).not.toMatch(/count/);
+    expect(existsSync(join(fx.temp, 'terms.txt'))).toBe(false);
+  });
+
+  it('gives the same diff-budget answer whether or not the diff has a term', () => {
+    const outputs = [`${TERM}\n`, 'clean\n'].map((first) => {
+      const fx = fixture((w) => commit(w, { files: { 'b.txt': `${first}${'f'.repeat(4000)}\n` } }));
+      return scanOf(runJob('guard-terms', fx, { limits: { MAX_DIFF_BYTES: 200 }, secrets: { TERMS_LIST: TERM } }));
+    });
+    expect(outputs[0]).toBe(outputs[1]);
+  });
+
+  it('fails closed on an invalid diff budget', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runJob('guard-terms', fx, { limits: { MAX_DIFF_BYTES: '0' }, secrets: { TERMS_LIST: TERM } });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/FAIL: invalid limit/);
   });
 });

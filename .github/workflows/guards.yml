@@ -22,7 +22,11 @@ name: guards
 #     A lista vai para $RUNNER_TEMP com umask 077 e e apagada no fim. A saida do scanner e
 #     descartada: o log publico mostra so PASS ou FAIL (sem contagem, sem termo, trecho ou arquivo).
 #   - Limites (falha fechada com mensagem fixa): MAX_COMMITS commits no intervalo, MAX_TREE_ENTRIES
-#     entradas na arvore da cabeca, MAX_BLOB_BYTES bytes somados dos blobs distintos dessa arvore.
+#     entradas na arvore da cabeca, MAX_BLOB_BYTES bytes somados dos blobs distintos dessa arvore,
+#     MAX_DIFF_BYTES bytes da saida de git log -p lida pelo scanner (em fluxo). A contagem para no
+#     primeiro excesso. O fetch em si so e limitado por timeout-minutes (precisa do merge-base).
+#   - Qualquer erro de leitura ou escrita ao preparar a arvore do PR falha fechado; a arvore so e
+#     exportada depois de conferir que cada blob listado esta gravado com o tamanho esperado.
 #   - Merge queue nao e usada: este workflow nao cobre merge_group. Se a fila for ligada, ele
 #     precisa ganhar essa cobertura antes.
 #
@@ -58,6 +62,7 @@ env:
   MAX_COMMITS: 2000
   MAX_TREE_ENTRIES: 20000
   MAX_BLOB_BYTES: 209715200
+  MAX_DIFF_BYTES: 134217728
 
 jobs:
   guard-identity:
@@ -121,7 +126,8 @@ jobs:
           case "$MAX_COMMITS" in
             '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
           esac
-          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          # para de contar no primeiro commit alem do limite
+          commits="$(git -C "$data" rev-list --count --max-count="$((MAX_COMMITS + 1))" "${merge_base}..${HEAD_SHA}")"
           if [ "$commits" -gt "$MAX_COMMITS" ]; then
             echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
             exit 1
@@ -202,7 +208,8 @@ jobs:
           case "$MAX_COMMITS" in
             '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
           esac
-          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          # para de contar no primeiro commit alem do limite
+          commits="$(git -C "$data" rev-list --count --max-count="$((MAX_COMMITS + 1))" "${merge_base}..${HEAD_SHA}")"
           if [ "$commits" -gt "$MAX_COMMITS" ]; then
             echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
             exit 1
@@ -292,7 +299,8 @@ jobs:
           case "$MAX_COMMITS" in
             '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
           esac
-          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          # para de contar no primeiro commit alem do limite
+          commits="$(git -C "$data" rev-list --count --max-count="$((MAX_COMMITS + 1))" "${merge_base}..${HEAD_SHA}")"
           if [ "$commits" -gt "$MAX_COMMITS" ]; then
             echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
             exit 1
@@ -308,7 +316,8 @@ jobs:
           set -euo pipefail
           # Cada blob distinto da arvore da cabeca vira um arquivo nomeado pelo proprio SHA: sem caminhos
           # do PR, sem links simbolicos (um link vira arquivo com o texto do alvo), sem .gitattributes.
-          # Conta e soma antes de escrever; acima dos limites, falha fechada.
+          # Toda etapa falha fechada: erro de leitura ou escrita nunca vira arvore incompleta aprovada.
+          trap 'echo "FAIL: could not prepare the pull request tree"' ERR
           for n in "$MAX_TREE_ENTRIES" "$MAX_BLOB_BYTES"; do
             case "$n" in
               '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
@@ -317,27 +326,64 @@ jobs:
           tree="$RUNNER_TEMP/pr-tree"
           all="$RUNNER_TEMP/pr-tree.all"
           list="$RUNNER_TEMP/pr-tree.list"
-          git -C "$DATA_GIT" ls-tree -r --full-tree --format='%(objecttype) %(objectname) %(objectsize)' "$PR_HEAD_SHA" > "$all"
-          entries="$(wc -l < "$all")"
-          if [ "$entries" -gt "$MAX_TREE_ENTRIES" ]; then
+          summary="$RUNNER_TEMP/pr-tree.summary"
+          # Enumeracao em fluxo: o awk para na primeira entrada alem do limite (codigo 3).
+          trap - ERR
+          set +e
+          git -C "$DATA_GIT" ls-tree -r --full-tree --format='%(objecttype) %(objectname) %(objectsize)' "$PR_HEAD_SHA" \
+            | awk -v max="$MAX_TREE_ENTRIES" 'NR > max { exit 3 } { print }' > "$all"
+          read_status=("${PIPESTATUS[@]}")
+          set -e
+          trap 'echo "FAIL: could not prepare the pull request tree"' ERR
+          if [ "${read_status[1]}" = 3 ]; then
             echo "FAIL: pull request tree exceeds the limit of $MAX_TREE_ENTRIES entries"
             exit 1
           fi
-          if grep '^blob ' "$all" | grep -Evq '^blob [0-9a-f]{40} [0-9]+$'; then
+          if [ "${read_status[0]}" != 0 ] || [ "${read_status[1]}" != 0 ]; then
+            echo "FAIL: could not read the pull request tree"
+            exit 1
+          fi
+          # Valida cada linha, deduplica por SHA e soma os tamanhos; linha fora do formato falha (codigo 4).
+          # O resumo (blobs distintos e bytes) e gravado mesmo para arvore vazia: 0 e um valor explicito.
+          if ! awk -v summary="$summary" '
+            /^blob [0-9a-f]{40} [0-9]+$/ { if (!($2 in seen)) { seen[$2] = 1; print $2, $3; n++; bytes += $3 } next }
+            /^commit [0-9a-f]{40} -$/ { next }
+            { bad = 1; exit 4 }
+            END { if (bad) exit 4; printf "%d %.0f\n", n, bytes > summary }
+          ' "$all" > "$list"; then
             echo "FAIL: unexpected tree entry"
             exit 1
           fi
-          { grep '^blob ' "$all" || true; } | sort -u > "$list"
-          bytes="$(awk '{ s += $3 } END { printf "%.0f", s }' "$list")"
+          read -r distinct bytes < "$summary"
+          case "$distinct:$bytes" in
+            *[!0-9:]* | :* | *:) echo "FAIL: could not prepare the pull request tree"; exit 1 ;;
+          esac
           if [ "$bytes" -gt "$MAX_BLOB_BYTES" ]; then
             echo "FAIL: pull request tree exceeds the limit of $MAX_BLOB_BYTES blob bytes"
             exit 1
           fi
           mkdir "$tree"
-          while read -r _type sha _size; do
+          while read -r sha size; do
             git -C "$DATA_GIT" cat-file blob "$sha" > "$tree/$sha"
           done < "$list"
-          echo "PR_TREE=$tree" >> "$GITHUB_ENV"
+          # Conferencia depois de gravar: um arquivo por blob distinto, cada um com o tamanho listado.
+          shopt -s nullglob dotglob
+          files=("$tree"/*)
+          written="${#files[@]}"
+          if [ "$written" -ne "$distinct" ]; then
+            echo "FAIL: could not prepare the pull request tree"
+            exit 1
+          fi
+          while read -r sha size; do
+            if [ ! -f "$tree/$sha" ] || [ "$(wc -c < "$tree/$sha")" -ne "$size" ]; then
+              echo "FAIL: could not prepare the pull request tree"
+              exit 1
+            fi
+          done < "$list"
+          {
+            echo "PR_TREE=$tree"
+            echo "PR_TREE_BLOBS=$distinct"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: trusted/.nvmrc
@@ -359,16 +405,26 @@ jobs:
       - name: Scan the pull request commits and head tree (data only, scanner from trusted/)
         run: |
           set -euo pipefail
-          # A saida do scanner e descartada: o log publico recebe so PASS ou FAIL.
-          if node trusted/scripts/scan-terms.mjs \
+          case "$MAX_DIFF_BYTES" in
+            '' | 0 | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
+          esac
+          # A saida do scanner e descartada: o log publico recebe so PASS ou FAIL. O codigo 3 (orcamento
+          # do diff estourado) nao depende dos termos e tem mensagem propria.
+          status=0
+          node trusted/scripts/scan-terms.mjs \
             --terms-file "$RUNNER_TEMP/terms.txt" \
             --outside-of "$GITHUB_WORKSPACE" \
             --outside-of "$PR_TREE" \
             --outside-of "$DATA_GIT" \
             --path "$PR_TREE" \
             --range "$RANGE" \
-            --cwd "$DATA_GIT" > /dev/null 2>&1; then
+            --max-diff-bytes "$MAX_DIFF_BYTES" \
+            --cwd "$DATA_GIT" > /dev/null 2>&1 || status=$?
+          if [ "$status" -eq 0 ]; then
             echo PASS
+          elif [ "$status" -eq 3 ]; then
+            echo "FAIL: pull request diff exceeds the limit of $MAX_DIFF_BYTES bytes"
+            exit 1
           else
             echo FAIL
             exit 1

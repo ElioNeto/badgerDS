@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scan, scanRange } from './scan-terms.mjs';
+import { createLineCounter, scan, scanRange } from './scan-terms.mjs';
 import { commit, git, makeRepo, removeDir } from './test-helpers.mjs';
 
 const TERM = 'zzz-synthetic-term';
@@ -224,5 +224,76 @@ describe('scan-terms never follows links nor opens special files', () => {
     const r = spawnSync('mkfifo', [join(root, 'fifo')]);
     expect(r.status).toBe(0);
     expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
+  });
+});
+
+describe('scan-terms range mode streams the git output under a byte budget', () => {
+  const cli = fileURLToPath(new URL('./scan-terms.mjs', import.meta.url));
+
+  it('counts the same for every split of the stream, including a term straddling a chunk boundary', () => {
+    const text = `alpha\nx ${TERM} y\nbeta ${TERM.toUpperCase()}\n\n${TERM}`;
+    const buf = Buffer.from(text, 'utf8');
+    for (let cut = 0; cut <= buf.length; cut += 1) {
+      const c = createLineCounter([TERM]);
+      c.push(buf.subarray(0, cut));
+      c.push(buf.subarray(cut));
+      expect(c.end(), `cut=${cut}`).toBe(3);
+    }
+    const bytewise = createLineCounter([TERM]);
+    for (const b of buf) bytewise.push(Buffer.from([b]));
+    expect(bytewise.end()).toBe(3);
+  });
+
+  it('keeps only the incomplete line in memory', () => {
+    const c = createLineCounter([TERM]);
+    const line = `${'z'.repeat(99)}\n`;
+    const chunk = Buffer.from(line.repeat(655)); // ~64 KiB, linhas de 100 bytes
+    let maxPending = 0;
+    for (let i = 0; i < 320; i += 1) {
+      // ~20 MiB no total, cortado em posicoes que nao coincidem com o fim da linha
+      c.push(chunk.subarray(0, 33));
+      c.push(chunk.subarray(33));
+      maxPending = Math.max(maxPending, c.pendingBytes);
+    }
+    expect(maxPending).toBeLessThan(100);
+    expect(c.end()).toBe(0);
+  });
+
+  it('finds terms spread through a large diff', async () => {
+    const d = makeRepo();
+    dirs.push(d);
+    const { terms } = fixture(['clean\n']);
+    const filler = `${'f'.repeat(79)}\n`.repeat(4096); // 320 KiB
+    commit(d, { files: { 'big.txt': `${filler}${TERM}\n${filler}x${TERM}x\n${filler}` } });
+    const r = await scanRange('HEAD', terms, { cwd: d });
+    expect(r).toEqual({ pass: false, count: 2 });
+  });
+
+  it('fails and stops git when the diff exceeds the byte budget', async () => {
+    const d = makeRepo();
+    dirs.push(d);
+    const { terms } = fixture(['clean\n']);
+    commit(d, { files: { 'big.txt': `${'f'.repeat(79)}\n`.repeat(64 * 1024) } }); // 5 MiB
+    const r = await scanRange('HEAD', terms, { cwd: d, maxBytes: 4096 });
+    expect(r).toEqual({ pass: false, count: 0, budgetExceeded: true });
+    expect(await scanRange('HEAD', terms, { cwd: d, maxBytes: 64 * 1024 * 1024 })).toEqual({ pass: true, count: 0 });
+  });
+
+  it('CLI: --max-diff-bytes exceeded exits 3 with a fixed line, independent of the terms', () => {
+    const d = makeRepo();
+    dirs.push(d);
+    const { terms } = fixture(['clean\n']);
+    commit(d, { files: { 'a.txt': `${TERM}\n${'f'.repeat(2000)}\n` } });
+    const over = spawnSync(process.execPath, [cli, '--terms-file', terms, '--range', 'HEAD', '--cwd', d, '--max-diff-bytes', '100'], { encoding: 'utf8' });
+    expect(over.status).toBe(3);
+    expect(over.stdout).toBe('FAIL diff-budget-exceeded\n');
+    expect((over.stdout + over.stderr).toLowerCase()).not.toContain(TERM);
+    const within = spawnSync(process.execPath, [cli, '--terms-file', terms, '--range', 'HEAD', '--cwd', d, '--max-diff-bytes', '1048576'], { encoding: 'utf8' });
+    expect(within.status).toBe(1);
+    expect(within.stdout).toBe('FAIL count=1\n');
+    for (const bad of ['0', '-1', 'abc', '1e3']) {
+      const r = spawnSync(process.execPath, [cli, '--terms-file', terms, '--range', 'HEAD', '--cwd', d, '--max-diff-bytes', bad], { encoding: 'utf8' });
+      expect(r.status, bad).toBe(1);
+    }
   });
 });
