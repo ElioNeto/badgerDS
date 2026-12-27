@@ -424,18 +424,32 @@ Modelo de confiança do `guards.yml`:
   simbólico). A saída do scanner é descartada no próprio passo: o log público mostra só `PASS` ou
   `FAIL`, sem contagem, sem separação por fonte, sem termo, trecho ou arquivo, e nada é gravado no
   resumo do job. O `terms.yml` manual segue a mesma regra, porque o repositório também é público.
-- O scanner (`scripts/scan-terms.mjs`) nunca segue link simbólico nem junction: um link é lido
+- O scanner (`scripts/scan-terms.mjs`) não segue link simbólico nem junction: um link é lido
   como o próprio texto do alvo (`readlink`), nunca como o conteúdo do alvo, e arquivo especial
-  (FIFO, socket, dispositivo) nunca é aberto. Isso protege o `terms.yml`, que varre por caminho o
-  checkout do SHA candidato.
+  (FIFO, socket, dispositivo) nunca é aberto. A garantia vale para uma árvore estável: um diretório
+  substituído enquanto uma varredura local roda invalida a garantia, porque a enumeração e a
+  recursão reabrem os diretórios por caminho. No GitHub a árvore varrida é uma materialização
+  nova de blobs soltos, então essa premissa vale. Isso também protege o `terms.yml`, que varre por
+  caminho o checkout do SHA candidato.
 - Limites com falha fechada e mensagem fixa (constantes `env:` do workflow): no máximo 2000
   commits no intervalo (os três jobs), 20000 entradas na árvore da cabeça e 200 MiB somados dos
   blobs distintos dessa árvore (`guard-terms`). Cada blob distinto é gravado uma única vez, e a
   contagem e a soma são feitas antes de gravar qualquer arquivo.
+- Orçamento do histórico: o scanner processa a saída de `git log -p` em fluxo, com memória
+  limitada, e mata o processo filho no primeiro excesso de `MAX_DIFF_BYTES` (128 MiB), com
+  mensagem fixa. A contagem de commits e a enumeração da árvore também param no primeiro excesso.
+  O `fetch` do pull request não tem limite próprio (precisa do merge-base): só o
+  `timeout-minutes` o limita. Isso é um residual aceito.
+- Falha de leitura nunca vira aprovação: toda etapa que prepara a árvore do pull request falha
+  fechada, uma árvore vazia é distinguida de um erro, e a árvore só é exportada depois de conferir
+  que existe um arquivo por blob distinto com o tamanho listado.
 - Risco aceito pelo autor: o resultado de `guard-terms` é público, então pull requests repetidos
   servem de oráculo para testar palavras candidatas contra a lista. A mitigação é que a resposta é
-  um bit por execução (`PASS` ou `FAIL`); o conteúdo da lista nunca é impresso. O plano Free não
-  oferece limite de frequência para esse caso.
+  um bit por execução (`PASS` ou `FAIL`); o conteúdo da lista nunca é impresso. Esse bit pode ser
+  perguntado sobre um conjunto inteiro de termos candidatos de uma vez (a resposta vale para o
+  conjunto), e quantos pull requests abrir ou aprovar é decisão do dono (a política de aprovação de
+  PRs de fork é `all_external_contributors`). O plano Free não oferece limite de frequência para
+  esse caso.
 - Pull request redirecionado para `main` (base trocada depois de aberto) não dispara execução até
   o próximo evento (`synchronize`, `reopened` ou `ready_for_review`); o check obrigatório fica
   ausente e o merge fica bloqueado (falha fechada).
@@ -452,19 +466,39 @@ pelos jobs `identity` e `gitleaks` do `ci.yml`, que ficam inalterados nele. Se o
 obrigatórios fossem trocados antes do merge, esse pull request esperaria checks que ainda não
 podem rodar. Roteiro de transição, nesta ordem:
 
+0. **Congelamento antes do primeiro merge:** do momento em que a cabeça deste pull request é a
+   final até o passo 4, nenhum outro pull request é mergeado nem aberto para merge (instrução ao
+   controlador e ao dono). Como o `guard-terms` não pode rodar neste pull request (a definição
+   ainda não está em `main`), o `terms.yml` manual roda sobre o SHA exato da cabeça (`workflow_dispatch`
+   a partir de `main`, com o SHA completo), e o id da execução e a conclusão `success` são
+   registrados antes do merge.
 1. Merge do pull request que cria o `guards.yml`, com os checks obrigatórios antigos.
 2. **Imediatamente**, na mesma sessão, os três contextos `guard-identity`, `guard-gitleaks` e
-   `guard-terms` entram nos checks obrigatórios, **mantendo** `identity` e `gitleaks`. Nenhum outro
-   pull request é mergeado durante a transição.
-3. Pull request canário (mudança trivial só de documentação), observado no GitHub, com registro
-   nesta seção:
-   - para **duas** cabeças sucessivas, `guard-identity`, `guard-gitleaks` e `guard-terms` ficam
-     atrelados ao SHA da cabeça do pull request (registrar o `head_sha` de cada check run pela
-     API, o `app` e o workflow);
-   - um commit com autor que não é o noreply faz `guard-identity` falhar e bloqueia o merge;
-   - uma execução cancelada (push novo enquanto ela roda) deixa o check obrigatório pendente na
-     cabeça antiga e uma execução nova na cabeça nova;
-   - um pull request que edita arquivos de workflow continua julgado pela base.
+   `guard-terms` entram nos checks obrigatórios, **mantendo** `identity` e `gitleaks`. Cada mudança
+   de configuração do GitHub nesta etapa só é feita com mensagem explícita do dono para aquele
+   item. Nenhum outro pull request é mergeado durante a transição.
+3. Pull request canário (mudança trivial só de documentação), observado no GitHub. A evidência é
+   registrada **por contexto**, para `guard-identity`, `guard-gitleaks` e `guard-terms`
+   separadamente:
+   - (i) o check run se atrela ao SHA da cabeça do pull request em **duas** cabeças sucessivas
+     (registrar `head_sha`, `app` e o nome do workflow pela API de check runs);
+   - (ii) a conclusão do check run em cada cabeça do canário;
+   - (iii) a decisão efetiva de merge para a cabeça atual e sua base (o `mergeStateStatus` e a
+     avaliação dos contextos obrigatórios), e não "pendente para a execução antiga": o histórico
+     de execuções no mesmo SHA é esperado, e o critério é a decisão sobre a cabeça atual;
+   - demonstração negativa de `guard-identity`: um commit com autor que não é o noreply. O job
+     antigo `identity` também falha nesse caso, então o bloqueio não é atribuível só à guarda nova;
+     a evidência atribuível é a conclusão `failure` do próprio `guard-identity` mais ele constar na
+     lista de contextos obrigatórios;
+   - o comportamento negativo de `guard-gitleaks` e de `guard-terms` não pode ser demonstrado no
+     GitHub: exigiria publicar um segredo sintético ou um termo proibido num repositório público
+     (o push protection e o sigilo da lista impedem). Ele é demonstrado só pelos testes locais, que
+     executam os passos extraídos do workflow contra um remoto `file://`. No GitHub só se observam
+     o vínculo ao SHA e o sucesso em cabeças limpas. Isto é um limite aceito da transição;
+   - um pull request que edita arquivos de workflow continua julgado pela base;
+   - se o resultado da definição confiável faltar (arquivo ausente na base), o contexto obrigatório
+     fica ausente e o merge fica bloqueado (falha fechada); o dono então restaura o arquivo na
+     base por um pull request julgado pelos checks que ainda estiverem em vigor.
 4. Só depois dessa evidência: remoção dos jobs `identity` e `gitleaks` do evento de pull request
    do `ci.yml` e retirada dos contextos antigos da lista de checks obrigatórios.
 5. Exclusão do segredo `TERMS_LIST` do nível do repositório.
