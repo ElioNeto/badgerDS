@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
-import { minimums, renderContrastTable, ringOnStateFills, unresolvedTokens } from '../scripts/contrast-table.mjs';
+import { minimums, pairRows, renderContrastTable, ringOnStateFills, unresolvedTokens } from '../scripts/contrast-table.mjs';
 import { contrastRatio } from '../src/contrast';
 import pairs from '../src/contrast-pairs.json';
 import { readReal, realSrcDir } from './fixtures';
@@ -56,15 +56,36 @@ describe('contrast pairs: declaration', () => {
     }
   });
 
-  it('the declared matrix covers every text, control and state color on all five surfaces', () => {
-    const has = (fg: string, bg: string, kind: string) => declared.some((p) => p.fg === fg && p.bg === bg && p.kind === kind);
+  // The pairs the matrix must declare. Deleting any of them from contrast-pairs.json fails the test.
+  const required = (): Pair[] => {
+    const darkest = surfaces.slice(0, 4);
+    const out: Pair[] = [];
     for (const surface of surfaces) {
-      for (const fg of ['color.text.primary', 'color.text.secondary', 'input.text', ...states.map((s) => `color.state.${s}`)]) {
-        expect(has(fg, surface, 'text'), `${fg} on ${surface}`).toBe(true);
-      }
-      for (const fg of ['color.border.control', 'input.border']) expect(has(fg, surface, 'ui'), `${fg} on ${surface}`).toBe(true);
-      for (const fg of ['focus.ring.on-surface', 'focus.ring.on-state']) expect(has(fg, surface, 'focus'), `${fg} on ${surface}`).toBe(true);
+      for (const fg of ['color.text.primary', 'color.text.secondary', 'input.text', ...states.map((s) => `color.state.${s}`)]) out.push({ fg, bg: surface, kind: 'text' });
+      for (const fg of ['color.border.control', 'input.border', 'color.accent.default', ...states.map((s) => `color.state.${s}`)]) out.push({ fg, bg: surface, kind: 'ui' });
+      for (const fg of ['focus.ring.on-surface', 'focus.ring.on-state']) out.push({ fg, bg: surface, kind: 'focus' });
     }
+    for (const surface of darkest) out.push({ fg: 'color.accent.default', bg: surface, kind: 'text' });
+    out.push({ fg: 'color.text.on-accent', bg: 'color.accent.default', kind: 'text' });
+    out.push({ fg: 'button.primary.text', bg: 'button.primary.background', kind: 'text' });
+    for (const state of states) out.push({ fg: 'color.text.on-state', bg: `color.state.${state}`, kind: 'text' });
+    return out;
+  };
+  const missing = (list: Pair[]): string[] =>
+    required()
+      .filter((r) => !list.some((p) => p.fg === r.fg && p.bg === r.bg && p.kind === r.kind))
+      .map((r) => `${r.fg} on ${r.bg} (${r.kind})`);
+
+  it('the declared matrix covers every required pair', () => {
+    expect(missing(declared)).toEqual([]);
+  });
+
+  it('deleting a required pair from the matrix is detected', () => {
+    for (const fg of ['color.accent.default', 'color.text.on-accent', 'button.primary.text', 'color.text.on-state', 'color.state.denied']) {
+      expect(missing(declared.filter((p) => p.fg !== fg)), fg).not.toEqual([]);
+    }
+    expect(missing(declared.filter((p) => !(p.fg === 'color.accent.default' && p.kind === 'text')))).not.toEqual([]);
+    expect(missing(declared.filter((p) => !(p.fg === 'color.state.denied' && p.kind === 'ui')))).not.toEqual([]);
   });
 });
 
@@ -114,9 +135,8 @@ describe('contrast pairs: negative cases and rules', () => {
     expect(value).toBeLessThan(minimums.text);
     // and the matrix does not declare it as text
     expect(declared.some((p) => p.fg === 'color.accent.default' && p.bg === 'color.surface.highest' && p.kind === 'text')).toBe(false);
-    // as text, the checker would flag it
-    const flagged = [{ fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' as const }].filter((p) => !(ratio(p.fg, p.bg) >= minimums[p.kind]));
-    expect(flagged).toHaveLength(1);
+    // declared as text, the real checker (the one behind the table and the minimum test) flags it
+    expect(pairRows(tokens, [{ fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' }])[0]!.pass).toBe(false);
   });
 
   it('divider token is never used as a control border', () => {
@@ -131,7 +151,8 @@ describe('contrast pairs: negative cases and rules', () => {
     // the divider composition is 1.35 to 1.37 on the five surfaces: far below the 3:1 of a control limit
     const values = surfaces.map((s) => ratio('color.border.divider', s));
     for (const value of values) {
-      expect(value.toFixed(2) >= '1.35' && value.toFixed(2) <= '1.37', value.toString()).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(1.35);
+      expect(value).toBeLessThan(1.375);
       expect(value).toBeLessThan(minimums.ui);
     }
     // dialog.border is the only component border that uses it: a divider, not a control limit
@@ -146,7 +167,6 @@ describe('contrast pairs: negative cases and rules', () => {
     expect(css).toContain('--button-primary-text: var(--color-text-on-accent);');
     expect(ratio('button.primary.text', 'button.primary.background')).toBeGreaterThanOrEqual(minimums.text);
     // white on the accent is 2.9998: it fails the 4.5 minimum for text
-    expect(contrastRatio('#ffffff', at('color.accent.default'))).toBeLessThan(minimums.ui + 1e-3);
     expect(contrastRatio('#ffffff', at('color.accent.default'))).toBeLessThan(minimums.text);
   });
 
@@ -192,6 +212,9 @@ describe('contrast pairs: negative cases and rules', () => {
     expect(at('focus.width')).toBe('2px');
   });
 
+  // Author decision (F1): focus.ring.on-state stays white and is measured against the adjacent SURFACE through
+  // the 2px gap. The ring is never inset and never clippable (Task 15 verifies it in a browser). The ratio
+  // against the state FILL is information only: 3:1 against the fill is NOT claimed and NOT asserted.
   it('prints the ring-versus-state-fill ratios as information, not as a pass/fail', () => {
     const rows = ringOnStateFills(tokens);
     expect(rows).toHaveLength(2 * states.length + states.length); // accent, white, black x six fills
@@ -199,6 +222,19 @@ describe('contrast pairs: negative cases and rules', () => {
     const names = [...new Set(rows.map((r) => r.ring))];
     const lines = names.map((ring) => `${ring.padEnd(22)} ${rows.filter((r) => r.ring === ring).map((r) => r.ratio.toFixed(2)).join(' / ')}`);
     console.info(`ring versus state fill (information, not asserted; fills ${states.join(', ')}):\n${lines.join('\n')}`);
+  });
+
+  it('text on a state fill is on-state (black), and each state color is also a 3:1 non-text pair on every surface', () => {
+    expect(at('color.text.on-state')).toBe('#000000');
+    for (const state of states) {
+      expect(ratio('color.text.on-state', `color.state.${state}`), state).toBeGreaterThanOrEqual(minimums.text);
+      for (const surface of surfaces) expect(ratio(`color.state.${state}`, surface), `${state} on ${surface}`).toBeGreaterThanOrEqual(minimums.ui);
+    }
+  });
+
+  it('the on-state ring rule (never inset, never clippable) is stated in the token description', () => {
+    const semantic = readReal('semantic') as { focus: { ring: Record<string, { $description: string }> } };
+    expect(semantic.focus.ring['on-state']!.$description).toMatch(/NEVER inset and NEVER clippable/);
   });
 
   it('every agent state has a distinct icon id and label id', () => {
@@ -227,3 +263,12 @@ describe('contrast table', () => {
 });
 
 const lin = (c: number): number => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+
+describe('contrast table documentation', () => {
+  it('states the on-state ring rule and the known gaps', () => {
+    const doc = renderContrastTable(tokens, declared);
+    expect(doc).toContain('NEVER inset and NEVER clippable');
+    expect(doc).toContain('Placeholder and disabled');
+    expect(doc).not.toMatch(/3:1 against the state fill (is|are) (met|reached)/);
+  });
+});

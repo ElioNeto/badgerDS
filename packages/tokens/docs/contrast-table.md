@@ -83,6 +83,42 @@ Ratio: WCAG relative luminance, alpha composed over the background in sRGB first
 | `focus.ring.on-state` | `color.surface.raised` | focus | `#ffffff` | `#242424` | 15.52 | 3 | pass |
 | `focus.ring.on-state` | `color.surface.overlay` | focus | `#ffffff` | `#2b2b2b` | 14.16 | 3 | pass |
 | `focus.ring.on-state` | `color.surface.highest` | focus | `#ffffff` | `#303030` | 13.20 | 3 | pass |
+| `color.text.on-state` | `color.state.running` | text | `#000000` | `#2dd4bf` | 11.28 | 4.5 | pass |
+| `color.text.on-state` | `color.state.awaiting-approval` | text | `#000000` | `#f5a524` | 10.29 | 4.5 | pass |
+| `color.text.on-state` | `color.state.denied` | text | `#000000` | `#f87171` | 7.59 | 4.5 | pass |
+| `color.text.on-state` | `color.state.limit-reached` | text | `#000000` | `#fb923c` | 9.28 | 4.5 | pass |
+| `color.text.on-state` | `color.state.done` | text | `#000000` | `#4ade80` | 12.05 | 4.5 | pass |
+| `color.text.on-state` | `color.state.account-switched` | text | `#000000` | `#a78bfa` | 7.72 | 4.5 | pass |
+| `color.state.running` | `color.surface.base` | ui | `#2dd4bf` | `#1f1f1f` | 8.85 | 3 | pass |
+| `color.state.running` | `color.surface.subtle` | ui | `#2dd4bf` | `#212121` | 8.65 | 3 | pass |
+| `color.state.running` | `color.surface.raised` | ui | `#2dd4bf` | `#242424` | 8.34 | 3 | pass |
+| `color.state.running` | `color.surface.overlay` | ui | `#2dd4bf` | `#2b2b2b` | 7.61 | 3 | pass |
+| `color.state.running` | `color.surface.highest` | ui | `#2dd4bf` | `#303030` | 7.09 | 3 | pass |
+| `color.state.awaiting-approval` | `color.surface.base` | ui | `#f5a524` | `#1f1f1f` | 8.08 | 3 | pass |
+| `color.state.awaiting-approval` | `color.surface.subtle` | ui | `#f5a524` | `#212121` | 7.89 | 3 | pass |
+| `color.state.awaiting-approval` | `color.surface.raised` | ui | `#f5a524` | `#242424` | 7.61 | 3 | pass |
+| `color.state.awaiting-approval` | `color.surface.overlay` | ui | `#f5a524` | `#2b2b2b` | 6.94 | 3 | pass |
+| `color.state.awaiting-approval` | `color.surface.highest` | ui | `#f5a524` | `#303030` | 6.47 | 3 | pass |
+| `color.state.denied` | `color.surface.base` | ui | `#f87171` | `#1f1f1f` | 5.96 | 3 | pass |
+| `color.state.denied` | `color.surface.subtle` | ui | `#f87171` | `#212121` | 5.82 | 3 | pass |
+| `color.state.denied` | `color.surface.raised` | ui | `#f87171` | `#242424` | 5.61 | 3 | pass |
+| `color.state.denied` | `color.surface.overlay` | ui | `#f87171` | `#2b2b2b` | 5.12 | 3 | pass |
+| `color.state.denied` | `color.surface.highest` | ui | `#f87171` | `#303030` | 4.77 | 3 | pass |
+| `color.state.limit-reached` | `color.surface.base` | ui | `#fb923c` | `#1f1f1f` | 7.28 | 3 | pass |
+| `color.state.limit-reached` | `color.surface.subtle` | ui | `#fb923c` | `#212121` | 7.11 | 3 | pass |
+| `color.state.limit-reached` | `color.surface.raised` | ui | `#fb923c` | `#242424` | 6.86 | 3 | pass |
+| `color.state.limit-reached` | `color.surface.overlay` | ui | `#fb923c` | `#2b2b2b` | 6.26 | 3 | pass |
+| `color.state.limit-reached` | `color.surface.highest` | ui | `#fb923c` | `#303030` | 5.83 | 3 | pass |
+| `color.state.done` | `color.surface.base` | ui | `#4ade80` | `#1f1f1f` | 9.46 | 3 | pass |
+| `color.state.done` | `color.surface.subtle` | ui | `#4ade80` | `#212121` | 9.24 | 3 | pass |
+| `color.state.done` | `color.surface.raised` | ui | `#4ade80` | `#242424` | 8.91 | 3 | pass |
+| `color.state.done` | `color.surface.overlay` | ui | `#4ade80` | `#2b2b2b` | 8.13 | 3 | pass |
+| `color.state.done` | `color.surface.highest` | ui | `#4ade80` | `#303030` | 7.57 | 3 | pass |
+| `color.state.account-switched` | `color.surface.base` | ui | `#a78bfa` | `#1f1f1f` | 6.06 | 3 | pass |
+| `color.state.account-switched` | `color.surface.subtle` | ui | `#a78bfa` | `#212121` | 5.92 | 3 | pass |
+| `color.state.account-switched` | `color.surface.raised` | ui | `#a78bfa` | `#242424` | 5.70 | 3 | pass |
+| `color.state.account-switched` | `color.surface.overlay` | ui | `#a78bfa` | `#2b2b2b` | 5.20 | 3 | pass |
+| `color.state.account-switched` | `color.surface.highest` | ui | `#a78bfa` | `#303030` | 4.85 | 3 | pass |
 
 ## Negative cases (not declared, kept as evidence)
 
@@ -94,8 +130,15 @@ Ratio: WCAG relative luminance, alpha composed over the background in sRGB first
 
 ## Focus ring against the state fills (information, not asserted)
 
+**Rule (author decision, F1).** `focus.ring.on-state` stays white and is measured against the adjacent surface through the 2px focus offset, not against the state fill. The on-state ring is NEVER inset and NEVER clippable: the gap must always expose the adjacent surface. Task 15 verifies this in a browser. The ratios below are information only: 3:1 against the state fill is not claimed and not tested.
+
 | Ring | `color.state.running` | `color.state.awaiting-approval` | `color.state.denied` | `color.state.limit-reached` | `color.state.done` | `color.state.account-switched` |
 | --- | --- | --- | --- | --- | --- | --- |
 | accent (focus.ring.on-surface) | 1.61 | 1.47 | 1.08 | 1.33 | 1.72 | 1.10 |
 | white (focus.ring.on-state) | 1.86 | 2.04 | 2.77 | 2.26 | 1.74 | 2.72 |
 | black (color.black) | 11.28 | 10.29 | 7.59 | 9.28 | 12.05 | 7.72 |
+
+## Known gaps (for F2 and Task 15)
+
+- Placeholder and disabled text have no token and no pair yet. They are exempt from WCAG 1.4.3 only as inactive components; placeholder text is not exempt and needs its own token and pair before a form component uses it.
+- The agent-state icon and label ids (`agent-state.*`) are placeholders pending the author confirmation. WCAG 1.4.1 needs a real glyph mapping and rendered labels (Task 15 or the component). `running` and `done` (1.07) and `denied` and `account-switched` (1.02) are close in luminance, so they rely on the icon and the label, not on the color.

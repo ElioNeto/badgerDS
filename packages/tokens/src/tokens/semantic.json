@@ -27,6 +27,10 @@
       },
       "on-accent": {
         "$value": "{color.black}"
+      },
+      "on-state": {
+        "$value": "{color.black}",
+        "$description": "Text on a state fill (running, awaiting-approval, denied, limit-reached, done, account-switched). Black, as on-accent is."
       }
     },
     "accent": {
@@ -80,15 +84,15 @@
       },
       "on-state": {
         "$value": "{color.white}",
-        "$description": "Focus ring on controls with a state fill. Measured against: color.surface.base, color.surface.subtle, color.surface.raised, color.surface.overlay, color.surface.highest. The ring is separated from the fill by the focus offset, so the surface across that gap is its adjacent background. Never the accent in this context."
+        "$description": "Focus ring on controls with a state fill. Measured against: color.surface.base, color.surface.subtle, color.surface.raised, color.surface.overlay, color.surface.highest. The ring clears the fill by the 2px focus offset, so the surface across that gap is its adjacent background. The ring is NEVER inset and NEVER clippable: the gap must always expose the surface. Never the accent here."
       }
     }
   },
   "agent-state": {
+    "$description": "Ids, not style values. The glyph names are placeholders pending the author confirmation. SC 1.4.1 needs a real glyph mapping and rendered labels. running/done and denied/account-switched are luminance-near, so they rely on icon and label.",
     "running": {
       "icon": {
-        "$value": "spinner",
-        "$description": "Ids, not values: the icon is a glyph id and the label a message id. Each state has its own, so color is never the only signal."
+        "$value": "spinner"
       },
       "label": {
         "$value": "agent.state.running.label"

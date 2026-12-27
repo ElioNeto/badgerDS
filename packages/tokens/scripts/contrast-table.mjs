@@ -111,9 +111,16 @@ export function renderContrastTable(tokens, pairs) {
     '',
     '## Focus ring against the state fills (information, not asserted)',
     '',
+    '**Rule (author decision, F1).** `focus.ring.on-state` stays white and is measured against the adjacent surface through the 2px focus offset, not against the state fill. The on-state ring is NEVER inset and NEVER clippable: the gap must always expose the adjacent surface. Task 15 verifies this in a browser. The ratios below are information only: 3:1 against the state fill is not claimed and not tested.',
+    '',
     `| Ring | ${stateNames.map((s) => code(`color.state.${s}`)).join(' | ')} |`,
     `| --- | ${stateNames.map(() => '---').join(' | ')} |`,
     ...[...new Set(fills.map((r) => r.ring))].map((ring) => `| ${ring} | ${fills.filter((r) => r.ring === ring).map((r) => two(r.ratio)).join(' | ')} |`),
+    '',
+    '## Known gaps (for F2 and Task 15)',
+    '',
+    '- Placeholder and disabled text have no token and no pair yet. They are exempt from WCAG 1.4.3 only as inactive components; placeholder text is not exempt and needs its own token and pair before a form component uses it.',
+    '- The agent-state icon and label ids (`agent-state.*`) are placeholders pending the author confirmation. WCAG 1.4.1 needs a real glyph mapping and rendered labels (Task 15 or the component). `running` and `done` (1.07) and `denied` and `account-switched` (1.02) are close in luminance, so they rely on the icon and the label, not on the color.',
     '',
   ];
   return lines.join('\n');
