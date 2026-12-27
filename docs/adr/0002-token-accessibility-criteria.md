@@ -46,8 +46,35 @@ protanopia, deuteranopia ou tritanopia.
 
 ## Resultado
 
-Pendente da primeira execução do teste.
+Primeira execução do teste (`packages/tokens/test/color-blind.test.ts`), depois do commit deste ADR: dos 21
+pares x 3 simulações (63 valores), **8 valores ficam abaixo de ΔE00 10**, em 6 pares. Nenhuma cor e nenhum
+limite foi alterado.
+
+O par azul e violeta foi verificado primeiro (acento `#0099ff` contra `account-switched` `#a78bfa`):
+visão normal 23,59; protanopia **0,66**; deuteranopia **5,59**; tritanopia 21,18. Sob protanopia os dois ficam
+praticamente iguais. A tabela completa de distâncias (visão normal e as três simulações, 21 pares) está no
+relatório da Tarefa 15 e é impressa pelo teste.
+
+Margens estreitas, ainda acima do limite: awaiting-approval/denied em tritanopia (10,87), denied/limit-reached
+em deuteranopia (10,96) e limit-reached/done em deuteranopia (10,54).
 
 ## Exceções (known-below-threshold)
 
-Pendente da primeira execução do teste. Qualquer entrada abaixo é **pendente de decisão do autor**.
+**Pendente de decisão do autor.** Não é aceitação: são os pares que a execução mostrou abaixo do limite, listados
+para o teste não ficar vermelho sem esconder o achado. Valores de ΔE00 (4 casas):
+
+| Par | Simulação | ΔE00 |
+| --- | --- | --- |
+| accent / account-switched | protanopia | 0,6561 |
+| accent / account-switched | deuteranopia | 5,5946 |
+| running / done | tritanopia | 2,9225 |
+| awaiting-approval / limit-reached | protanopia | 5,4123 |
+| awaiting-approval / limit-reached | deuteranopia | 3,0262 |
+| awaiting-approval / limit-reached | tritanopia | 4,7059 |
+| denied / limit-reached | tritanopia | 6,2054 |
+| denied / done | deuteranopia | 6,8812 |
+
+Decisões que cabem ao autor: corrigir a cor de algum desses estados (o que reabre a matriz de contraste da
+Tarefa 14), substituir o limite por outro com fonte, ou aceitar o par como exceção porque ícone e rótulo
+(`agent-state.*`) carregam a distinção. O teste falha se qualquer valor acima mudar, se um par fora da lista
+cair abaixo de 10, ou se um par da lista chegar a 10.

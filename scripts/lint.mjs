@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lintTree } from '../packages/tokens/lint/no-literal-color.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let failed = false;
@@ -16,6 +17,13 @@ for (const name of readdirSync(join(root, 'scripts')).filter((n) => n.endsWith('
     console.error(`sintaxe invalida: scripts/${name}\n${r.stderr}`);
   }
 }
+
+// Literal colors: product code takes colors from tokens or system colors (packages/tokens/lint/no-literal-color.mjs).
+// Scope: the CSS, TS, TSX and HTML under packages/ outside the allowed paths (token sources, generated files,
+// lint fixtures, tests). spike/ is the frozen prototype and is not product code.
+const colorFindings = lintTree(root, ['packages']);
+for (const { file, line, match } of colorFindings) console.error(`cor literal: ${file}:${line}: ${match} (use um token var(--token) ou uma cor de sistema)`);
+if (colorFindings.length > 0) failed = true;
 
 const exe = process.platform === 'win32' ? 'actionlint.exe' : 'actionlint';
 const local = join(root, '.tools', exe);

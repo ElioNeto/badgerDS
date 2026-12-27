@@ -1,0 +1,18 @@
+/* In a comment: color: red; #fff; rgb(0 0 0); color-mix(in srgb, red, blue) */
+.a { color: CanvasText; background: Canvas; outline: 2px solid Highlight; border-color: ButtonBorder; }
+.b { color: currentColor; border-color: transparent; background: inherit; }
+.c { background: color-mix(in srgb, var(--color-surface-base) 80%, var(--color-accent-default)); }
+.d { color: var(--color-text-primary); }
+.red { grid-template-areas: "red blue"; }
+.blue-button:hover { top: 0; }
+#add { top: 0; }
+#bad,
+#fee .x { top: 0; }
+.e { content: "red"; font-family: "Inter", sans-serif; }
+.f { color: rgb(from var(--color-accent-default) r g b / 50%); }
+.g { --bds-weight: bold; transition: color 150ms ease; }
+.h { background: url("#fee"); fill: url(#add); }
+.i { color: color-mix(in srgb, currentColor 50%, transparent); }
+.j { color: rgb(var(--r) var(--g) var(--b)); }
+.k { box-shadow: 0 0 0 2px var(--focus-ring-on-state); }
+.l { font: 14px/1.2 "Inter"; width: 10px; margin: 0 auto; }

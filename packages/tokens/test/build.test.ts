@@ -41,7 +41,7 @@ const rejection = (promise: Promise<unknown>): Promise<Error | undefined> =>
 
 describe('build', () => {
   it('build emits css, json and d.ts', () => {
-    expect(readdirSync(out).sort()).toEqual(['tokens.css', 'tokens.d.ts', 'tokens.json']);
+    expect(readdirSync(out).sort()).toEqual(['a11y.css', 'tokens.css', 'tokens.d.ts', 'tokens.json']);
 
     // css: custom properties for the three layers, dark theme scope, references kept between layers
     expect(css).toContain('--color-gray-900: #1f1f1f;');
@@ -168,7 +168,7 @@ describe('dist manifest', () => {
 
   it('lists every file with the sha256 of its actual bytes, sorted', () => {
     const lines = distManifest(out).trimEnd().split('\n');
-    expect(lines).toEqual(['tokens.css', 'tokens.d.ts', 'tokens.json'].map((name) => `${sha(join(out, name))}  ${name}`));
+    expect(lines).toEqual(['a11y.css', 'tokens.css', 'tokens.d.ts', 'tokens.json'].map((name) => `${sha(join(out, name))}  ${name}`));
     expect(distManifest(out)).not.toContain('\r');
   });
 

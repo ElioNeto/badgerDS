@@ -10,6 +10,10 @@ name: ci
 # lint, typecheck, test
 #   Veem: a arvore do merge de teste do PR (refs/pull/N/merge), do merge group e do push em main.
 #   Nao veem: historico de commits; comportamento fora do que os testes cobrem.
+# lint (scripts/lint.mjs) tambem roda a regra de cor literal (packages/tokens/lint/no-literal-color.mjs)
+#   Ve: CSS, TS, TSX e HTML de packages/ fora dos caminhos permitidos (fontes de tokens, dist/, fixtures, testes);
+#   cor literal (hex, rgb, hsl, color-mix com literal, nome de cor) falha o job.
+#   Nao ve: spike/ (prototipo congelado); cor montada em tempo de execucao.
 # audit (pnpm audit), osv (OSV-Scanner), licenses (allowlist)
 #   Veem: o lockfile e as dependencias instaladas no mesmo objeto acima (PR, merge, promovido).
 #   Nao veem: vulnerabilidade ainda nao publicada na base; dependencia fora do lockfile; codigo proprio.
