@@ -1,0 +1,112 @@
+/*
+ * TEMPORARY palette. These accent and surface colors are placeholders for the documentation
+ * site only. They are replaced by values generated from @teamcode/badgerds-tokens once those
+ * tokens are published (the package manifest exists privately; nothing is published). Every text/background pair below reaches WCAG AA (4.5:1 for text, 3:1 for UI
+ * and focus); the computed ratios are recorded in the task report and must be re-checked when
+ * a value changes.
+ */
+:root {
+  --bdsx-accent: #0066b3;
+  --bdsx-accent-hover: #00548f;
+  --bdsx-on-accent: #ffffff;
+  --bdsx-bg: #ffffff;
+  --bdsx-bg-alt: #f6f6f7;
+  --bdsx-bg-soft: #efeff1;
+  --bdsx-text-1: #1b1b1f;
+  --bdsx-text-2: #484852;
+  --bdsx-text-3: #585863;
+  --bdsx-border: #757580;
+  --bdsx-divider: #d4d4d9;
+  --bdsx-focus: #00548f;
+}
+
+.dark {
+  --bdsx-accent: #0099ff;
+  --bdsx-accent-hover: #4db8ff;
+  --bdsx-on-accent: #000000;
+  --bdsx-bg: #1f1f1f;
+  --bdsx-bg-alt: #1a1a1a;
+  --bdsx-bg-soft: #242424;
+  --bdsx-text-1: #ffffff;
+  --bdsx-text-2: #ababaf;
+  --bdsx-text-3: #999999;
+  --bdsx-border: #8a8a8a;
+  --bdsx-divider: #303030;
+  --bdsx-focus: #0099ff;
+}
+
+:root {
+  --vp-c-bg: var(--bdsx-bg);
+  --vp-c-bg-alt: var(--bdsx-bg-alt);
+  --vp-c-bg-elv: var(--bdsx-bg-soft);
+  --vp-c-bg-soft: var(--bdsx-bg-soft);
+  --vp-c-text-1: var(--bdsx-text-1);
+  --vp-c-text-2: var(--bdsx-text-2);
+  --vp-c-text-3: var(--bdsx-text-3);
+  --vp-c-divider: var(--bdsx-divider);
+  --vp-c-border: var(--bdsx-border);
+  --vp-c-brand-1: var(--bdsx-accent);
+  --vp-c-brand-2: var(--bdsx-accent-hover);
+  --vp-c-brand-3: var(--bdsx-accent);
+  --vp-c-brand-soft: transparent;
+  --vp-button-brand-bg: var(--bdsx-accent);
+  --vp-button-brand-text: var(--bdsx-on-accent);
+  --vp-button-brand-hover-bg: var(--bdsx-accent-hover);
+  --vp-button-brand-hover-text: var(--bdsx-on-accent);
+  --vp-button-brand-active-bg: var(--bdsx-accent-hover);
+  --vp-button-brand-active-text: var(--bdsx-on-accent);
+  --vp-home-hero-name-color: var(--bdsx-accent);
+}
+
+/* Secondary button: visible border (3:1 against the page) and a soft surface. */
+:root {
+  --vp-button-alt-border: var(--bdsx-border);
+  --vp-button-alt-text: var(--bdsx-text-1);
+  --vp-button-alt-bg: var(--bdsx-bg-soft);
+  --vp-button-alt-hover-border: var(--bdsx-text-2);
+  --vp-button-alt-hover-text: var(--bdsx-text-1);
+  --vp-button-alt-hover-bg: var(--bdsx-bg-soft);
+  --vp-button-alt-active-border: var(--bdsx-text-2);
+  --vp-button-alt-active-text: var(--bdsx-text-1);
+  --vp-button-alt-active-bg: var(--bdsx-bg-soft);
+  /* System monospace stack: the site does not ship a monospace font. */
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+/*
+ * Visible focus, 2px. The default theme sets 'button:focus-visible { outline: 4px auto ... }'
+ * (specificity 0,1,1), so these selectors use ':root' to reach 0,2,0 and win regardless of order.
+ */
+:root :focus-visible,
+:root button:focus-visible,
+:root button:focus {
+  outline: 2px solid var(--bdsx-focus);
+  outline-offset: 2px;
+}
+
+/* 'button:focus:not(:focus-visible)' in the default theme keeps mouse clicks without a ring. */
+
+/*
+ * Reduced motion. The default theme has transition rules marked !important in scoped selectors
+ * (for example the appearance switch, specificity 0,2,0), so this uses ':root' five times (0,5,0)
+ * to win among !important declarations, including nested ones such as
+ * '.dark .icon[data-v-...] [class^=vpi-]' (0,4,0).
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root:root:root *,
+  :root:root:root:root:root *::before,
+  :root:root:root:root:root *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Forced colors: system colors win; keep a 2px ring with the same specificity as above. */
+@media (forced-colors: active) {
+  :root :focus-visible,
+  :root button:focus-visible,
+  :root button:focus {
+    outline: 2px solid Highlight;
+  }
+}

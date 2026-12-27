@@ -1,0 +1,180 @@
+name: docs
+
+# Documentation site (VitePress, in site/) and its guarded publication on GitHub Pages.
+#
+# The repository is private, but GitHub Pages publishes publicly. For that reason the deploy
+# job stays OFF until the author clears the opening gate and sets the repository variable
+# PAGES_DEPLOY_ENABLED to "true". Until then nothing is published: pushes and pull requests only
+# run the build job.
+#
+# Digest: sha256 of the manifest produced by site/scripts/dist-manifest.mjs (Node built-ins only):
+# one line per file, "<sha256>  <relative posix path>", two spaces, sorted by code unit, LF. It
+# does not depend on the OS, the locale, sha256sum or how files are packed.
+#
+# Verified set = packaged set: the script accepts only regular, non-hidden files and directories
+# (it fails on dotfiles, dot-directories, symlinks, hardlinked files and special files). That is
+# the contract of the Pages packager, so the manifest covers exactly the files that
+# upload-pages-artifact will include. The intermediate artifact is also uploaded without hidden
+# files, from a non-hidden staging directory.
+# The build job stores dist and its manifest as the artifact "site-dist" and prints the digest in
+# the step summary. The digest to type as artifact_sha256 is the one of the artifact that went
+# through the gate item "Varredura nos artefatos exatos" (terms scan on the exact artifact).
+#
+# Jobs:
+#   build   contents: read. Builds, checks licenses, writes the manifest, stages and uploads "site-dist".
+#   verify  contents: read only (no id-token, no pages). Only on workflow_dispatch. Exact,
+#           case-sensitive checks of event, ref and variable; downloads the artifact, recomputes
+#           the digest from the downloaded files and requires input == recomputed == build output.
+#   deploy  contents: read (checkout of the private repository), pages: write and id-token: write
+#           (the only job with the last two). Needs verify. Downloads the artifact
+#           again and re-verifies the digest as its first step, before uploading to Pages.
+# Any mismatch fails closed. A manual run with the variable unset fails in verify on purpose.
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/docs.yml"
+  push:
+    paths:
+      - "site/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+    inputs:
+      artifact_sha256:
+        description: "sha256 of the scanned site artifact manifest (required for deploy)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - name: Install site dependencies
+        working-directory: site
+        run: pnpm install --frozen-lockfile
+      - name: Check site licenses
+        run: node scripts/check-licenses.mjs --dir site
+      - name: Build site
+        working-directory: site
+        run: pnpm run build
+      - name: Write manifest, stage artifact and compute digest
+        id: digest
+        run: |
+          set -euo pipefail
+          mkdir -p stage
+          digest="$(node site/scripts/dist-manifest.mjs site/.vitepress/dist --out stage/dist.manifest.txt)"
+          cp -R --no-dereference site/.vitepress/dist stage/dist
+          staged="$(node site/scripts/dist-manifest.mjs stage/dist)"
+          if [ "${digest}" != "${staged}" ]; then
+            echo "::error::staged tree differs from the built tree"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "Artifact manifest sha256: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-dist
+          path: stage
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check event, ref and variable (exact, case-sensitive)
+        env:
+          PAGES_DEPLOY_ENABLED: ${{ vars.PAGES_DEPLOY_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ] \
+            || [ "${GITHUB_REF}" != "refs/heads/main" ] \
+            || [ "${PAGES_DEPLOY_ENABLED}" != "true" ]; then
+            echo "::error::Deploy refused: it needs a manual run on refs/heads/main with PAGES_DEPLOY_ENABLED exactly 'true'. Publication stays off until the opening gate is cleared, including the item 'Varredura nos artefatos exatos'."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-dist
+          path: artifact
+      - name: Verify digest (fail closed)
+        env:
+          EXPECTED: ${{ inputs.artifact_sha256 }}
+          BUILT: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          actual="$(node site/scripts/dist-manifest.mjs artifact/dist --out recomputed.manifest.txt)"
+          cmp recomputed.manifest.txt artifact/dist.manifest.txt
+          if [ -z "${EXPECTED}" ] || [ "${EXPECTED}" != "${actual}" ] || [ "${BUILT}" != "${actual}" ]; then
+            echo "::error::artifact_sha256 is missing or differs from the digest of the downloaded artifact. Deploy refused: the artifact must be the one scanned in the opening gate item 'Varredura nos artefatos exatos'."
+            exit 1
+          fi
+
+  deploy:
+    needs: [build, verify]
+    if: needs.verify.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.PAGES_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-dist
+          path: artifact
+      - name: Re-verify digest before upload (fail closed)
+        env:
+          EXPECTED: ${{ inputs.artifact_sha256 }}
+        run: |
+          set -euo pipefail
+          actual="$(node site/scripts/dist-manifest.mjs artifact/dist --out recomputed.manifest.txt)"
+          cmp recomputed.manifest.txt artifact/dist.manifest.txt
+          if [ -z "${EXPECTED}" ] || [ "${EXPECTED}" != "${actual}" ]; then
+            echo "::error::artifact_sha256 differs from the digest of the downloaded artifact. Deploy refused: see the opening gate item 'Varredura nos artefatos exatos'."
+            exit 1
+          fi
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: artifact/dist
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

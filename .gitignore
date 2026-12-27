@@ -11,3 +11,7 @@ spike/visual/.vitest/
 spike/tauri-smoke/frontend/
 spike/tauri-smoke/.results/
 spike/tauri-smoke/gen/
+
+site/node_modules/
+site/.vitepress/dist/
+site/.vitepress/cache/

@@ -2,7 +2,7 @@
 // (.license-allowlist.json). Expressoes SPDX: `A OR B` aceita se alguma alternativa
 // estiver na lista; `A AND B` exige todas; parenteses sao respeitados. Fora da lista falha.
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -82,7 +82,14 @@ function main() {
   const allowlist = JSON.parse(
     readFileSync(fileURLToPath(new URL('../.license-allowlist.json', import.meta.url)), 'utf8'),
   );
-  const out = execSync('corepack pnpm licenses list --json', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  // Optional: --dir <path> checks the dependencies installed in another pnpm root (for example site/).
+  const dirIdx = process.argv.indexOf('--dir');
+  const cwd = dirIdx > -1 ? process.argv[dirIdx + 1] : undefined;
+  if (dirIdx > -1 && !(cwd && !cwd.startsWith('--') && statSync(cwd, { throwIfNoEntry: false })?.isDirectory())) {
+    console.error('--dir requires an existing directory');
+    process.exit(2);
+  }
+  const out = execSync('corepack pnpm licenses list --json', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd });
   const violations = findViolations(JSON.parse(out), allowlist.allowed, allowlist.exceptions ?? [], allowlist.packageExceptions ?? []);
   if (violations.length) {
     for (const v of violations) console.log(`licenca fora da allowlist: ${v.name}@${v.versions.join(',')} (${v.license})`);

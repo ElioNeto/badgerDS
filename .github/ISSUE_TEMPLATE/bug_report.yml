@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The project is pre-alpha. Do not report security vulnerabilities here; use the Security policy link instead.
+        Do not include personal data, credentials or private code in this issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the behavior you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A minimal sequence, or a link to a minimal reproduction.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: framework
+    attributes:
+      label: Framework and version
+      description: For example React or Angular, with the version.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser or WebView and version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: textarea
+    id: accessibility
+    attributes:
+      label: Accessibility impact
+      description: Does this affect keyboard use, screen readers, contrast, focus, motion or forced colors? Name the assistive technology if relevant.
+    validations:
+      required: false

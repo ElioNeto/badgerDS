@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an addition or a change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Suggestions are welcome. In the initial phase the maintainer reimplements accepted ideas; pull requests from forks are not merged.
+        Do not include personal data, credentials or private code in this issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: textarea
+    id: accessibility
+    attributes:
+      label: Accessibility considerations
+      description: How should this work with keyboard, screen readers, contrast, focus, reduced motion and forced colors?
+    validations:
+      required: true
