@@ -294,7 +294,7 @@
     },
     {
       "id": 3,
-      "label": "SUPPLEMENTARY SENSITIVITY, NOT part of the rule: the formula of rule item 4 applied to the aggregates with weight deduplicated across entry points (docs/adr/0001-sensitivity.json); manual evidence assumed true as in row 2",
+      "label": "SUPPLEMENTARY CALCULATION, NOT a decide() output and NOT part of the rule: the formula of rule item 4 applied by hand to the aggregates of one multi-entry build per package (docs/adr/0001-sensitivity.json), manual evidence assumed true as in row 2",
       "official": false,
       "aggregate": {
         "A": {
@@ -311,10 +311,12 @@
       "variation": 0,
       "lowerAdaptation": "A",
       "relativeExcessOfAWeightOverB": 1.7122,
-      "ruleOutcome": {
+      "varianceNote": "N = 1 for the multi-entry build, so variation is not measured here; the value 0 is borrowed from the official measurement (docs/adr/0001-measurements.json, all 5 runs identical per entry point)",
+      "formulaResult": {
         "outcome": "author",
         "reason": "lighter-adaptation-heavier-weight"
-      }
+      },
+      "note2": "Same formula as the rule, applied to a different weight basis; it says what the rule would give for that basis, not what the rule gives."
     }
   ]
 }
