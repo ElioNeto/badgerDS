@@ -214,8 +214,11 @@ Registro da Tarefa 11, com data de cada observação. Só evidência sanitizada:
 dado pessoal ou caminho local. As observações do GitHub foram feitas pelo controlador em
 2026-12-27 e são registradas como observadas; o que for escolha de projeto, e não medição, vem
 dito como tal. O `terms.yml` roda só por `workflow_dispatch` a partir de `main`, sobre um SHA
-candidato (o scanner vem de `main`; o SHA é lido como dado). Em cada pull request, a varredura de
-termos passa a ser o job `guard-terms` do `guards.yml` (ver "Bootstrap das guardas de CI").
+candidato (o scanner vem de `main`; o SHA é lido como dado). A varredura de termos por pull request
+como job `guard-terms` do `guards.yml` foi tentada e **não foi adotada**: workflows com
+`pull_request_target` não iniciam neste repositório (ver "Resultado da transição das guardas" em
+"Bootstrap das guardas de CI"). A barreira de termos continua sendo o `pre-push` local mais o
+`terms.yml` manual sobre o SHA candidato.
 
 ### Plano do GitHub e proteção de `main` (2026-12-27)
 
@@ -388,7 +391,41 @@ as guardas (`trusted base has no guard; bootstrap required`) e não existe base 
 que é o push que cria `main` (`before` zerado; `no independent trusted base`). Os testes
 `scripts/ci-guard.test.mjs` executam esses dois passos.
 
-### Guardas avaliadas a partir de `main` (`guards.yml`, decisão do autor em 2026-12-27)
+### Resultado da transição das guardas (2026-12-27): `pull_request_target` não inicia aqui
+
+O `guards.yml` descrito na subseção seguinte foi mesclado em `main` e a transição foi tentada. O
+resultado, observado no GitHub em 2026-12-27:
+
+- Toda execução do `guards.yml` por `pull_request_target` terminou em `startup_failure`, com zero
+  jobs, e nenhum check `guard-*` apareceu no pull request canário (PR #10).
+- Os mesmos jobs, rodando como `pull_request` a partir de cópias do arquivo (variantes `gt-a` a
+  `gt-d`), iniciaram: `guard-identity` e `guard-gitleaks` passaram e `guard-terms` passou sem o
+  `environment` (com ele, no evento `pull_request`, o ref `refs/pull/N/merge` é recusado pela
+  restrição do environment a `main`, como esperado). O `terms.yml` manual, com `environment: terms`,
+  também funciona (`workflow_dispatch` a partir de `main`).
+- Sondas mínimas (um job com um `echo`) com `pull_request_target` falharam do mesmo modo:
+  com e sem `environment`, com o gatilho puro (`pull_request_target:` sem filtros nem
+  `permissions`), com filtro de `branches`, com filtro de `types`, com `permissions: {}` e com o
+  gatilho em forma de lista. Logo a causa não é nenhuma construção do arquivo: nenhum workflow com
+  esse gatilho inicia neste repositório.
+- A mudança da política de aprovação de PRs de fork (`first_time_contributors`, o valor original,
+  contra `all_external_contributors`) não alterou o resultado. A causa não foi identificada: a API
+  não a mostra (só a página da execução, no GitHub, exibe o motivo) e o dono não a informou.
+
+Decisão (2026-12-27, o autor mandou seguir sem o motivo): o `guards.yml` e seu teste foram
+removidos de `main` (o histórico git os guarda), os checks obrigatórios voltaram aos 13 em vigor
+antes da tentativa e o desvio descrito no achado fica **registrado como risco residual aceito**: um
+pull request pode editar o `ci.yml` e neutralizar os jobs `identity` e `gitleaks` do próprio
+evento. A mitigação é humana: a regra da subseção "Autorização de mudanças nas guardas" (só o dono
+autoriza mudanças em `.github/workflows/**` e nos scripts das guardas, e um agente nunca faz merge
+de pull request que as altere sem mensagem explícita do dono), mais o `pre-push` local e a revisão
+do dono. Reabrir quando o motivo do `startup_failure` for conhecido: a subseção seguinte e o
+roteiro de transição valem como projeto pronto, e o controle mínimo para retestar é um workflow de
+um job com `on: pull_request_target:`.
+
+A subseção a seguir é mantida como **registro do projeto tentado**, não como estado em vigor.
+
+### Guardas avaliadas a partir de `main` (`guards.yml`, decisão do autor em 2026-12-27; tentada, não em vigor)
 
 Achado (ver "Evidências externas"): no gatilho `pull_request` a definição do workflow vem do pull
 request, que podia neutralizar os jobs `identity` e `gitleaks` editando o `ci.yml`. Decisão do
@@ -516,8 +553,8 @@ dono autorizando aquele pull request. Isto é um limite registrado, não um cont
 Registro histórico (antes de 2026-12-27): `terms.yml` só roda a partir de `main` e carrega o
 scanner dessa revisão; naquele momento `main` não tinha o workflow nem o scanner, então ele não
 podia ser o primeiro portão. O que mudou desde então: `main` tem o `terms.yml` e o scanner, o
-repositório ficou público e a varredura de cada pull request passa a ser o `guard-terms`. A
-sequência de bootstrap abaixo é a que foi usada naquele momento (decisão provisória, o autor podia
+repositório ficou público; a varredura por pull request como `guard-terms` foi tentada e não foi
+adotada (ver "Resultado da transição das guardas"). A sequência de bootstrap abaixo é a que foi usada naquele momento (decisão provisória, o autor podia
 mudá-la):
 
 1. O repositório fica **privado** durante todo o bootstrap. Nada é público antes do passo 5.

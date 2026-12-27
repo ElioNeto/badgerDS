@@ -18,9 +18,10 @@ name: terms
 # SHA promovido, conforme o SHA informado). Nao cobre: binarios; termos fora da lista; SHA nao
 # informado.
 #
-# Barreira antes do merge: o job guard-terms do guards.yml (pull_request_target, definicao e
-# scanner de main) varre cada PR. Este workflow manual continua para SHAs candidatos fora de PR
-# (objeto de merge, SHA promovido) e para conferencia avulsa.
+# Barreira antes do merge: o pre-push local mais uma execucao deste workflow sobre o SHA candidato
+# (a varredura por PR como job de pull_request_target foi tentada e nao foi adotada: workflows com
+# esse gatilho nao iniciam neste repositorio; ver o ADR 0001, "Resultado da transicao das guardas").
+# Este workflow manual tambem serve para SHAs candidatos fora de PR (objeto de merge, SHA promovido).
 #
 # Politica: permissions contents: read; sem id-token; sem pull_request_target; sem pull_request
 # nem push (o PR nao dispara este workflow).
