@@ -3,7 +3,7 @@
 // and run it against fixtures, checking the REAL exit codes. If bash is not available the tests fail: a
 // missing shell must never turn them into a silent pass.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -19,14 +19,24 @@ const workflow = parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml')
 const compare = workflow.jobs['tokens-compare']!;
 const matrix = workflow.jobs.tokens!;
 
-/** A working bash: BASH_EXE, Git for Windows, then PATH. Throws (the test fails) when none runs. */
+/**
+ * A working bash, discovered without any fixed path: BASH_EXE, then every bash found on PATH (where.exe on
+ * Windows, which -a elsewhere). A candidate must run a script that reads a file from its working directory
+ * and has sha256sum, cut and diff. Throws (the tests fail) when none works: there is no silent skip.
+ */
 function findBash(): string {
-  const candidates = [process.env.BASH_EXE, 'C:\\Program Files\\Git\\bin\\bash.exe', 'bash'].filter((c): c is string => c !== undefined && (c === 'bash' || existsSync(c)));
+  const probeDir = tempDir('bash-probe-');
+  writeFileSync(join(probeDir, 'probe.txt'), 'ok\n');
+  const listed = (): string[] => {
+    const finder = process.platform === 'win32' ? spawnSync('where.exe', ['bash'], { encoding: 'utf8' }) : spawnSync('which', ['-a', 'bash'], { encoding: 'utf8' });
+    return finder.status === 0 ? finder.stdout.split(/\r?\n/).filter((line) => line.trim() !== '') : [];
+  };
+  const candidates = [process.env.BASH_EXE, ...listed()].filter((candidate): candidate is string => Boolean(candidate));
   for (const candidate of candidates) {
-    const probe = spawnSync(candidate, ['-c', 'echo ok; command -v sha256sum cut diff test'], { encoding: 'utf8' });
+    const probe = spawnSync(candidate, ['-c', 'cat probe.txt && command -v sha256sum cut diff >/dev/null'], { cwd: probeDir, encoding: 'utf8' });
     if (probe.status === 0 && probe.stdout.startsWith('ok')) return candidate;
   }
-  throw new Error('bash with sha256sum, cut and diff is required to test the CI compare script (set BASH_EXE)');
+  throw new Error('no working bash found (BASH_EXE, then PATH) with sha256sum, cut and diff: it is required to test the CI compare script');
 }
 const bash = findBash();
 

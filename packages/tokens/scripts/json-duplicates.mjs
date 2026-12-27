@@ -1,6 +1,7 @@
 // Detects repeated object keys in JSON text. JSON.parse keeps the last value of a repeated key, so a
 // token file with `"$extensions": {...}, "$extensions": {}` would pass every later check with the
 // overwritten extension gone. This scan runs on the text, before JSON.parse.
+import { unsafeKeys } from './profile.mjs';
 
 /**
  * Returns the path of every repeated key, in document order. A path is a list of keys (array indexes
@@ -106,9 +107,39 @@ export function parseTokenJson(text, label) {
     const parent = first.slice(0, -1);
     throw new Error(`${label}: duplicate key "${key}" at "${parent.length > 0 ? parent.join('.') : '(root)'}"`);
   }
+  /** @type {unknown} */
+  let parsed;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch (error) {
     throw new Error(`${label}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  const unsafe = findUnsafeKey(parsed);
+  if (unsafe) {
+    throw new Error(`${label}: unsafe key "${unsafe[unsafe.length - 1]}" at "${unsafe.length > 1 ? unsafe.slice(0, -1).join('.') : '(root)'}" (it cannot be stored as an own property of a token tree)`);
+  }
+  return parsed;
+}
+
+/**
+ * The path of the first object key, anywhere in a parsed value, that cannot be stored as an own property of a
+ * token tree (see unsafeKeys). JSON.parse creates such a key as an own property, so it is still visible here.
+ * @param {unknown} value
+ * @param {string[]} [path]
+ * @returns {string[] | undefined}
+ */
+export function findUnsafeKey(value, path = []) {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      const found = findUnsafeKey(item, [...path, String(index)]);
+      if (found) return found;
+    }
+  } else if (typeof value === 'object' && value !== null) {
+    for (const key of Object.keys(value)) {
+      if (unsafeKeys.includes(key)) return [...path, key];
+      const found = findUnsafeKey(/** @type {Record<string, unknown>} */ (value)[key], [...path, key]);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }

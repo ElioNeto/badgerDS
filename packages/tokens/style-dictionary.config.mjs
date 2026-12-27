@@ -37,49 +37,66 @@ export const defaultThemes = [
   },
 ];
 
-/** Value transforms of the css transform group (everything except attribute and name transforms), shared by all three outputs. */
-export const valueTransforms = (StyleDictionary.hooks.transformGroups.css ?? []).filter((t) => !t.startsWith('attribute/') && !t.startsWith('name/'));
+/**
+ * Value transforms of the css transform group (everything except attribute and name transforms), shared by all
+ * three outputs. Frozen: the build also takes its own copy before it runs any callback.
+ */
+export const valueTransforms = Object.freeze((StyleDictionary.hooks.transformGroups.css ?? []).filter((t) => !t.startsWith('attribute/') && !t.startsWith('name/')));
 
 /** @param {string} path */
 export const toPosix = (path) => path.split(sep).join(posix.sep);
 
-StyleDictionary.registerFormat({
-  name: 'badgerds/css-scopes',
-  format: ({ dictionary, options }) => {
-    /** @type {{ layers: string[]; selector: string; colorScheme?: string }[]} */
-    const blocks = options.blocks;
-    const formatProperty = createPropertyFormatter({
-      dictionary,
-      format: 'css',
-      usesDtcg: true,
-      outputReferences: true,
-      // Comments are never emitted: $description stays in the source and the docs.
-      formatting: { commentStyle: 'none' },
-    });
-    /** @type {Record<string, string>} */
-    const layerByPath = options.layerByPath;
-    return blocks
-      .map((block) => {
-        // layer by layer, in the order the block lists them
-        const lines = block.layers.flatMap((layer) => dictionary.allTokens.filter((token) => layerByPath[token.path.join('.')] === layer).map(formatProperty));
-        if (lines.length === 0) return '';
-        const scheme = block.colorScheme ? [`  color-scheme: ${block.colorScheme};`] : [];
-        return `${block.selector} {\n${[...scheme, ...lines].join('\n')}\n}`;
-      })
-      .filter((text) => text !== '')
-      .join('\n\n');
-  },
-});
+/**
+ * @typedef {{ selector: string; colorScheme?: string; include: string[] }} Block
+ * A scope: its selector, an optional color-scheme, and the dotted paths of the tokens declared in it, in order.
+ */
+
+/** Registers the CSS format. buildTokens calls it again at the start of every build, so a replaced format never leaks into the next one. */
+export function registerFormats() {
+  StyleDictionary.registerFormat({
+    name: 'badgerds/css-scopes',
+    format: ({ dictionary, options }) => {
+      /** @type {Block[]} */
+      const blocks = options.blocks;
+      const formatProperty = createPropertyFormatter({
+        dictionary,
+        format: 'css',
+        usesDtcg: true,
+        outputReferences: true,
+        // Comments are never emitted: $description stays in the source and the docs.
+        formatting: { commentStyle: 'none' },
+      });
+      /** @type {Map<string, (typeof dictionary.allTokens)[number]>} */
+      const byPath = new Map(dictionary.allTokens.map((token) => [token.path.join('.'), token]));
+      return blocks
+        .map((block) => {
+          const lines = block.include.map((path) => {
+            const token = byPath.get(path);
+            if (!token) throw new Error(`scope ${block.selector}: token "${path}" is not in the dictionary`);
+            return formatProperty(token);
+          });
+          if (lines.length === 0) return '';
+          const scheme = block.colorScheme ? [`  color-scheme: ${block.colorScheme};`] : [];
+          return `${block.selector} {\n${[...scheme, ...lines].join('\n')}\n}`;
+        })
+        .filter((text) => text !== '')
+        .join('\n\n');
+    },
+  });
+}
+
+registerFormats();
 
 /**
  * The Style Dictionary configuration of one theme.
- * @param {{ tokens: import('style-dictionary/types').DesignTokens; layerByPath: Record<string, string>; blocks: { layers: string[]; selector: string; colorScheme?: string }[]; outputs?: boolean; buildPath: string }} options
- * `tokens`: the validated, merged token tree, given in memory (Style Dictionary never reads the source paths).
- * `layerByPath`: the layer of each token, by dotted path. `outputs`: also configure the JSON and
- * TypeScript platforms (the default theme only).
+ * @param {{ tokens: import('style-dictionary/types').DesignTokens; blocks: Block[]; outputs?: boolean; buildPath: string; transforms: readonly string[] }} options
+ * `tokens`: the validated effective token tree, given in memory (Style Dictionary never reads the source paths).
+ * `transforms`: the value transforms, captured by the caller before any callback ran. `outputs`: also
+ * configure the JSON and TypeScript platforms (the default theme only).
  */
-export function createConfig({ tokens, layerByPath, blocks, outputs = false, buildPath }) {
+export function createConfig({ tokens, blocks, outputs = false, buildPath, transforms }) {
   const base = { buildPath, log: { verbosity: /** @type {'silent'} */ ('silent') } };
+  const value = [...transforms];
   return {
     usesDtcg: true,
     tokens,
@@ -88,20 +105,20 @@ export function createConfig({ tokens, layerByPath, blocks, outputs = false, bui
     platforms: {
       css: {
         ...base,
-        transforms: ['attribute/cti', 'name/kebab', ...valueTransforms],
-        files: [{ destination: 'tokens.css', format: 'badgerds/css-scopes', options: { blocks, layerByPath } }],
+        transforms: ['attribute/cti', 'name/kebab', ...value],
+        files: [{ destination: 'tokens.css', format: 'badgerds/css-scopes', options: { blocks } }],
       },
       ...(outputs
         ? {
             json: {
               ...base,
-              transforms: ['attribute/cti', 'name/kebab', ...valueTransforms],
+              transforms: ['attribute/cti', 'name/kebab', ...value],
               files: [{ destination: 'tokens.json', format: 'json/nested' }],
             },
             // Same value transforms as the other outputs; only the name transform differs. Native declarations with literal types.
             ts: {
               ...base,
-              transforms: ['attribute/cti', 'name/pascal', ...valueTransforms],
+              transforms: ['attribute/cti', 'name/pascal', ...value],
               files: [{ destination: 'tokens.d.ts', format: 'typescript/es6-declarations', options: { outputStringLiterals: true } }],
             },
           }

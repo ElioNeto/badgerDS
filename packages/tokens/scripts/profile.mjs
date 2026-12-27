@@ -33,6 +33,8 @@ export const allowedExtensionKeys = /** @type {readonly string[]} */ ([]);
 const resolverRootKeys = ['resolutionOrder', 'sets', 'modifiers'];
 const knownProperties = ['$type', '$value', '$description', '$deprecated', '$extensions', '$root'];
 const maxMetadataLength = 400;
+/** Names that cannot be stored as plain own properties (`__proto__` is a setter) or that shadow object machinery. */
+export const unsafeKeys = ['__proto__', 'constructor', 'prototype'];
 const wholeAlias = /^\{[^{}]+\}$/;
 
 /** Control or separator: C0, U+007F, C1, U+2028, U+2029, by code point. */
@@ -63,7 +65,7 @@ const fail = (label, path, message) => {
 export function assertProfile(document, label = 'tokens') {
   if (!isObject(document)) throw new Error(`${label}: profile violation: the document must be an object`);
   for (const key of resolverRootKeys) {
-    if (key in document) throw new Error(`${label}: profile violation: "${key}" is a name reserved by the profile at the root (Resolver Module names; the profile has no Resolver)`);
+    if (Object.hasOwn(document, key)) throw new Error(`${label}: profile violation: "${key}" is a name reserved by the profile at the root (Resolver Module names; the profile has no Resolver)`);
   }
   walk(document, [], label);
 }
@@ -84,13 +86,13 @@ export function mergeEffective(entries) {
   /** @param {Record<string, unknown>} into @param {Record<string, unknown>} from @param {{ label: string; layer?: string }} source */
   const mergeInto = (into, from, source) => {
     for (const [key, value] of Object.entries(from)) {
-      const current = into[key];
-      if (isObject(value) && isObject(current) && !('$value' in value) && !('$value' in current)) {
+      const current = Object.hasOwn(into, key) ? into[key] : undefined;
+      if (isObject(value) && isObject(current) && !Object.hasOwn(value, '$value') && !Object.hasOwn(current, '$value')) {
         mergeInto(current, value, source);
         continue;
       }
       const copy = structuredClone(value);
-      into[key] = copy;
+      Object.defineProperty(into, key, { value: copy, enumerable: true, writable: true, configurable: true });
       forEachToken({ [key]: copy }, (_path, node) => origin.set(node, source));
     }
   };
@@ -105,40 +107,59 @@ export function mergeEffective(entries) {
  * The checks that need the whole set of documents, run on their EFFECTIVE tree (see mergeEffective): a
  * missing alias target, a circular alias and an alias to a token with non-empty $extensions are rejected at
  * the alias, naming it and the document it comes from, following every edge including composite values.
+ * Each token is visited once (in-progress and done states), so the cost is linear in tokens plus edges.
  * Then every document and the effective tree are checked with assertProfile.
  * @param {{ label: string; layer?: string; document: unknown }[]} entries
+ * @param {{ stats?: { visits: number; edges: number } }} [options] counters, for the performance-shape test
  */
-export function assertProfileSet(entries) {
+export function assertProfileSet(entries, options = {}) {
   const { tree, tokens } = mergeEffective(entries);
+  const stats = options.stats ?? { visits: 0, edges: 0 };
   const hasExtensions = (/** @type {Record<string, unknown> | undefined} */ node) => isObject(node?.$extensions) && Object.keys(node.$extensions).length > 0;
-  // Effective tokens whose whole alias graph was explored without finding a cycle or an $extensions token.
-  /** @type {Set<string>} */
-  const cleared = new Set();
+  /** @type {Map<string, string[]>} */
+  const edgesOf = new Map();
+  for (const [path, { node }] of tokens) edgesOf.set(path, aliasesIn(node.$value));
 
-  for (const [start, { node, label }] of tokens) {
-    const path = start.split('.');
-    /**
-     * @param {string} target
-     * @param {string[]} stack tokens from the start to the current one
-     * @param {string} direct the alias written at the start token
-     */
-    const visit = (target, stack, direct) => {
-      const found = tokens.get(target)?.node;
-      if (!found || cleared.has(target)) return; // a missing target is reported at the token that writes it
-      if (stack.includes(target)) fail(label, path, `circular alias: ${[...stack, target].join(' -> ')}`);
-      if (hasExtensions(found)) {
-        const through = target === direct ? '' : `which resolves to "${target}", `;
-        fail(label, path, `aliases "${direct}", ${through}which has non-empty $extensions`);
-      }
-      for (const next of aliasesIn(found.$value)) visit(next, [...stack, target], direct);
-    };
-    for (const alias of aliasesIn(node.$value)) {
+  /** The first token with $extensions reachable from a token (itself included), by dotted path, once known. @type {Map<string, string | null>} */
+  const extensionsReach = new Map();
+  /** @type {Set<string>} */
+  const inProgress = new Set();
+  /** @param {string} path @param {string[]} stack */
+  const visit = (path, stack) => {
+    if (extensionsReach.has(path)) return;
+    const entry = /** @type {{ node: Record<string, unknown>; label: string }} */ (tokens.get(path));
+    stats.visits += 1;
+    inProgress.add(path);
+    stack.push(path);
+    /** @type {string | null} */
+    let reach = hasExtensions(entry.node) ? path : null;
+    for (const alias of /** @type {string[]} */ (edgesOf.get(path))) {
+      stats.edges += 1;
       // Style Dictionary reports a broken alias without naming the token unless its log is verbose, so the
       // gate names the token itself. A group is not a token; and {group.$root} is rejected by the schema.
-      if (!tokens.has(alias)) fail(label, path, `alias {${alias}} has no target token${groupHint(tokens, alias)}`);
-      visit(alias, [start], alias);
+      if (!tokens.has(alias)) fail(entry.label, path.split('.'), `alias {${alias}} has no target token${groupHint(tokens, alias)}`);
+      if (inProgress.has(alias)) {
+        const origin = /** @type {{ label: string }} */ (tokens.get(/** @type {string} */ (stack[0])));
+        fail(origin.label, /** @type {string} */ (stack[0]).split('.'), `circular alias: ${[...stack, alias].join(' -> ')}`);
+      }
+      visit(alias, stack);
+      reach = reach ?? extensionsReach.get(alias) ?? null;
     }
-    if (!hasExtensions(node)) cleared.add(start);
+    stack.pop();
+    inProgress.delete(path);
+    extensionsReach.set(path, reach);
+  };
+  for (const path of tokens.keys()) visit(path, []);
+
+  // $extensions reached through an alias are rejected at the alias, in tree order
+  for (const [path, { node, label }] of tokens) {
+    for (const alias of /** @type {string[]} */ (edgesOf.get(path))) {
+      const reach = extensionsReach.get(alias);
+      if (reach) {
+        const through = reach === alias ? '' : `which resolves to "${reach}", `;
+        fail(label, path.split('.'), `aliases "${alias}", ${through}which has non-empty $extensions`);
+      }
+    }
   }
   for (const { label, document } of entries) assertProfile(document, label);
   assertProfile(tree, 'effective tokens');
@@ -162,7 +183,7 @@ function groupHint(tokens, alias) {
 export function forEachToken(document, callback) {
   /** @param {Record<string, unknown>} node @param {string[]} path */
   const visit = (node, path) => {
-    if ('$value' in node && path.length > 0) callback(path, node);
+    if (Object.hasOwn(node, '$value') && path.length > 0) callback(path, node);
     for (const [key, value] of Object.entries(node)) {
       if ((key === '$root' || !key.startsWith('$')) && isObject(value)) visit(value, [...path, key]);
     }
@@ -171,7 +192,7 @@ export function forEachToken(document, callback) {
 }
 
 /** The whole-string aliases held by a value, as dotted paths. @param {unknown} value @returns {string[]} */
-function aliasesIn(value) {
+export function aliasesIn(value) {
   if (typeof value === 'string') return wholeAlias.test(value) ? [value.slice(1, -1)] : [];
   if (Array.isArray(value)) return value.flatMap(aliasesIn);
   if (isObject(value)) return Object.values(value).flatMap(aliasesIn);
@@ -184,22 +205,22 @@ function aliasesIn(value) {
  * @param {string} label
  */
 function walk(node, path, label) {
-  if ('$ref' in node) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
-  if ('$extends' in node) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
+  if (Object.hasOwn(node, '$ref')) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
+  if (Object.hasOwn(node, '$extends')) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
   for (const key of Object.keys(node)) {
     if (key.startsWith('$') && !knownProperties.includes(key) && !(key === '$schema' && path.length === 0)) fail(label, path, `unknown property "${key}"`);
   }
-  if ('$extensions' in node) {
+  if (Object.hasOwn(node, '$extensions')) {
     const extensions = node.$extensions;
     const keys = isObject(extensions) ? Object.keys(extensions) : ['(not an object)'];
     const rejected = keys.filter((key) => !allowedExtensionKeys.includes(key));
     if (rejected.length > 0) fail(label, path, `custom $extensions are not allowed (${rejected.join(', ')})`);
   }
-  if ('$description' in node) {
+  if (Object.hasOwn(node, '$description')) {
     if (typeof node.$description !== 'string') fail(label, path, '$description must be a string');
     checkMetadataText(String(node.$description), '$description', path, label);
   }
-  if ('$deprecated' in node) {
+  if (Object.hasOwn(node, '$deprecated')) {
     const deprecated = node.$deprecated;
     if (typeof deprecated === 'string') checkMetadataText(deprecated, '$deprecated', path, label);
     else if (typeof deprecated !== 'boolean') fail(label, path, '$deprecated must be a boolean or a string');
@@ -212,6 +233,7 @@ function walk(node, path, label) {
       if (Array.isArray(value)) fail(label, [...path, key], 'an array is not allowed where a group or token is expected');
       if (isObject(value)) walk(value, [...path, key], label);
     } else if (!key.startsWith('$')) {
+      if (unsafeKeys.includes(key)) fail(label, [...path, key], 'the name is not allowed (it cannot be stored as an own property of a token tree)');
       if (hasCode(key, isUnsafe)) fail(label, [...path, JSON.stringify(key)], 'the name contains a backslash, control or separator character');
       if (Array.isArray(value)) fail(label, [...path, key], 'an array is not allowed where a group or token is expected');
       if (isObject(value)) walk(value, [...path, key], label);
@@ -245,9 +267,9 @@ function scanValue(value, path, label) {
   } else if (Array.isArray(value)) {
     for (const item of value) scanValue(item, path, label);
   } else if (isObject(value)) {
-    if ('$ref' in value) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
-    if ('$extends' in value) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
-    if ('$extensions' in value) fail(label, path, '$extensions is not allowed inside $value');
+    if (Object.hasOwn(value, '$ref')) fail(label, path, 'uses $ref; only {curly} aliases are allowed');
+    if (Object.hasOwn(value, '$extends')) fail(label, path, 'uses $extends; group inheritance is not supported by the profile');
+    if (Object.hasOwn(value, '$extensions')) fail(label, path, '$extensions is not allowed inside $value');
     for (const item of Object.values(value)) scanValue(item, path, label);
   }
 }
