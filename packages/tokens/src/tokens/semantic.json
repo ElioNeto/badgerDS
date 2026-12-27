@@ -1,0 +1,123 @@
+{
+  "color": {
+    "$type": "color",
+    "surface": {
+      "base": {
+        "$value": "{color.gray.900}"
+      },
+      "subtle": {
+        "$value": "{color.gray.850}"
+      },
+      "raised": {
+        "$value": "{color.gray.800}"
+      },
+      "overlay": {
+        "$value": "{color.gray.700}"
+      },
+      "highest": {
+        "$value": "{color.gray.600}"
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{color.white}"
+      },
+      "secondary": {
+        "$value": "{color.gray.400}"
+      },
+      "on-accent": {
+        "$value": "{color.black}"
+      }
+    },
+    "accent": {
+      "default": {
+        "$value": "{color.blue.500}"
+      }
+    },
+    "border": {
+      "divider": {
+        "$value": "{color.alpha.white-10}"
+      },
+      "control": {
+        "$value": "{color.gray.500}"
+      }
+    },
+    "state": {
+      "running": {
+        "$value": "{color.teal.400}"
+      },
+      "awaiting-approval": {
+        "$value": "{color.amber.400}"
+      },
+      "denied": {
+        "$value": "{color.red.400}"
+      },
+      "limit-reached": {
+        "$value": "{color.orange.400}"
+      },
+      "done": {
+        "$value": "{color.green.400}"
+      },
+      "account-switched": {
+        "$value": "{color.violet.400}"
+      }
+    }
+  },
+  "focus": {
+    "width": {
+      "$type": "dimension",
+      "$value": "{stroke.2}"
+    },
+    "offset": {
+      "$type": "dimension",
+      "$value": "{stroke.2}"
+    },
+    "ring": {
+      "$type": "color",
+      "on-surface": {
+        "$value": "{color.accent.default}",
+        "$description": "Focus ring on the five surfaces. Measured against: color.surface.base, color.surface.subtle, color.surface.raised, color.surface.overlay, color.surface.highest."
+      },
+      "on-state": {
+        "$value": "{color.white}",
+        "$description": "Focus ring on controls with a state fill. Measured against: color.surface.base, color.surface.subtle, color.surface.raised, color.surface.overlay, color.surface.highest. The ring is separated from the fill by the focus offset, so the surface across that gap is its adjacent background. Never the accent in this context."
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "inset": {
+      "sm": {
+        "$value": "{space.2}"
+      },
+      "md": {
+        "$value": "{space.4}"
+      },
+      "lg": {
+        "$value": "{space.5}"
+      }
+    },
+    "stack": {
+      "sm": {
+        "$value": "{space.2}"
+      },
+      "md": {
+        "$value": "{space.3}"
+      },
+      "lg": {
+        "$value": "{space.5}"
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "interface": {
+        "$value": "{font.family.sans}"
+      },
+      "code": {
+        "$value": "{font.family.mono}"
+      }
+    }
+  }
+}

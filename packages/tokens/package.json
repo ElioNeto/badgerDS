@@ -2,5 +2,25 @@
   "name": "@teamcode/badgerds-tokens",
   "version": "0.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "description": "Design tokens (DTCG 2025.10) and the Style Dictionary build for badgerDS.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "manifest": "node scripts/manifest.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "style-dictionary": "5.8.1",
+    "typescript": "6.0.3"
+  },
+  "exports": {
+    "./build": "./scripts/build.mjs",
+    "./dist/tokens.css": "./dist/tokens.css",
+    "./dist/tokens.json": "./dist/tokens.json",
+    "./dist/tokens.d.ts": "./dist/tokens.d.ts",
+    "./package.json": "./package.json"
+  }
 }
