@@ -113,7 +113,7 @@ pré-registrada, "resultado ausente conta como falha".
   `BSD-3-Clause AND MIT`, `BSD-3-Clause/MIT`, `Apache-2.0 AND MIT`, `CC0-1.0 OR MIT-0 OR Apache-2.0`,
   `Apache-2.0 / MIT`, `Apache-2.0`, `(MIT OR Apache-2.0) AND Unicode-3.0`. Não há GPL, AGPL nem
   licença sem texto. `cargo deny` não foi exigido nem rodado; a lista acima não substitui a
-  allowlist de `pnpm licenses`, que cobre só o grafo do pnpm.
+  allowlist de `corepack pnpm run licenses`, que cobre só o grafo do pnpm.
 
 ### Resultado por variante (verificações de comportamento)
 
@@ -239,14 +239,18 @@ aqui.
 **Nada foi aceito.** O host Tauri do smoke (`spike/tauri-smoke`) puxa 222 crates de terceiros, e 5 delas
 são MPL-2.0: `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` e `selectors`.
 
-- A allowlist do `pnpm licenses` (`scripts/check-licenses.mjs`) cobre só o grafo do pnpm. **Não cobre
+- A allowlist de `corepack pnpm run licenses` (script `licenses` do `package.json` da raiz, que roda `scripts/check-licenses.mjs`; `pnpm licenses` sem `run` é outro comando, nativo do pnpm) cobre só o grafo do pnpm. **Não cobre
   crates Rust**; nenhum check do repositório nem do CI olha as licenças do `Cargo.lock`. A lista da
   seção 2 foi gerada à mão, por `cargo metadata`, nesta tarefa.
-- A MPL-2.0 é copyleft em nível de arquivo: modificações nos arquivos dessas crates teriam de ser
-  publicadas sob a mesma licença; o uso sem modificação, como dependência, não impõe a licença ao
-  restante do código.
-- O host é um spike de teste, licença MIT, `publish = false`, nunca publicado nem distribuído; o
-  binário só roda na máquina de quem executa o smoke.
+- A MPL-2.0 é copyleft em nível de arquivo e a obrigação nasce na **distribuição**: quem distribui o
+  código-fonte ou o binário ("Executable Form") que contém arquivos cobertos pela MPL-2.0 precisa
+  disponibilizar o código-fonte desses arquivos cobertos, com as modificações, sob a MPL-2.0, e manter os
+  avisos de licença. Usar a crate sem modificação como dependência não impõe a licença ao restante do
+  código. Sem distribuição (nenhum binário ou fonte sai da máquina de quem roda o smoke), a obrigação
+  de disponibilizar o fonte não é acionada; se o host for distribuído um dia, passa a ser.
+- O host é um spike de teste, licença MIT, `publish = false`, nunca publicado nem distribuído até
+  aqui; o binário só roda na máquina de quem executa o smoke. Isso é um fato do estado atual, não uma
+  aceitação: a decisão continua do autor.
 
 Opções para o autor decidir:
 

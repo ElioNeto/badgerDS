@@ -29,14 +29,33 @@ corepack enable
 corepack pnpm install --frozen-lockfile --ignore-scripts
 
 export VISUAL_IN_CONTAINER=1
+# VISUAL_VARIANTS (comma list, set by update-baseline.mjs --variants) limits the run to those variants.
+variants_arg=""
+if [ -n "${VISUAL_VARIANTS:-}" ]; then
+  case "$VISUAL_VARIANTS" in *[!a-z,-]*) echo "bad VISUAL_VARIANTS" >&2; exit 2 ;; esac
+  variants_arg="--variants $VISUAL_VARIANTS"
+fi
 if [ "$mode" = update ]; then
-  rm -rf spike/visual/__screenshots__
-  node spike/visual/run.mjs --update
+  if [ -n "$variants_arg" ]; then
+    for v in $(echo "$VISUAL_VARIANTS" | tr ',' ' '); do rm -rf "spike/visual/__screenshots__/${v:?}"; done
+  else
+    rm -rf spike/visual/__screenshots__
+  fi
+  # shellcheck disable=SC2086
+  node spike/visual/run.mjs --update $variants_arg
   if [ -n "${OUT_DIR:-}" ]; then
-    find "${OUT_DIR:?}" -mindepth 1 -delete
-    cp -R spike/visual/__screenshots__/. "$OUT_DIR"/
+    if [ -n "$variants_arg" ]; then
+      for v in $(echo "$VISUAL_VARIANTS" | tr ',' ' '); do
+        rm -rf "${OUT_DIR:?}/${v:?}"
+        cp -R "spike/visual/__screenshots__/$v" "$OUT_DIR"/
+      done
+    else
+      find "${OUT_DIR:?}" -mindepth 1 -delete
+      cp -R spike/visual/__screenshots__/. "$OUT_DIR"/
+    fi
     echo "baseline copied to $OUT_DIR"
   fi
 else
-  node spike/visual/run.mjs
+  # shellcheck disable=SC2086
+  node spike/visual/run.mjs $variants_arg
 fi

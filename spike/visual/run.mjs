@@ -24,6 +24,7 @@ function main() {
 
   if (process.env.VISUAL_IN_CONTAINER !== '1') {
     const args = [join(here, 'update-baseline.mjs'), update ? 'update' : 'verify'];
+    if (at >= 0) args.push('--variants', variants.join(','));
     return spawnSync(process.execPath, args, { cwd: repoRoot, stdio: 'inherit' }).status ?? 1;
   }
 

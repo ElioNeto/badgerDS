@@ -105,13 +105,16 @@ const activeId = (page) => page.evaluate(() => window.__smoke.activeId());
 const poll = (page, selector, wanted) =>
   page.waitForFunction(({ selector, wanted }) => window.__smoke.shown(selector) === wanted, { selector, wanted }, { timeout: 5000 });
 
+/** Thrown only by expectNow when the state differs from the asserted one (not by CDP or helper errors). */
+class StateMismatch extends Error {}
+
 /** Immediate (no waiting) assertion on the state right now; a poll could hide a state that was already true. */
 async function expectNow(page, selector, wanted, label) {
   const now = await page.evaluate((sel) => window.__smoke.shown(sel), selector);
-  if (now !== wanted) throw new Error(`${label}: expected ${wanted ? 'visible' : 'hidden'} now, found ${now ? 'visible' : 'hidden'}`);
+  if (now !== wanted) throw new StateMismatch(label + ': expected ' + (wanted ? 'visible' : 'hidden') + ' now, found ' + (now ? 'visible' : 'hidden'));
 }
 
-/** Negative self-check: the helper must FAIL when the state is the opposite of the one asserted. */
+/** Negative self-check: expectNow must fail with StateMismatch, and only that, on a really visible tooltip. */
 async function selfCheck(page) {
   await page.evaluate(() => {
     const d = document.createElement('div');
@@ -121,17 +124,31 @@ async function selfCheck(page) {
     document.body.append(d);
   });
   try {
-    let failed = false;
+    // 1. the injected element must really be visible, measured independently of expectNow
+    const visible = await page.evaluate(() => {
+      const el = document.getElementById('smoke-selfcheck');
+      return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    });
+    if (!visible) throw new Error('self-check: the injected tooltip is not visible, the check would prove nothing');
+    // 2. asserting "hidden" must fail with the visibility mismatch; any other outcome fails the self-check
+    let outcome = 'passed';
     try {
       await expectNow(page, '[role="tooltip"]', false, 'self-check');
-    } catch {
-      failed = true;
+    } catch (e) {
+      outcome = e instanceof StateMismatch ? 'mismatch' : 'other: ' + String(e?.message ?? e).split('\n')[0];
     }
-    if (!failed) throw new Error('self-check: expectNow(hidden) did not fail on an already visible tooltip');
+    if (outcome !== 'mismatch') throw new Error('self-check: expected a StateMismatch on a visible tooltip, got ' + outcome);
   } finally {
     await page.evaluate(() => document.getElementById('smoke-selfcheck')?.remove());
   }
 }
+
+/** Waits for fonts and two animation frames so the state read next is the painted one. */
+const paint = (page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r()));
+  });
 
 async function shot(page, variant, state) {
   const dir = join(resultsDir, variant);
@@ -147,44 +164,59 @@ async function shot(page, variant, state) {
 
 // ---- DevTools port: bind and shutdown ----------------------------------------------------------
 
-/** LISTENING sockets on `port` according to netstat; ok only if there is at least one and all are loopback. */
-function listenBind(port) {
-  const out = capture('netstat', ['-ano', '-p', 'TCP'], repoRoot);
-  const lines = out
-    .split(/\r?\n/)
-    .map((l) => l.trim().split(/\s+/))
-    .filter((c) => c[0] === 'TCP' && c[3] === 'LISTENING' && c[1].endsWith(`:${port}`))
-    .map((c) => c[1]);
-  const ok = lines.length > 0 && lines.every((a) => a.startsWith('127.0.0.1:') || a.startsWith('[::1]:'));
-  return { ok, lines };
+/** Local addresses of every LISTENING socket on `port`, IPv4 and IPv6 (netstat -p TCP and -p TCPv6). */
+function listeners(port) {
+  const found = [];
+  for (const family of ['TCP', 'TCPv6']) {
+    const r = spawnSync('netstat', ['-ano', '-p', family], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error('netstat -p ' + family + ' failed (status ' + r.status + ')');
+    for (const line of r.stdout.split(/\r?\n/)) {
+      const c = line.trim().split(/\s+/);
+      if (c[0] === 'TCP' && c[3] === 'LISTENING' && c[1].endsWith(':' + port)) found.push(c[1]);
+    }
+  }
+  return found;
 }
 
-/** Resolves true when a TCP connection to the loopback port is accepted, false when it is refused. */
-function accepts(port) {
+const isLoopback = (addr) => addr.startsWith('127.0.0.1:') || addr.startsWith('[::1]:');
+
+/** Bind check: at least one listener and every listener, in both families, on loopback. */
+function listenBind(port) {
+  const lines = listeners(port);
+  return { ok: lines.length > 0 && lines.every(isLoopback), lines };
+}
+
+/** 'open' | 'refused' (ECONNREFUSED exactly) | 'error:<code>' | 'timeout', on 127.0.0.1, with its own timeout. */
+function probe(port, ms = 2000) {
   return new Promise((res) => {
     const sock = connect({ host: '127.0.0.1', port });
-    sock.once('connect', () => {
+    const done = (v) => {
       sock.destroy();
-      res(true);
-    });
-    sock.once('error', () => res(false));
+      res(v);
+    };
+    sock.setTimeout(ms, () => done('timeout'));
+    sock.once('connect', () => done('open'));
+    sock.once('error', (e) => done(e.code === 'ECONNREFUSED' ? 'refused' : 'error:' + (e.code ?? e.message)));
   });
 }
 
-/** Kills the host process tree, checks taskkill, then requires the debugging port to be released. */
+/** Kills the host process tree, checks taskkill, then requires the port released: refused and no listener. */
 async function shutdown(child, port) {
   const problems = [];
   if (child.pid && child.exitCode === null) {
     const r = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { encoding: 'utf8' });
-    if (r.status !== 0) problems.push(`taskkill status ${r.status}: ${(r.stdout + r.stderr).trim().split('\n')[0]}`);
+    if (r.status !== 0) problems.push('taskkill status ' + r.status + ': ' + (r.stdout + r.stderr).trim().split('\n')[0]);
   }
   const deadline = Date.now() + 15000;
-  let open = await accepts(port);
-  while (open && Date.now() < deadline) {
+  let state = await probe(port);
+  let left = listeners(port);
+  while ((state === 'open' || left.length > 0) && Date.now() < deadline) {
     await sleep(250);
-    open = await accepts(port);
+    state = await probe(port);
+    left = listeners(port);
   }
-  if (open) problems.push(`debugging port ${port} still accepts connections 15 s after taskkill`);
+  if (state !== 'refused') problems.push('probe of 127.0.0.1:' + port + ' after taskkill: ' + state + ' (ECONNREFUSED required)');
+  if (left.length > 0) problems.push('listeners still on the port after taskkill: ' + left.join(', '));
   return problems;
 }
 
@@ -233,6 +265,7 @@ async function runVariant(variant) {
     runtime = version.Browser;
     const bind = listenBind(port);
     checks.push({ name: 'devtools port listens on loopback only', pass: bind.ok, detail: bind.lines.join(', ') || 'no LISTENING socket found' });
+    if (!bind.ok) throw new Error('debugging port is not loopback-only: ' + (bind.lines.join(', ') || 'no LISTENING socket found') + '; CDP not attached');
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     const context = browser.contexts()[0];
@@ -285,15 +318,30 @@ async function runVariant(variant) {
     // Input: focus, typing, invalid state
     await mountFixture(page, mode, 'form');
     await focusId(page, 'field');
+    await paint(page);
+    await check('input: focus is on the field before the focused capture', async () => {
+      if (!(await page.evaluate(() => window.__smoke.focusIn('#field')))) throw new Error('focus is not on #field');
+    });
     shots['input-focused'] = await shot(page, variant, 'input-focused');
     await check('input: receives text', async () => {
       await page.keyboard.type('hello');
       const value = await page.evaluate(() => document.getElementById('field').value);
-      if (value !== 'hello') throw new Error(`value is ${JSON.stringify(value)}`);
+      if (value !== 'hello') throw new Error('value is ' + JSON.stringify(value));
     });
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
     await page.evaluate(() => document.getElementById('field').blur());
+    await paint(page);
+    await check('input: invalid state before the invalid capture (empty, touched, invalid, focus left)', async () => {
+      const st = await page.evaluate(() => {
+        const el = document.getElementById('field');
+        return { value: el.value, touched: el.touched, valid: el.validity?.valid, focused: window.__smoke.focusIn('#field') };
+      });
+      if (st.value !== '') throw new Error('value is ' + JSON.stringify(st.value) + ', not empty');
+      if (st.touched !== true) throw new Error('field is not touched');
+      if (st.valid !== false) throw new Error('required empty field reports valid=' + st.valid);
+      if (st.focused) throw new Error('focus is still on the field');
+    });
     shots['input-invalid'] = await shot(page, variant, 'input-invalid');
 
     // Tooltip: keyboard focus
