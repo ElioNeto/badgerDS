@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "kind": "supplementary calculation, NOT part of the pre-registered rule and NOT a decide() output",
+  "measuredSha": "f2b7cd9f2e3098464e5c88509f0a54648d1d20ba",
+  "method": "one multi-entry vite library build per package (the four entry points of the package map together, shared chunks emitted once), same external list, target, minify, Angular linker and Brotli q11 meter as the official measurement; weight = sum of the unique emitted files; N = 1, so this calculation does not measure variation (the zero variation used in the comparison is borrowed from the official measurement, where all 5 runs of every entry point were identical)",
+  "harness": "tools/measure at the repository commit that holds this file, toolchain from the clean clone at the measured SHA",
+  "A": {
+    "perFramework": {
+      "react": {
+        "package": "spike-a-lit-react",
+        "entries": [
+          "index",
+          "input",
+          "dialog",
+          "tooltip"
+        ],
+        "files": [
+          [
+            "dialog.js",
+            1365
+          ],
+          [
+            "index.js",
+            746
+          ],
+          [
+            "input.js",
+            1458
+          ],
+          [
+            "internal-CddVfdcj.js",
+            6170
+          ],
+          [
+            "tooltip.js",
+            889
+          ]
+        ],
+        "compressedBytes": 10628
+      },
+      "angular": {
+        "package": "spike-a-lit-angular",
+        "entries": [
+          "index",
+          "input",
+          "dialog",
+          "tooltip"
+        ],
+        "files": [
+          [
+            "dialog.js",
+            109
+          ],
+          [
+            "index.js",
+            999
+          ],
+          [
+            "input.js",
+            105
+          ],
+          [
+            "shared-UKMv1wzK.js",
+            5977
+          ],
+          [
+            "spike-a-lit-angular-dialog-CIXf4V7r.js",
+            1579
+          ],
+          [
+            "spike-a-lit-angular-input-DmzyQaaV.js",
+            1849
+          ],
+          [
+            "spike-a-lit-angular-tooltip-HWcjD4KY.js",
+            1022
+          ],
+          [
+            "tooltip.js",
+            94
+          ]
+        ],
+        "compressedBytes": 11734
+      }
+    },
+    "total": 22362,
+    "totalRaw": 72217,
+    "files": 13
+  },
+  "B": {
+    "perFramework": {
+      "react": {
+        "package": "spike-b-react",
+        "entries": [
+          "index",
+          "input",
+          "dialog",
+          "tooltip"
+        ],
+        "files": [
+          [
+            "dialog.js",
+            811
+          ],
+          [
+            "index.js",
+            247
+          ],
+          [
+            "input.js",
+            560
+          ],
+          [
+            "internal-D8UNkpK6.js",
+            199
+          ],
+          [
+            "styles-COHlTlXb.js",
+            493
+          ],
+          [
+            "tooltip.js",
+            567
+          ]
+        ],
+        "compressedBytes": 2877
+      },
+      "angular": {
+        "package": "spike-b-angular",
+        "entries": [
+          "index",
+          "input",
+          "dialog",
+          "tooltip"
+        ],
+        "files": [
+          [
+            "dialog.js",
+            93
+          ],
+          [
+            "index.js",
+            919
+          ],
+          [
+            "input.js",
+            92
+          ],
+          [
+            "spike-b-angular-dialog-BB962vRb.js",
+            1379
+          ],
+          [
+            "spike-b-angular-input-DeKQfeK-.js",
+            1508
+          ],
+          [
+            "spike-b-angular-tooltip-CUSSAIDJ.js",
+            1284
+          ],
+          [
+            "tooltip.js",
+            93
+          ]
+        ],
+        "compressedBytes": 5368
+      }
+    },
+    "total": 8245,
+    "totalRaw": 22424,
+    "files": 13
+  },
+  "summary": {
+    "A": 22362,
+    "B": 8245,
+    "excessOfAOverB": 1.7122
+  }
+}

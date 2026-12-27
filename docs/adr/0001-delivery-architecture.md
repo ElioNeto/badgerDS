@@ -404,3 +404,234 @@ título até o próximo título de nível 2, idêntica nas duas revisões; só a
 são desconsideradas, e qualquer outro caractere, inclusive espaço no fim de linha, conta). Falha ao
 executar o git (git ausente, diretório inválido) ou revisão desconhecida gera erro. A verificação roda para **cada SHA efetivamente medido** (um por build de A e de B), não só
 para o HEAD; medição com `ancestor` ou `sectionUnchanged` falso é descartada.
+
+## Decisão
+
+Status: **rascunho para o autor**. Esta seção aplica a regra pré-registrada sem alterá-la.
+
+**Estado oficial hoje:** `decide` devolve `author` / `none-eligible`, porque a evidência manual (smoke de
+WebView2 e passada com leitor de tela) ainda não existe e resultado ausente conta como falha. Nenhuma de A e B
+está elegível, nenhuma vence e a decisão está com o autor. Só se as duas variantes passarem na evidência manual
+a regra daria `author` / `lighter-adaptation-heavier-weight` (linha 2 da tabela de resultados, hipotética). Esta
+seção não escolhe A nem B e não traz recomendação, porque a regra não prevê uma. Data: 2026-12-26.
+
+**Procedência.** Os números vêm de arquivos versionados em `docs/adr/` (medições, cenários, resultados de
+`decide`, cálculo suplementar). As afirmações sobre as execuções dos cenários (saídas brutas do Vitest e versões
+efetivas daquela execução), sobre os limites conhecidos de A e de B (relatórios de implementação) e sobre a
+conferência de `refs/replace` pelo controlador repousam em relatórios e registros de trabalho que **não estão
+em arquivo versionado**; cada uma está marcada abaixo como "relatório não versionado".
+
+### Origem dos números
+
+- Medições oficiais: `docs/adr/0001-measurements.json` (SHA medido `f2b7cd9f2e3098464e5c88509f0a54648d1d20ba`,
+  SHA de pré-registro das regras `2070b81d1c59cac63b2628d9678a1f98ab06f082`, `N = 5`, `official: true`,
+  `rulesFrozen` com `ancestor` e `sectionUnchanged` verdadeiros para A e B).
+- Cenários: `docs/adr/0001-scenarios.json`, gerado a partir dos resultados reais por teste (relator JSON do
+  Vitest) dos quatro consumidores limpos, executados de um clone limpo no SHA medido:
+  `node spike/consumers/run.mjs --impl <a-lit|b> --framework <react|angular>`, com os cinco tarballs gerados por
+  `corepack pnpm --filter <pacote> pack --pack-destination spike/.tarballs`. Os quatro consumidores passaram
+  18/18 (`ALL SCENARIOS PASSED`). O único ajuste foi o relator JSON no `vitest.config.ts` dos consumidores,
+  feito só no clone descartável e não versionado. O mapeamento usa o par modo e identificador de cenário de cada
+  teste: teste ausente, repetido ou fora do conjunto contaria como `false`; nenhum caso ocorreu (72 de 72
+  verdadeiros). As saídas brutas do Vitest dessa execução não foram versionadas (relatório não versionado); o
+  arquivo `0001-scenarios.json` é o que resta dela.
+- Ferramentas da execução dos cenários: Node 24.18.1, pnpm 12.31.0, Vitest 5.1.2 com
+  `@vitest/browser-playwright` 5.1.2, Playwright 1.66.1, Chromium 161.0.8219.4 (revisão 1260 do Playwright),
+  Windows x64. Essas versões são as efetivas daquela execução e constam do relatório não versionado; as versões
+  fixadas estão na seção "Versões fixadas" e no `pnpm-lock.yaml`.
+- Resultados de `decide`: `docs/adr/0001-decision-results.json`. A entrada de `decide` vem de
+  `node tools/measure/to-decide-input.mjs --measurements docs/adr/0001-measurements.json --scenarios docs/adr/0001-scenarios.json`
+  (linha 2 com `--manual` de um arquivo hipotético, ver abaixo).
+
+### Tabela completa
+
+Pesos em bytes, Brotli q11, mediana de 5 execuções. Variação `(max - min) / mediana` por entry point: 0 em todos
+(builds determinísticos); variação usada na decisão: 0. Linhas e arquivos são específicos de framework, sem o
+núcleo compartilhado de A.
+
+| Entry point | Peso A | Peso B | Linhas A | Linhas B | Arquivos A | Arquivos B | Variação |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `react:.` | 8846 | 2027 | 171 | 278 | 6 | 8 | 0 |
+| `react:./input` | 7292 | 1085 | 103 | 130 | 2 | 3 | 0 |
+| `react:./dialog` | 7187 | 1306 | 65 | 148 | 2 | 4 | 0 |
+| `react:./tooltip` | 6715 | 1008 | 61 | 96 | 2 | 2 | 0 |
+| `angular:.` | 9272 | 3146 | 113 | 228 | 4 | 5 | 0 |
+| `angular:./input` | 7559 | 1512 | 64 | 76 | 1 | 1 | 0 |
+| `angular:./dialog` | 7286 | 1383 | 12 | 63 | 1 | 2 | 0 |
+| `angular:./tooltip` | 6773 | 1288 | 11 | 59 | 1 | 1 | 0 |
+| **Agregado** | **60930** | **12755** | **600** | **1078** | **19** | **26** | **0** |
+
+Cenários automáticos: A 36/36 (18 por consumidor, React e Angular) e B 36/36, nos quatro modos, 9 cenários
+cada. Por implementação: A React 18/18, A Angular 18/18, B React 18/18, B Angular 18/18.
+
+### Resultado de `decide` (duas saídas de `decide` e um cálculo suplementar)
+
+| Linha | Entrada | Saída |
+| --- | --- | --- |
+| 1. **Oficial**, evidência manual ausente | Medições e cenários acima; `webview2Smoke` e `screenReaderDialog` ausentes (resultado ausente conta como falha) | Saída de `decide`: `outcome: author`, `reason: none-eligible`. A e B inelegíveis; tabela com os mesmos números acima |
+| 2. **Hipotética, não oficial, não é resultado** | Igual à linha 1 com `webview2Smoke` e `screenReaderDialog` assumidos verdadeiros para A e B | Saída de `decide`: `outcome: author`, `reason: lighter-adaptation-heavier-weight`. Só vale se as duas variantes passarem na evidência manual |
+| 3. **Cálculo suplementar, fora da regra, não é saída de `decide`** | Peso com chunks compartilhados contados uma vez por pacote (`docs/adr/0001-sensitivity.json`), fórmula do item 4 aplicada à mão aos agregados, evidência manual assumida como na linha 2 | A 22362 B e B 8245 B; excesso de A sobre B 1,7122, maior que a variação zero usada; a fórmula daria o mesmo resultado da linha 2 para essa base de peso |
+
+Leitura da linha 2 sob a regra: A tem menor adaptação agregada (600 contra 1078 linhas; 19 contra 26 arquivos,
+os dois indicadores apontam para A). O peso de A é pior que o de B por `(60930 - 12755) / 12755 = 3,777`, maior
+que a variação 0; logo o caso iria ao autor (item 5 da regra). A linha 2 só mostra o que a regra daria quando a
+evidência manual passar nas duas variantes; **só a linha 1 é o estado oficial hoje**.
+
+A linha 3 é um cálculo suplementar e não um resultado, e não passou por `decide` (que recebe peso por entry
+point). O medidor oficial constrói cada entry point isolado, e o entry point raiz empacota os irmãos, então a
+soma repete o runtime do Lit e o núcleo em cada entry point de A; o simétrico vale para B (pequeno: o `internal`
+e os estilos). Com um build multi-entry por pacote, os chunks compartilhados saem uma vez: A passa de 60930 para
+22362 B e B de 12755 para 8245 B. Esse cálculo usa **uma única execução** por pacote (`N = 1`) e, por isso, não
+mede variação: o limiar de variação zero na comparação é emprestado da medição oficial, em que as 5 execuções de
+todos os entry points foram idênticas. A regra não fixa limiar numérico; o limiar dela é a variação medida, e
+com variação zero qualquer diferença de peso conta como pior (item 4). O método e os arquivos emitidos estão em
+`docs/adr/0001-sensitivity.json`. Reprodução: `node docs/adr/0001-sensitivity.mjs <harness> <clone> --full`,
+com `<harness>` este repositório e `<clone>` um clone limpo no SHA medido, instalado e com os cinco pacotes dos
+spikes construídos; a saída completa é idêntica, byte a byte (`cmp`), ao arquivo versionado
+`docs/adr/0001-sensitivity.json`. Sem `--full`, o script imprime só os campos medidos `A` e `B`.
+
+### O que a regra diz e quem decide
+
+A saída oficial hoje é `author` / `none-eligible`, por falta da evidência manual (abaixo): o item 2 da regra
+manda esse caso ao autor. Só se a evidência manual passar nas duas variantes o desfecho seria
+`lighter-adaptation-heavier-weight`, que o item 5 envia ao **autor, com a tabela completa**. Nenhuma de A e B é
+declarada vencedora aqui. O item 3 (só uma elegível, ela vence) só se aplica quando exatamente uma variante é
+elegível, o que exige evidência registrada de que ela passou; a falha isolada de uma variante não prova que a
+outra passou, e a outra continuaria sem evidência manual.
+
+Item 6 da regra, texto exato da seção "Regras pré-registradas" (reproduzido com a quebra de linha e a
+indentação da fonte):
+
+```text
+6. Se a saída exigir um ou mais pacotes além de `@teamcode/badgerds`, a decisão volta ao autor
+   (conferido pelo mapa de entry points, fora de `decide`).
+```
+
+O gatilho do item 6 depende da empacotagem que o autor adotar para a saída. O spike demonstrou uma: pelo
+`spike/package-map.json`, A foi entregue em três pacotes (`spike-a-lit`, `spike-a-lit-react`,
+`spike-a-lit-angular`) e B em dois (`spike-b-react`, `spike-b-angular`). A leitura abaixo não vai além do texto
+do item e separa o gatilho, a precedência e o caso de pacote único.
+
+1. **Gatilho (fato do texto da regra).** Se o autor adotar a empacotagem demonstrada pelo spike (3 pacotes em
+   A, 2 em B), a saída exige pacotes além de `@teamcode/badgerds` e o item 6 é acionado. Se adotar uma
+   empacotagem diferente, o gatilho depende de ela exigir ou não pacotes além de `@teamcode/badgerds`.
+2. **Precedência (em aberto).** Quando só uma variante é elegível (item 3: "Só uma elegível: ela vence") e o
+   item 6 também é acionado, o texto da regra não diz qual dos dois prevalece: o item 6 diz apenas que "a
+   decisão volta ao autor". Esta seção não estabelece nenhum dos dois desfechos; a precedência é decisão do
+   autor.
+3. **Só `@teamcode/badgerds`.** Se o autor adotar uma empacotagem com apenas `@teamcode/badgerds`, o item 6 não
+   se aplica pelo seu texto e o item 3 vale como está escrito, sujeito às demais condições (elegibilidade com
+   evidência registrada, acima). Esse caso não foi medido nem demonstrado pelo spike: os entry points medidos
+   são os do consumidor, mas a empacotagem de pacote único não foi construída, e esta seção não afirma que ela
+   seja viável para A ou para B.
+
+**Ambiguidade para o autor.** O texto do item 6 não define quem escolhe a empacotagem da "saída" nem se é a
+demonstrada pelo spike ou uma que ainda não existe, e não diz se o item 6 prevalece sobre o item 3 quando só
+uma variante é elegível. Esta seção não resolve essas questões: a escolha da empacotagem e a precedência entre
+os itens 3 e 6 são do autor.
+
+### Limites conhecidos de A (relatório não versionado)
+
+Os spikes não têm seção "Known gaps" em README; os itens vêm dos relatórios de implementação do spike, que ficam
+fora do repositório (relatório não versionado). Os itens desta lista e da lista de B repousam nesses relatórios
+e não são verificáveis por arquivo versionado; os arquivos citados são os pontos de código a que cada item se
+refere, sem número de linha.
+
+- `spike/a-lit-react/src/input/index.ts`: o Input React controlado não veta uma tecla (o nativo volta sozinho);
+  props removidas (`name`, `type`, `placeholder`) não são sincronizadas de volta; semântica de `defaultValue` e de
+  reset aproximada (remover `defaultValue` mantém o valor antigo de reset); tipagem de evento por asserção.
+- `spike/a-lit/src/tooltip/bds-tooltip.ts`: `aria-description` sobrescreve o do consumidor e fica no gatilho
+  anterior se o gatilho muda; `aria-describedby` não aponta para dentro do shadow root; intervalo de hover entre
+  gatilho e balão esconde o tooltip; Escape também chega ao diálogo pai.
+- `spike/a-lit/src/button/bds-button.ts`: submit e reset ignoram `defaultPrevented`, sem associação de submitter
+  (`event.submitter`, `formaction`) e sem tratamento de fieldset desabilitado.
+- `spike/a-lit/src/dialog/bds-dialog.ts` e `spike/a-lit/src/input/bds-input.ts`: nome e descrição acessíveis não
+  são encaminhados ao controle interno; `type` do Input com suporte parcial (por exemplo `file`); Enter durante
+  composição IME ainda envia; um `close` tardio após reabrir rápido pode espelhar o estado no novo `open`.
+- `spike/a-lit/src/dialog/tab-order.ts`: botão inerte ou de fieldset desabilitado com caixa de layout é aceito como
+  candidato de Tab.
+- `spike/a-lit-angular/input/index.ts`: escreve `defaultValue` em qualquer escrita de modelo enquanto o controle
+  está intocado, e limpa o estado `touched` do Lit durante a escrita de valor; `markAsUntouched()` sozinho não
+  chama `writeValue`.
+
+### Limites conhecidos de B (relatório não versionado)
+
+- `spike/b-react/src/dialog/index.tsx`, `spike/b-react/src/dialog/wrap.ts` e `spike/b-react/src/tooltip/index.tsx`:
+  `instanceof Node/HTMLElement/HTMLInputElement` globais rejeitam nós de iframe do mesmo origin quando o
+  componente roda na janela pai.
+- `spike/b-react/src/input/index.tsx`: um reset dentro de Shadow DOM não é composto e não chega ao documento, então
+  `touched` não é limpo; ao trocar a identidade do `ref` do mesmo input, a fila de reset pendente é descartada e
+  recriada (caso forçado).
+- `spike/b-react/src/dialog/wrap.ts`: elementos personalizados que delegam foco sem `tabindex` não são achados como
+  candidatos de Tab.
+- Diferença de API: o `onClose` do `Dialog` de B é o evento nativo `close` para todo fechamento (Esc, prop `open`
+  falsa, `method="dialog"`); o de A dispara só para fechamento iniciado pelo usuário. B não emula a semântica de A.
+- Nota de equidade: A foi corrigido para a árvore composta, mas não para iframes nem para reset em Shadow DOM, então
+  B não é cobrado acima desse patamar.
+
+### Ressalvas das medições
+
+- O Angular é medido depois do linker (Babel 8.1.0, mesma configuração nas duas abordagens;
+  `tools.angularLinker` em `docs/adr/0001-measurements.json`).
+- O modo de biblioteca do Vite em ES mantém espaços em branco e anotações puras, mesmo com `minify: esbuild`
+  (`bundlingPolicy.minify` no mesmo arquivo); o peso é, portanto, o de um bundle não totalmente minificado, igual
+  nas duas abordagens.
+- O núcleo compartilhado de A (Lit) é excluído da contagem de adaptação pela regra (`sharedCore`: 550 linhas em 11
+  arquivos no entry point raiz, 213, 187 e 132 linhas nos outros três; B não tem núcleo compartilhado). Como
+  informação, fora da regra: contado uma vez, o núcleo somaria 600 + 550 = 1150 linhas a A, contra 1078 de B. O
+  valor que consta no arquivo versionado é 550; o 546 de um ensaio anterior não vale.
+- O 1078 de B é a soma de B React (652 linhas) e B Angular (426 linhas), não um total de React; os de A são 400
+  (React) e 200 (Angular). A soma por entry point repete arquivos que mais de um entry point alcança (o entry
+  point raiz empacota os irmãos), então linhas e arquivos são métricas da regra, definidas por entry point, e não
+  uma medida direta do volume de implementação. Nenhuma comparação com um ensaio anterior (1005 linhas, de uma
+  execução de ensaio sobre um estado ainda não congelado, registrada só em relatório não versionado) é feita
+  aqui: não há base equivalente versionada e citável.
+- `align-exports.mjs` (18 linhas) é cópia idêntica nos dois pacotes Angular (A e B) e conta como ferramenta
+  compartilhada de build, não como adaptação de nenhuma abordagem (`sharedTooling` em
+  `docs/adr/0001-measurements.json`).
+- A depreciação do `ng-packagr` 22.3.0 e a mudança de identidade de resolução do Vite e do Vitest no lockfile da
+  raiz estão registradas na seção "Versões fixadas"; A e B foram medidos com o mesmo lockfile.
+
+### SSR nesta decisão
+
+SSR continua fora do contrato (seção "SSR" das regras). Nenhum teste de renderização no servidor ou de hidratação
+foi executado para A ou para B; Lit e Angular têm perguntas próprias de SSR que só entram se o autor decidir que
+algum consumidor exige SSR.
+
+### Consequências para a divisão de agentes da construção (provisório)
+
+A tabela "Agentes e modelos (provisório)" de `docs/superpowers/plans/2026-12-26-badgerds-f0-f1.md` só muda com
+dados e fica como está. O que a escolha muda é a forma do trabalho, não uma medida de volume (as linhas da
+tabela são métricas da regra, por entry point, e repetem arquivos). Em A, o núcleo Lit é escrito uma vez e há uma
+camada por framework (400 linhas em React e 200 em Angular nas métricas da regra). Em B, cada framework tem sua
+própria implementação (652 linhas em React e 426 em Angular nas métricas da regra), com mais superfície de
+paridade de comportamento, coberta pelos 18 cenários por implementação. A revisão independente continua a regra
+"quem escreve nunca revisa".
+
+### Risco residual do harness de medição
+
+O modelo de ameaça é divergência acidental ou configuração ambiente numa máquina de um único mantenedor, não um
+processo malicioso do mesmo usuário. Itens estacionados, a corrigir na revisão final do ramo:
+
+- o ramo de cópia divergente do par de classificação (o runner aceita a execução se a cópia do par rastreado no
+  snapshot diverge do blob versionado) é inalcançável no SHA medido `f2b7cd9`, que não carrega arquivo de
+  classificação: a classificação vem do par fixado por `tools/measure/classification.sha256`;
+- as leituras oficiais de objetos git não usam `--no-replace-objects`; substituir um objeto é uma ação local
+  deliberada. A ausência de `refs/replace` no clone da medição oficial foi conferida pelo controlador (relatório
+  não versionado, sem prova em arquivo); no clone dos cenários e do cálculo suplementar a conferência foi feita
+  por esta tarefa e também não está em arquivo;
+- `rmSync` do diretório de snapshot falha com EPERM depois de a saída ser gravada (só ocupa disco); falta a nova
+  tentativa.
+
+### Evidência manual em aberto
+
+- Smoke de WebView2 no Tauri: automatizado na Tarefa 10; sem resultado registrado neste ADR.
+- Passada com leitor de tela (NVDA) no Dialog: do autor; sem resultado.
+- WKWebView e WebKitGTK: sem máquina para o smoke. `requiredRuntimes` desta decisão é vazio; se o autor incluir um
+  deles, o smoke ausente torna A e B inelegíveis do mesmo jeito.
+
+### Conferência do congelamento
+
+`checkRulesFrozen(2070b81d1c59cac63b2628d9678a1f98ab06f082, <HEAD desta decisão>)` deve devolver
+`ancestor: true` e `sectionUnchanged: true`; o resultado é citado no relatório da tarefa. A seção "Regras
+pré-registradas" não foi tocada: esta seção foi acrescentada depois dela.
