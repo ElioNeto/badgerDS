@@ -9,6 +9,8 @@
 import { forEachToken } from './profile.mjs';
 
 const wholeAlias = /^\{[^{}]+\}$/;
+/** Values that mean something else in CSS and can never be published as a token value. */
+export const CSS_WIDE_KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -54,6 +56,15 @@ function familyName(name) {
  * @returns {string}
  */
 export function formatValue(type, value, path) {
+  const text = formatText(type, value, path);
+  if (CSS_WIDE_KEYWORDS.has(text.trim().toLowerCase())) {
+    throw new Error(`token "${path}": the value ${JSON.stringify(text)} is a CSS-wide keyword; a browser would read it as inheritance, not as a value`);
+  }
+  return text;
+}
+
+/** @param {string | undefined} type @param {unknown} value @param {string} path @returns {string} */
+function formatText(type, value, path) {
   const unsupported = (/** @type {string} */ why) => {
     throw new Error(`token "${path}": ${why}`);
   };

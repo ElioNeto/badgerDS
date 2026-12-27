@@ -17,12 +17,15 @@
 //     unsupported by this build;
 //   - themes: selectors other than `:root, [data-theme="name"]` (default) and `[data-theme="name"]`, a primitive
 //     file of its own per theme, and tokens that exist only in a theme are unsupported;
-//   - a token named like an Object.prototype member (toString, ...) cannot be kept by Style Dictionary.
+//   - a token named like an Object.prototype member (toString, ...) cannot be kept by Style Dictionary;
+//   - the default theme is a fixed concept: the selector rule accepts any default theme name, but `dark` is the
+//     default of this package, and nothing else is tested or supported as one.
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import StyleDictionary from 'style-dictionary';
 import { createConfig, defaultThemes, layers, registerHooks, toPosix, valueTransforms } from '../../style-dictionary.config.mjs';
 import { parseTokenJson } from '../json-duplicates.mjs';
+import { isValidIdentifier, pascalName } from '../naming.mjs';
 import { verifyOutputs } from '../oracle.mjs';
 import { OUTPUT_FILES } from '../outputs.mjs';
 import { assertProfileSet, forEachToken, mergeEffective } from '../profile.mjs';
@@ -118,9 +121,10 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
   };
 
   // The sources of a theme, in merge order, as [layer, file]. The default theme is primitive, semantic,
-  // component. Any other theme is an override: the default primitive and semantic layers ("base") are the
-  // ground, its own semantic file overrides them token by token, and the component aliases are those of the
-  // default theme.
+  // component. Any other theme is an override, applied in this order: the default primitive, semantic and
+  // component layers ("base") are the ground, then the theme's semantic file, then its own component file if it
+  // has one, each overriding token by token. Overrides come AFTER the base component layer, so a theme can
+  // override a component token from its semantic file.
   /** @param {Theme} theme @returns {[string, string][]} */
   const sourcesOf = (theme) => {
     /** @type {[string, string | undefined][]} */
@@ -130,8 +134,9 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
         : [
             ['primitive', defaultTheme.files.primitive],
             ['base', defaultTheme.files.semantic],
+            ['base', defaultTheme.files.component],
             ['semantic', theme.files.semantic],
-            ['component', theme.files.component ?? defaultTheme.files.component],
+            ['component', theme.files.component],
           ];
     return wanted.flatMap(([layer, file]) => (file ? [/** @type {[string, string]} */ ([layer, file])] : []));
   };
@@ -172,6 +177,11 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
     return { theme, tree: deepFreeze(tree), resolved, typedTokens, order: [...tokens.keys()], layerOf };
   });
   const defaultPlan = /** @type {(typeof plans)[number]} */ (plans.find((plan) => plan.theme === defaultTheme));
+  // Every token becomes a constant of tokens.d.ts: its name must be a valid TypeScript identifier.
+  for (const path of defaultPlan.order) {
+    const name = pascalName(path);
+    if (!isValidIdentifier(name)) throw new Error(`theme "${defaultTheme.name}": token "${path}": its tokens.d.ts name ${JSON.stringify(name)} is not a valid TypeScript identifier`);
+  }
 
   // A theme overrides tokens of the default theme: the same set of tokens, and only semantic or component ones
   // may differ. That is what makes any theme safe to nest in any other.

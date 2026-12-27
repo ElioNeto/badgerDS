@@ -9,7 +9,8 @@
 // Then the CSS cascade is computed from the strictly parsed structure, for every theme alone and for every
 // pair of nested themes in both orders, and the COMPLETE set of custom properties computed on the inner
 // element must equal the token set of the inner theme: nothing missing, nothing extra, nothing leaking.
-import { cssName, pascalName } from './naming.mjs';
+import { cssName, isValidIdentifier, pascalName } from './naming.mjs';
+import { CSS_WIDE_KEYWORDS } from './resolve.mjs';
 import { CSS_HEADER, DTS_HEADER, OUTPUT_FILES } from './outputs.mjs';
 
 /**
@@ -109,6 +110,7 @@ function expectedDts(theme, order) {
   const seen = new Map();
   for (const path of order) {
     const name = pascalName(path);
+    if (!isValidIdentifier(name)) fail(`theme "${theme.name}": token "${path}": its tokens.d.ts name ${JSON.stringify(name)} is not a valid TypeScript identifier`);
     if (seen.has(name)) fail(`theme "${theme.name}": token "${path}": its tokens.d.ts name ${name} is also the name of "${seen.get(name)}"`);
     seen.set(name, path);
     const { value, description } = /** @type {Resolved} */ (theme.resolved.get(path));
@@ -200,6 +202,7 @@ export function parseCss(css) {
     while (i < lines.length - 1 && lines[i] !== '}') {
       const declaration = RE_DECLARATION.exec(lines[i] ?? '');
       if (!declaration || /\/\*|\*\//.test(/** @type {string} */ (declaration[2]))) error(i, 'expected `  --name: value;`');
+      if (CSS_WIDE_KEYWORDS.has(/** @type {string} */ (declaration?.[2]).toLowerCase())) error(i, 'a CSS-wide keyword is not a value');
       declarations.push([/** @type {string} */ (declaration?.[1]), /** @type {string} */ (declaration?.[2])]);
       i += 1;
     }
