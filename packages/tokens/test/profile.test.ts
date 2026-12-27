@@ -177,9 +177,14 @@ describe('broken aliases are named by the gate (Style Dictionary does not name t
     const viaGroup = fixtureSrc({ primitive, semantic: { ...readReal('semantic'), viaGroup: { $type: 'dimension', $value: '{grp}' } } });
     const dir = outDir();
     const error = await buildTokens({ srcDir: viaGroup, outDir: dir }).then(() => undefined, (e: unknown) => e as Error);
-    expect(error?.message).toContain('semantic.json: profile violation at token "viaGroup": alias {grp} has no target token (a group is not a token: write {grp.$root})');
+    expect(error?.message).toContain('semantic.json: profile violation at token "viaGroup": alias {grp} has no target token (a group is not a token: reference one of its tokens, for example {grp.size})');
     expect(existsSync(dir)).toBe(false);
     const viaRoot = fixtureSrc({ primitive, semantic: { ...readReal('semantic'), viaRoot: { $type: 'dimension', $value: '{grp.$root}' } } });
+    // the suggested form is accepted by the whole pipeline
+    const viaToken = fixtureSrc({ primitive, semantic: { ...readReal('semantic'), viaToken: { $type: 'dimension', $value: '{grp.size}' } } });
+    const okDir = outDir();
+    await buildTokens({ srcDir: viaToken, outDir: okDir });
+    expect(readFileSync(join(okDir, 'tokens.css'), 'utf8')).toContain('--via-token: var(--grp-size);');
     await expect(buildTokens({ srcDir: viaRoot, outDir: outDir() })).rejects.toThrow('semantic.json is not valid DTCG 2025.10:');
   });
 

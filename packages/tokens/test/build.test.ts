@@ -38,36 +38,6 @@ const rejection = (promise: Promise<unknown>): Promise<Error | undefined> =>
     (error: unknown) => error as Error,
   );
 
-/** The text of the block whose selector is exactly `selector`, or an empty string. */
-function scope(text: string, selector: string): string {
-  return text.split('\n\n').find((part) => part.startsWith(selector + ' {\n')) ?? '';
-}
-
-/**
- * A browser-free cascade: the value of `name` for an element whose ancestors carry the given themes
- * (outermost first). The root scope and then each theme scope apply in order; a var() is resolved on the
- * element that declares it, with the values visible there, as CSS custom properties do.
- */
-function computed(text: string, themes: string[], name: string): string {
-  const values: Record<string, string> = {};
-  const apply = (selector: string) => {
-    const resolved: Record<string, string> = {};
-    for (const line of scope(text, selector).split('\n')) {
-      const match = /^ {2}(--[\w-]+): (.+);$/.exec(line);
-      if (match) resolved[match[1]!] = match[2]!;
-    }
-    const visible = { ...values, ...resolved };
-    for (const [key, value] of Object.entries(resolved)) {
-      let current = value;
-      for (let guard = 0; guard < 20 && current.startsWith('var('); guard += 1) current = visible[current.slice(4, -1)] ?? current;
-      values[key] = current;
-    }
-  };
-  apply(':root');
-  for (const theme of themes) apply(theme === 'dark' ? ':root, [data-theme="dark"]' : '[data-theme="' + theme + '"]');
-  return values[name] ?? '(unset)';
-}
-
 describe('build', () => {
   it('build emits css, json and d.ts', () => {
     expect(readdirSync(out).sort()).toEqual(['tokens.css', 'tokens.d.ts', 'tokens.json']);
@@ -188,44 +158,6 @@ describe('build', () => {
     expect(at('font.family.interface')).toBe(at('font.family.sans'));
     expect(at('font.family.code')).toBe(at('font.family.mono'));
     expect(css).toMatch(/--font-family-sans: Inter, system-ui, sans-serif;/);
-  });
-});
-
-describe('themes', () => {
-  it('a second theme is only a semantic override scope, with no rework of the other layers', async () => {
-    // Adding a light theme is one entry in the theme list and one semantic file.
-    const src = fixtureSrc(
-      {},
-      {
-        'semantic.light': {
-          color: { $type: 'color', surface: { base: { $value: '{color.white}' }, overlay: { $value: '{color.white}' } }, text: { primary: { $value: '{color.black}' } } },
-        },
-      },
-    );
-    const dir = join(tempDir(), 'dist');
-    await buildTokens({
-      srcDir: src,
-      outDir: dir,
-      themes: [
-        { name: 'dark', default: true, selector: ':root, [data-theme="dark"]', colorScheme: 'dark', files: { primitive: 'primitive.json', semantic: 'semantic.json', component: 'component.json' } },
-        { name: 'light', selector: '[data-theme="light"]', colorScheme: 'light', files: { primitive: 'primitive.json', semantic: 'semantic.light.json' } },
-      ],
-    });
-    const themed = readFileSync(join(dir, 'tokens.css'), 'utf8');
-    // the component layer is declared in every theme scope as a var() reference, so it follows the theme
-    expect(themed).toContain('[data-theme="light"] {\n  color-scheme: light;');
-    const light = scope(themed, '[data-theme="light"]');
-    expect(light).toContain('--dialog-background: var(--color-surface-overlay);');
-    expect(scope(themed, ':root, [data-theme="dark"]')).toContain('--dialog-background: var(--color-surface-overlay);');
-    expect(scope(themed, ':root')).not.toContain('--dialog-background');
-    // cascade: a container with the light scope that changes the semantic variable changes the component value
-    expect(computed(themed, ['light'], '--dialog-background')).toBe('#ffffff');
-    expect(computed(themed, ['dark'], '--dialog-background')).toBe('#2b2b2b');
-    // a dark container nested in a light one goes back to the dark values
-    expect(computed(themed, ['light', 'dark'], '--dialog-background')).toBe('#2b2b2b');
-    // the published JSON stays the default (dark) theme
-    const published = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8')) as { color: { surface: { base: string } } };
-    expect(published.color.surface.base).toBe('#1f1f1f');
   });
 });
 

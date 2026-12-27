@@ -69,51 +69,88 @@ export function assertProfile(document, label = 'tokens') {
 }
 
 /**
- * The checks that need the whole set of files: a missing alias target, a circular alias and an alias to a
- * token with non-empty `$extensions` are rejected at the alias, naming it (the per-file check would only
- * reject the target, in another file).
- * Then every file is checked with assertProfile.
- * @param {{ label: string; document: unknown }[]} entries
+ * The effective tree of an ordered list of documents: groups merge key by key, but a TOKEN (a node with
+ * $value) of a later document replaces the earlier node wholesale. Nothing is ever merged inside $value or
+ * $extensions, so a theme cannot combine fields of two tokens that are each valid alone.
+ * Also returns the document (label) and layer each effective token came from.
+ * @param {{ label: string; layer?: string; document: unknown }[]} entries
+ * @returns {{ tree: Record<string, unknown>; tokens: Map<string, { node: Record<string, unknown>; label: string; layer?: string }> }}
+ */
+export function mergeEffective(entries) {
+  /** @type {Record<string, unknown>} */
+  const tree = {};
+  /** @type {Map<Record<string, unknown>, { label: string; layer?: string }>} */
+  const origin = new Map();
+  /** @param {Record<string, unknown>} into @param {Record<string, unknown>} from @param {{ label: string; layer?: string }} source */
+  const mergeInto = (into, from, source) => {
+    for (const [key, value] of Object.entries(from)) {
+      const current = into[key];
+      if (isObject(value) && isObject(current) && !('$value' in value) && !('$value' in current)) {
+        mergeInto(current, value, source);
+        continue;
+      }
+      const copy = structuredClone(value);
+      into[key] = copy;
+      forEachToken({ [key]: copy }, (_path, node) => origin.set(node, source));
+    }
+  };
+  for (const { label, layer, document } of entries) if (isObject(document)) mergeInto(tree, document, { label, layer });
+  /** @type {Map<string, { node: Record<string, unknown>; label: string; layer?: string }>} */
+  const tokens = new Map();
+  forEachToken(tree, (path, node) => tokens.set(path.join('.'), { node, label: origin.get(node)?.label ?? 'tokens', layer: origin.get(node)?.layer }));
+  return { tree, tokens };
+}
+
+/**
+ * The checks that need the whole set of documents, run on their EFFECTIVE tree (see mergeEffective): a
+ * missing alias target, a circular alias and an alias to a token with non-empty $extensions are rejected at
+ * the alias, naming it and the document it comes from, following every edge including composite values.
+ * Then every document and the effective tree are checked with assertProfile.
+ * @param {{ label: string; layer?: string; document: unknown }[]} entries
  */
 export function assertProfileSet(entries) {
-  /** @type {Map<string, Record<string, unknown>>} */
-  const index = new Map();
-  for (const { document } of entries) forEachToken(document, (path, node) => index.set(path.join('.'), node));
+  const { tree, tokens } = mergeEffective(entries);
   const hasExtensions = (/** @type {Record<string, unknown> | undefined} */ node) => isObject(node?.$extensions) && Object.keys(node.$extensions).length > 0;
-  // Targets whose whole alias graph was explored without finding a cycle or an $extensions token.
+  // Effective tokens whose whole alias graph was explored without finding a cycle or an $extensions token.
   /** @type {Set<string>} */
   const cleared = new Set();
 
-  for (const { label, document } of entries) {
-    forEachToken(document, (path, node) => {
-      const start = where(path);
-      /**
-       * Walks every edge of the alias graph, composite values included (gradient stops, shadow members, ...).
-       * @param {string} target
-       * @param {string[]} stack tokens from the start to the current one
-       * @param {string} direct the alias written at the start token
-       */
-      const visit = (target, stack, direct) => {
-        const found = index.get(target);
-        if (!found || cleared.has(target)) return; // a missing target is reported at the token that writes it
-        if (stack.includes(target)) fail(label, path, `circular alias: ${[...stack, target].join(' -> ')}`);
-        if (hasExtensions(found)) {
-          const through = target === direct ? '' : `which resolves to "${target}", `;
-          fail(label, path, `aliases "${direct}", ${through}which has non-empty $extensions`);
-        }
-        for (const next of aliasesIn(found.$value)) visit(next, [...stack, target], direct);
-      };
-      for (const alias of aliasesIn(node.$value)) {
-        // Style Dictionary reports a broken alias without naming the token unless its log is verbose, so the
-        // gate names the token itself. It resolves {group.$root} and fails on {group}, and so does the gate.
-        if (!index.has(alias)) fail(label, path, `alias {${alias}} has no target token${index.has(`${alias}.$root`) ? ` (a group is not a token: write {${alias}.$root})` : ''}`);
-        visit(alias, [start], alias);
+  for (const [start, { node, label }] of tokens) {
+    const path = start.split('.');
+    /**
+     * @param {string} target
+     * @param {string[]} stack tokens from the start to the current one
+     * @param {string} direct the alias written at the start token
+     */
+    const visit = (target, stack, direct) => {
+      const found = tokens.get(target)?.node;
+      if (!found || cleared.has(target)) return; // a missing target is reported at the token that writes it
+      if (stack.includes(target)) fail(label, path, `circular alias: ${[...stack, target].join(' -> ')}`);
+      if (hasExtensions(found)) {
+        const through = target === direct ? '' : `which resolves to "${target}", `;
+        fail(label, path, `aliases "${direct}", ${through}which has non-empty $extensions`);
       }
-    });
-    // every token of this document was explored: none of them can lead to a problem
-    forEachToken(document, (path, node) => { if (!hasExtensions(node)) cleared.add(path.join('.')); });
+      for (const next of aliasesIn(found.$value)) visit(next, [...stack, target], direct);
+    };
+    for (const alias of aliasesIn(node.$value)) {
+      // Style Dictionary reports a broken alias without naming the token unless its log is verbose, so the
+      // gate names the token itself. A group is not a token; and {group.$root} is rejected by the schema.
+      if (!tokens.has(alias)) fail(label, path, `alias {${alias}} has no target token${groupHint(tokens, alias)}`);
+      visit(alias, [start], alias);
+    }
+    if (!hasExtensions(node)) cleared.add(start);
   }
   for (const { label, document } of entries) assertProfile(document, label);
+  assertProfile(tree, 'effective tokens');
+}
+
+/** What to write instead of an alias that points at a group. @param {Map<string, unknown>} tokens @param {string} alias */
+function groupHint(tokens, alias) {
+  const prefix = `${alias}.`;
+  const child = [...tokens.keys()].find((key) => key.startsWith(prefix) && !key.endsWith('.$root'));
+  if (child) return ` (a group is not a token: reference one of its tokens, for example {${child}})`;
+  if (tokens.has(`${alias}.$root`)) return ' (a group is not a token, and the schema does not allow its $root in an alias: reference another token)';
+  return '';
 }
 
 /**

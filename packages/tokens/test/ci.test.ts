@@ -1,42 +1,112 @@
-// The cross-runner digest job must fail when the matrix is incomplete, not be skipped.
-import { readFileSync } from 'node:fs';
+// The cross-runner digest job must fail when the matrix is incomplete or the manifests differ. These tests
+// extract the real bash of the compare job from the workflow (parsed with the repository's yaml dependency)
+// and run it against fixtures, checking the REAL exit codes. If bash is not available the tests fail: a
+// missing shell must never turn them into a silent pass.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { afterAll, describe, expect, it } from 'vitest';
+import { cleanup, tempDir } from './fixtures';
+
+afterAll(cleanup);
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r\n/g, '\n');
-const start = ci.indexOf('\n  tokens-compare:\n');
-const compare = ci.slice(start, ci.indexOf('\n  gitleaks:\n'));
-const matrix = ci.slice(ci.indexOf('\n  tokens:\n'), start);
+type Step = { name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> };
+type Job = { needs?: string; if?: string; steps: Step[]; strategy?: { matrix: { os: string[] }; 'fail-fast': boolean }; permissions?: unknown };
+const workflow = parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')) as { permissions: Record<string, string>; jobs: Record<string, Job> };
+const compare = workflow.jobs['tokens-compare']!;
+const matrix = workflow.jobs.tokens!;
 
-describe('tokens CI jobs', () => {
-  it('the matrix builds on ubuntu-24.04 and windows-2025 and uploads one manifest per runner', () => {
-    expect(matrix).toMatch(/os: \[ubuntu-24\.04, windows-2025\]/);
-    expect(matrix).toContain('fail-fast: false');
-    expect(matrix).toMatch(/upload-artifact@[0-9a-f]{40}/);
-    expect(matrix).toContain('if-no-files-found: error');
+/** A working bash: BASH_EXE, Git for Windows, then PATH. Throws (the test fails) when none runs. */
+function findBash(): string {
+  const candidates = [process.env.BASH_EXE, 'C:\\Program Files\\Git\\bin\\bash.exe', 'bash'].filter((c): c is string => c !== undefined && (c === 'bash' || existsSync(c)));
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['-c', 'echo ok; command -v sha256sum cut diff test'], { encoding: 'utf8' });
+    if (probe.status === 0 && probe.stdout.startsWith('ok')) return candidate;
+  }
+  throw new Error('bash with sha256sum, cut and diff is required to test the CI compare script (set BASH_EXE)');
+}
+const bash = findBash();
+
+const scriptOf = (name: string): string => {
+  const step = compare.steps.find((candidate) => candidate.name?.startsWith(name));
+  if (!step?.run) throw new Error(`step "${name}" with a run script not found in tokens-compare`);
+  return step.run;
+};
+const requireSuccess = scriptOf('Require every matrix leg');
+const compareScript = scriptOf('Compare the dist digest');
+
+/** The job runs its steps in order and stops at the first failure: exit code of the job. */
+function runJob(result: string, manifests: Record<string, string | null>): { status: number; output: string } {
+  const dir = tempDir('ci-compare-');
+  mkdirSync(join(dir, 'manifests'));
+  for (const [name, content] of Object.entries(manifests)) if (content !== null) writeFileSync(join(dir, 'manifests', name), content);
+  const env = { ...process.env, TOKENS_RESULT: result };
+  const first = spawnSync(bash, ['-c', requireSuccess], { cwd: dir, env, encoding: 'utf8' });
+  if (first.status !== 0) return { status: first.status ?? -1, output: first.stdout + first.stderr };
+  const second = spawnSync(bash, ['-c', compareScript], { cwd: dir, env, encoding: 'utf8' });
+  return { status: second.status ?? -1, output: second.stdout + second.stderr };
+}
+
+const files = (linux: string | null, windows: string | null) => ({ 'tokens-manifest-ubuntu-24.04.txt': linux, 'tokens-manifest-windows-2025.txt': windows });
+const manifest = 'aaa  tokens.css\nbbb  tokens.d.ts\nccc  tokens.json\n';
+
+describe('tokens CI jobs: real exit codes of the compare job', () => {
+  it('equal manifests and a successful matrix exit 0', () => {
+    const run = runJob('success', files(manifest, manifest));
+    expect(run.status, run.output).toBe(0);
   });
 
-  it('the compare job runs even when a matrix leg failed (always), instead of being skipped by needs', () => {
-    expect(start).toBeGreaterThan(0);
-    expect(compare).toMatch(/needs: tokens\n/);
-    expect(compare).toMatch(/if: \$\{\{ always\(\) \}\}/);
+  it.each(['failure', 'cancelled', 'skipped', ''])('a matrix result of "%s" exits 1 even with equal manifests (one runner only)', (result) => {
+    const run = runJob(result, files(manifest, manifest));
+    expect(run.status, run.output).toBe(1);
   });
 
-  it('the compare job fails explicitly when the matrix did not succeed, when an artifact is missing and when the manifests differ', () => {
-    expect(compare).toContain('TOKENS_RESULT: ${{ needs.tokens.result }}');
-    expect(compare).toMatch(/if \[ "\$TOKENS_RESULT" != "success" \]/);
-    expect(compare).toContain('test -s "$linux"');
-    expect(compare).toContain('test -s "$windows"');
-    expect(compare).toMatch(/if \[ "\$linux_digest" != "\$windows_digest" \]/);
-    // the result check comes before the artifact steps, so a partial matrix fails with its own message
-    expect(compare.indexOf('TOKENS_RESULT')).toBeLessThan(compare.indexOf('download-artifact'));
+  it('a missing artifact exits 1 (each runner)', () => {
+    expect(runJob('success', files(manifest, null)).status).toBe(1);
+    expect(runJob('success', files(null, manifest)).status).toBe(1);
+    expect(runJob('success', files(null, null)).status).toBe(1);
   });
 
-  it('stays read-only: pinned actions, contents: read at the top, no secrets, no id-token', () => {
-    expect(ci).toMatch(/^permissions:\n {2}contents: read$/m);
-    for (const use of [...(matrix + compare).matchAll(/uses: (\S+)/g)].map((m) => m[1]!)) expect(use, use).toMatch(/@[0-9a-f]{40}$/);
-    expect(matrix + compare).not.toMatch(/secrets\.|id-token|npm publish/);
+  it('an empty manifest exits 1', () => {
+    expect(runJob('success', files(manifest, '')).status).toBe(1);
+  });
+
+  it('differing manifests exit 1 and show the difference', () => {
+    const run = runJob('success', files(manifest, manifest.replace('ccc', 'ddd')));
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toContain('FAIL: dist differs between runners');
+    expect(run.output).toContain('ddd');
+  });
+
+  it('a one-byte difference (CRLF versus LF) exits 1', () => {
+    expect(runJob('success', files(manifest, manifest.replace(/\n/g, '\r\n'))).status).toBe(1);
+  });
+});
+
+describe('tokens CI jobs: structure', () => {
+  it('the matrix builds on ubuntu-24.04 and windows-2025 without fail-fast and uploads a manifest per runner', () => {
+    expect(matrix.strategy?.matrix.os).toEqual(['ubuntu-24.04', 'windows-2025']);
+    expect(matrix.strategy?.['fail-fast']).toBe(false);
+    const upload = matrix.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(upload?.with?.['if-no-files-found']).toBe('error');
+  });
+
+  it('the compare job needs the matrix, runs always, and checks the matrix result before downloading', () => {
+    expect(compare.needs).toBe('tokens');
+    expect(compare.if).toBe('${{ always() }}');
+    const checks = compare.steps.find((step) => step.name?.startsWith('Require every matrix leg'));
+    expect(checks?.env?.TOKENS_RESULT).toBe('${{ needs.tokens.result }}');
+    const names = compare.steps.map((step) => step.name ?? step.uses ?? '');
+    expect(names.findIndex((n) => n.startsWith('Require every matrix leg'))).toBeLessThan(names.findIndex((n) => n.startsWith('actions/download-artifact@')));
+  });
+
+  it('stays read-only: every action pinned by SHA, contents: read, no secrets, no id-token', () => {
+    expect(workflow.permissions).toEqual({ contents: 'read' });
+    for (const step of [...matrix.steps, ...compare.steps]) if (step.uses) expect(step.uses, step.uses).toMatch(/@[0-9a-f]{40}$/);
+    const text = JSON.stringify([matrix, compare]);
+    expect(text).not.toMatch(/secrets\.|id-token|npm publish/);
   });
 });
