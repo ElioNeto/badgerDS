@@ -42,9 +42,10 @@ name: ci
 #   artefato; tokens-compare roda sempre (always) e falha se uma perna da matriz nao teve sucesso, se falta
 #   um artefato ou se os dois manifestos diferirem em um byte.
 #   Nao veem: macOS; a correcao dos valores (contraste: Tarefa 14); consumo dos tokens por componentes.
-# changesets (changeset status, sem --since)
-#   Ve: .changeset/config.json e cada arquivo de changeset do objeto acima (sintaxe, nomes de pacote, tipo de bump).
-#   Nao ve: se uma mudanca de pacote tem changeset (isso pede --since e historico); nada e versionado nem publicado.
+# changesets (scripts/check-changesets.mjs, sem a CLI do changesets e sem historico git)
+#   Ve: .changeset/config.json e cada arquivo de changeset do objeto acima (sintaxe, nomes de pacote do workspace,
+#   pacotes ignorados, tipo de bump, resumo), igual em PR, merge group e push.
+#   Nao ve: se uma mudanca de pacote tem changeset (isso pede historico); nada e versionado nem publicado.
 # terms (terms.yml, workflow separado, so workflow_dispatch a partir de main sobre um SHA candidato)
 #   Nao e um check automatico de PR. A barreira antes do merge e o pre-push local mais uma
 #   execucao do terms.yml sobre o SHA candidato (PR, objeto de merge ou SHA promovido); check
@@ -202,7 +203,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # Validates .changeset/config.json and every changeset file (parse, package names, bump types). Read-only: never versions or publishes.
-      - run: pnpm exec changeset status
+      - run: node scripts/check-changesets.mjs
 
   tokens:
     strategy:
