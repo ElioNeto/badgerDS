@@ -7,17 +7,18 @@ name: terms
 #     refs/heads/main. O scanner e a definicao vem de main em github.sha (checkout em trusted/).
 #   - O SHA candidato (input target_sha) e obtido em data/ apenas como DADO: sem scripts, sem
 #     gerenciador de pacotes, nada do conteudo e executado; persist-credentials false.
-#   - A lista vem do segredo TERMS_LIST e e gravada em $RUNNER_TEMP, fora dos dois checkouts.
-#     Segredo ausente ou vazio faz o job falhar.
+#   - A lista vem do segredo TERMS_LIST, segredo do environment terms (restrito ao branch main,
+#     nao mais segredo do repositorio inteiro), e e gravada em $RUNNER_TEMP, fora dos dois
+#     checkouts. Segredo ausente ou vazio faz o job falhar.
 #   - A saida e so passou/falhou e contagem; nunca o termo, o trecho ou o arquivo.
 #
 # Cobertura: arvore e historico de commits ate o SHA candidato (conteudo do PR, objeto de merge ou
 # SHA promovido, conforme o SHA informado). Nao cobre: binarios; termos fora da lista; SHA nao
 # informado.
 #
-# Barreira antes do merge (conta pessoal, sem workflow obrigatorio de organizacao): o pre-push
-# local mais uma execucao deste workflow sobre o SHA candidato antes do merge. Configurar check
-# obrigatorio ou ruleset e a Tarefa 11; nada e configurado no GitHub pela Tarefa 2.
+# Barreira antes do merge: o job guard-terms do guards.yml (pull_request_target, definicao e
+# scanner de main) varre cada PR. Este workflow manual continua para SHAs candidatos fora de PR
+# (objeto de merge, SHA promovido) e para conferencia avulsa.
 #
 # Politica: permissions contents: read; sem id-token; sem pull_request_target; sem pull_request
 # nem push (o PR nao dispara este workflow).
@@ -37,6 +38,7 @@ jobs:
   terms:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    environment: terms
     timeout-minutes: 10
     steps:
       - name: Require main and a full SHA
