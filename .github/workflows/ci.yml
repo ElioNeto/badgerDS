@@ -32,6 +32,11 @@ name: ci
 #   oficial do Playwright fixada por digest (a mesma que gerou a baseline em spike/visual/__screenshots__/).
 #   Nao ve: Windows (WebView2), macOS (WKWebView) e Linux/WebKitGTK; navegadores alem do Chromium; estados fora
 #   dos quatro listados. Nao entra no `pnpm test` local: roda so aqui e por `pnpm test:visual` (que delega ao conteiner).
+# tokens, tokens-compare (build de packages/tokens em ubuntu-24.04 e windows-2025, comparacao do digest de dist/)
+#   Veem: o build do pacote de tokens a partir do objeto acima, nos dois sistemas, e o sha256 do manifesto de
+#   dist/ (sha256 de cada arquivo, ordenado por caminho, fins de linha LF). Cada leg envia o manifesto como
+#   artefato; tokens-compare falha se os dois manifestos diferirem em um byte.
+#   Nao veem: macOS; a correcao dos valores (contraste: Tarefa 14); consumo dos tokens por componentes.
 # terms (terms.yml, workflow separado, so workflow_dispatch a partir de main sobre um SHA candidato)
 #   Nao e um check automatico de PR. A barreira antes do merge e o pre-push local mais uma
 #   execucao do terms.yml sobre o SHA candidato (PR, objeto de merge ou SHA promovido); check
@@ -175,6 +180,67 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run licenses
+
+  tokens:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @teamcode/badgerds-tokens run build
+      - name: Manifest of dist (sha256 per file, sorted, LF)
+        env:
+          RUNNER_OS_NAME: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          node packages/tokens/scripts/manifest.mjs packages/tokens/dist > "tokens-manifest-${RUNNER_OS_NAME}.txt"
+          cat "tokens-manifest-${RUNNER_OS_NAME}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tokens-manifest-${{ matrix.os }}
+          path: tokens-manifest-${{ matrix.os }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  tokens-compare:
+    needs: tokens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tokens-manifest-*
+          path: manifests
+          merge-multiple: true
+      - name: Compare the dist digest across runners
+        run: |
+          set -euo pipefail
+          linux="manifests/tokens-manifest-ubuntu-24.04.txt"
+          windows="manifests/tokens-manifest-windows-2025.txt"
+          test -s "$linux"
+          test -s "$windows"
+          linux_digest="$(sha256sum < "$linux" | cut -d' ' -f1)"
+          windows_digest="$(sha256sum < "$windows" | cut -d' ' -f1)"
+          echo "ubuntu-24.04: $linux_digest"
+          echo "windows-2025: $windows_digest"
+          if [ "$linux_digest" != "$windows_digest" ]; then
+            echo "FAIL: dist differs between runners"
+            diff "$linux" "$windows" || true
+            exit 1
+          fi
 
   gitleaks:
     runs-on: ubuntu-24.04
