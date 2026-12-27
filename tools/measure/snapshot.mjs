@@ -130,8 +130,12 @@ export function assertInside(root, file) {
 
 /** Corepack of the running Node installation, executed as a script by this node (no shell, no PATH lookup). */
 export function corepackScript() {
-  const file = join(dirname(process.execPath), 'node_modules', 'corepack', 'dist', 'corepack.js');
-  if (!existsSync(file)) throw new Error('corepack is not present next to the running node executable');
+  // Windows ships <node dir>/node_modules/corepack; the Unix layout (official tarball, setup-node) is
+  // <prefix>/bin/node with <prefix>/lib/node_modules/corepack. Both are fixed paths relative to the running executable.
+  const dir = dirname(process.execPath);
+  const rel = ['corepack', 'dist', 'corepack.js'];
+  const file = [join(dir, 'node_modules', ...rel), join(dir, '..', 'lib', 'node_modules', ...rel)].find((f) => existsSync(f));
+  if (!file) throw new Error('corepack is not present next to the running node executable');
   return file;
 }
 
