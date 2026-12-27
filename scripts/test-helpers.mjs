@@ -27,6 +27,10 @@ export const cleanEnv = () => {
   env.GIT_CONFIG_GLOBAL = process.platform === 'win32' ? 'NUL' : '/dev/null';
   env.GIT_CONFIG_SYSTEM = process.platform === 'win32' ? 'NUL' : '/dev/null';
   delete env.TERMS_FILE;
+  // GitHub Actions (and most CIs) export CI=true; install-hooks.mjs then skips the install on purpose.
+  // The tests must see the same behavior on a developer machine and on a runner.
+  delete env.CI;
+  delete env.GITHUB_ACTIONS;
   return env;
 };
 

@@ -174,7 +174,7 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm licenses
+      - run: pnpm run licenses
 
   gitleaks:
     runs-on: ubuntu-24.04
