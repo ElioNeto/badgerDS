@@ -1,4 +1,4 @@
-﻿// Color-blind distinguishability of the state colors and the accent. The criterion, the method and how to read a
+// Color-blind distinguishability of the state colors and the accent. The criterion, the method and how to read a
 // result are fixed in docs/adr/0002-token-accessibility-criteria.md, which was committed BEFORE this test ran.
 // Simulation: Machado et al. (2009) matrices, severity 1.0, in linear RGB (see color-science.ts).
 // Distance: CIEDE2000 between the two simulated colors. Threshold: 10 (a hypothesis without source, ADR-0002).
@@ -18,7 +18,8 @@ const simulations: Simulation[] = ['protanopia', 'deuteranopia', 'tritanopia'];
 const states = ['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched'];
 
 /**
- * Pairs below the threshold, ACCEPTED BY THE AUTHOR as documented exceptions on 2026-12-27 (ADR-0002, sections
+ * The 8 measurements below the threshold, which belong to 5 distinct pairs (accent/account-switched x2,
+ * running/done x1, awaiting-approval/limit-reached x3, denied/limit-reached x1, denied/done x1), ACCEPTED BY THE AUTHOR as documented exceptions on 2026-12-27 (ADR-0002, sections
  * "Exceções" and "Decisão do autor"): `a|b|simulation` -> ΔE00. Conditions: each state keeps its own icon id and
  * label id (WCAG 1.4.1), F2 must prove them rendered (distinct glyph, visible label, check under simulated
  * protanopia/deuteranopia/tritanopia), and the glyph names are still placeholders. The test fails if a listed value changes (more than 0.01), if a pair
@@ -88,7 +89,7 @@ describe('state colors stay distinguishable under protanopia, deuteranopia and t
     expect(adr).toContain('hipótese inicial **sem fonte**');
   });
 
-  it('prints the full distance table (information) with the blue/violet pair first', () => {
+  it('has the full distance table (printed only with COLORBLIND_TABLE=1) with the blue/violet pair first', () => {
     const rows = pairs().map(([a, b]) => `${`${a} / ${b}`.padEnd(36)} normal ${distance(a, b, 'normal').toFixed(2).padStart(6)}  ${simulations.map((s) => `${s} ${distance(a, b, s).toFixed(2).padStart(6)}`).join('  ')}`);
     console.info(`CIEDE2000 distances (threshold ${THRESHOLD}; accent ${colors.accent}, account-switched ${colors['account-switched']} first):\n${rows.join('\n')}`);
     expect(pairs()[0]).toEqual(['accent', 'account-switched']);

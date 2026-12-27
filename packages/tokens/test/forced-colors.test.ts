@@ -122,6 +122,9 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
     await page.close();
   });
 
+  const visible = (row: { style: string; width: string; offset: string; color: string; focusVisible: boolean }, highlight: string, canvas: string): boolean =>
+    row.style === 'solid' && row.width === '2px' && row.offset === '2px' && row.color === highlight && row.color !== canvas && row.focusVisible;
+
   it('forced-colors: active keeps a visible outline on controls', async () => {
     const page = await open(controls, { forcedColors: 'active' });
     expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(true);
@@ -130,14 +133,7 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
     expect(highlight).not.toBe(canvas);
     const rows = await outlines(page);
     expect(Object.keys(rows).sort()).toEqual(['button', 'fill', 'input', 'link']);
-    for (const [id, row] of Object.entries(rows)) {
-      expect(row.style, id).toBe('solid');
-      expect(row.width, id).toBe('2px');
-      expect(row.offset, id).toBe('2px');
-      expect(row.color, id).toBe(highlight); // a system color, never the token (which the browser would drop) nor transparent
-      expect(row.color, id).not.toBe(canvas);
-      expect(row.focusVisible, id).toBe(true);
-    }
+    for (const [id, row] of Object.entries(rows)) expect(visible(row, highlight, canvas), `${id}: ${JSON.stringify(row)}`).toBe(true);
     // a state-filled control keeps a boundary when forced colors drop its fill
     const boundary = await page.evaluate(() => {
       const cs = getComputedStyle(document.getElementById('fill')!);
@@ -149,14 +145,18 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
     await page.close();
   });
 
-  it('forced-colors: a control that loses its outline would be caught (the check is not vacuous)', async () => {
-    const page = await open(controls.replace('id="button" class="bds-control bds-focus"', 'id="button" class="bds-control" style="outline:none;width:80px;height:32px"'), { forcedColors: 'active' });
-    await page.keyboard.press('Tab');
-    const style = await page.evaluate(() => getComputedStyle(document.activeElement as HTMLElement).outlineStyle);
-    expect(style).not.toBe('solid');
+  it('forced-colors: a control that loses its outline fails the same visibility check (the check is not vacuous)', async () => {
+    const altered = controls.replace('id="button" class="bds-control bds-focus" style="width:80px;height:32px"', 'id="button" class="bds-control bds-focus" style="width:80px;height:32px;outline:none"');
+    expect(altered).not.toBe(controls);
+    expect(altered.match(/id="button"[^>]*>/)![0].match(/style=/g)).toHaveLength(1);
+    const page = await open(altered, { forcedColors: 'active' });
+    const highlight = await colorOf(page, 'Highlight');
+    const canvas = await colorOf(page, 'Canvas');
+    const rows = await outlines(page);
+    expect(visible(rows.button!, highlight, canvas)).toBe(false);
+    for (const id of ['input', 'link', 'fill']) expect(visible(rows[id]!, highlight, canvas), id).toBe(true);
     await page.close();
   });
-
   const durations = (value: string): string[] => value.split(',').map((s) => s.trim());
   const motion = `
     <div style="position:absolute;left:40px;top:40px">
@@ -199,11 +199,16 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
 
   // Author decision (F1): focus.ring.on-state (white, 2px) is NEVER inset and NEVER clippable. The 2px gap
   // between the control and the ring exposes the adjacent surface; the ring pixels are the ring color.
-  describe('the on-state ring leaves a gap that exposes the adjacent surface', () => {
-    const stateControl = (state: string, wrapper = 'padding:12px') => `
-      <div id="host" style="position:absolute;left:40px;top:40px;display:inline-block;background:var(--color-surface-SURFACE);${wrapper}">
-        <button id="control" class="bds-control bds-focus bds-state-fill" data-state="${state}" style="display:block;width:80px;height:32px;margin:0;border-radius:0">Run</button>
-      </div>`;
+  // SUPPORTED COMPOSITION (a11y.css): a focusable control sits in a `.bds-focus-room` wrapper, which reserves
+  // --bds-focus-room (focus offset + focus width = 4px) around it. The wrapper is transparent, so the gap shows
+  // whatever surface is behind it, and the outline stays inside the wrapper's box, so a clipping ancestor
+  // (overflow:hidden) cannot cut it. These tests use ONLY the packaged css: the host adds no padding.
+  describe('the on-state ring leaves a gap that exposes the adjacent surface (supported composition)', () => {
+    const host = (inner: string) =>
+      `<div id="host" style="position:absolute;left:40px;top:40px;display:inline-block;overflow:hidden;background:var(--color-surface-SURFACE)">${inner}</div>`;
+    const button = (state: string) => `<button id="control" class="bds-control bds-focus bds-state-fill" data-state="${state}" style="display:block;width:80px;height:32px;margin:0;border-radius:0">Run</button>`;
+    const supported = (state: string) => host(`<div id="room" class="bds-focus-room">${button(state)}</div>`);
+    const unsupported = (state: string) => host(button(state));
     const expected = (surface: string, state: string) => ({ surface: rgbOf(at(`color.surface.${surface}`)), ring: rgbOf(at('focus.ring.on-state')), fill: rgbOf(at(`color.state.${state}`)) });
     const focusAndProbe = async (page: Page) => {
       await page.keyboard.press('Tab');
@@ -211,43 +216,50 @@ describe('browser: focus, forced colors and reduced motion on the packaged css',
       return probeRing(page, '#control', { width: 2, offset: 2 });
     };
 
+    it('the wrapper reserves the gap plus the ring (offset + width) on every side, from the tokens', async () => {
+      const page = await open(supported('running').replace('SURFACE', 'base'));
+      const sizes = await page.evaluate(() => {
+        const room = document.getElementById('room')!.getBoundingClientRect();
+        const control = document.getElementById('control')!.getBoundingClientRect();
+        const cs = getComputedStyle(document.getElementById('room')!);
+        return { left: control.left - room.left, right: room.right - control.right, top: control.top - room.top, bottom: room.bottom - control.bottom, padding: cs.paddingTop };
+      });
+      expect(sizes).toEqual({ left: 4, right: 4, top: 4, bottom: 4, padding: '4px' });
+      expect(a11yCss).toContain('--bds-focus-room: calc(var(--focus-offset) + var(--focus-width));');
+      await page.close();
+    });
+
     for (const surface of surfaces) {
-      it(`on surface ${surface}, every state fill: gap pixels are the surface, ring pixels are the ring color`, async () => {
+      it(`on surface ${surface}, every state fill, inside overflow:hidden: gap pixels are the surface, ring pixels are the ring color`, async () => {
         for (const state of states) {
-          const page = await open(stateControl(state).replace('SURFACE', surface));
+          const page = await open(supported(state).replace('SURFACE', surface));
           const probe = await focusAndProbe(page);
           const want = expected(surface, state);
           expect(probe.gap, `${state} gap`).toEqual(Array(4 * 2).fill(want.surface));
           expect(probe.ring, `${state} ring`).toEqual(Array(4 * 2).fill(want.ring));
           expect(probe.fill, `${state} fill`).toEqual(want.fill);
-          expect(probe.outside, `${state} beyond the ring`).toEqual(Array(4).fill(want.surface));
           expect(ringIsExposed(probe, want)).toBe(true);
           await page.close();
         }
       });
     }
 
-    it('negative: a clipping container (overflow:hidden) is detected by the same check', async () => {
+    it('negative: without the supported composition, a clipping container (overflow:hidden) is detected by the same check', async () => {
       const want = expected('base', 'running');
-      // 1px of padding: the container clips the outline, which starts 2px out
-      const clipped = await open(stateControl('running', 'padding:1px;overflow:hidden').replace('SURFACE', 'base'));
+      const clipped = await open(unsupported('running').replace('SURFACE', 'base'));
       const probe = await focusAndProbe(clipped);
       expect(ringIsExposed(probe, want)).toBe(false);
       expect(probe.ring).not.toEqual(Array(8).fill(want.ring));
       await clipped.close();
-      // flush container: no room at all
-      const flush = await open(stateControl('running', 'padding:0;overflow:hidden').replace('SURFACE', 'base'));
-      expect(ringIsExposed(await focusAndProbe(flush), want)).toBe(false);
-      await flush.close();
-      // and the unclipped control, same markup, passes
-      const open2 = await open(stateControl('running').replace('SURFACE', 'base'));
-      expect(ringIsExposed(await focusAndProbe(open2), want)).toBe(true);
-      await open2.close();
+      // 1px of padding is not enough either
+      const tight = await open(unsupported('running').replace('SURFACE', 'base').replace('overflow:hidden', 'overflow:hidden;padding:1px'));
+      expect(ringIsExposed(await focusAndProbe(tight), want)).toBe(false);
+      await tight.close();
     });
 
     it('negative: an inset ring (drawn over the control) is detected as well', async () => {
       const want = expected('base', 'running');
-      const inset = await open(stateControl('running').replace('SURFACE', 'base'));
+      const inset = await open(supported('running').replace('SURFACE', 'base'));
       await inset.addStyleTag({ content: '.bds-focus:focus-visible { outline-offset: calc(var(--focus-width) * -1) !important; }' });
       expect(ringIsExposed(await focusAndProbe(inset), want)).toBe(false);
       await inset.close();

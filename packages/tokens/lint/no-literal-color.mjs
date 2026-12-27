@@ -16,23 +16,28 @@
 //      `from var(--token) ...` (the alpha channel after `/` may be a literal). color-mix() is literal when
 //      any of its colors is a literal (hex, color function or named color); a color-mix() made only of
 //      var(--token), system colors, currentColor and transparent is allowed.
-//   3. Named colors (red, tomato, rebeccapurple, ...). A bare word is ambiguous ("red" in an identifier, a
-//      class name or a message is not a color), so a named color counts only where a color is being set:
-//      in the value of a color-bearing property (color, *-color, background, background-image, border*,
-//      outline, fill, stroke, box-shadow, text-shadow, text-decoration, column-rule, and custom properties),
-//      written in CSS (`color: red`), in a style object (`{ fill: 'red' }`), or as an attribute
-//      (`fill="red"`); and as an argument of color-mix(). Words inside var(...), url(...) and quoted
-//      strings of a CSS value are ignored.
+//   3. Named colors (red, tomato, rebeccapurple, ...), in any case (RED). A bare word is ambiguous ("red" in an
+//      identifier, a class name or a message is not a color), so a named color counts only in SYNTAX context
+//      where a color is being set: the value of a color-bearing property (color, *-color, background,
+//      background-image, border*, outline, fill, stroke, box-shadow, text-shadow, text-decoration, column-rule,
+//      custom properties) written as a declaration (`color: red` in CSS, a style string, a style object, quoted
+//      or not keys: `{ 'background-color': 'red' }`), or as a presentation attribute inside a tag (`fill="red"`,
+//      `fill={'red'}`); and as an argument of color-mix(). A value may span lines inside parentheses
+//      (gradients). A property name inside prose ("Alert color: red") is not a declaration, so it is not read.
+//      Words inside var(...) are tokens, but the FALLBACK of var(--token, red) is read.
+//   URLs are never colors: url(...) and bare http(s) addresses are blanked first, so a fragment (#abcdef) or a
+//   path (rgb(1,2,3)) inside them is not a finding.
+//   The `none` keyword counts as a literal channel (rgb(none none none)) except in a relative color over a token.
 //
 // ALLOWED: system colors (Canvas, CanvasText, Highlight, ButtonBorder, ...), currentColor, transparent,
 // inherit and the other CSS-wide keywords, var(--token), and color-mix() of only those.
 //
 // lintTree() applies the rule to the CSS, TS, TSX and HTML files of the given directories.
 //
-// ALLOWED PATHS (isAllowedPath): the token sources (`src/tokens/`), the generated files (`dist/`), the
-// fixtures of this lint (`lint/fixtures/`), tests (`test/`, `*.test.*`) which assert color values, and
-// dependencies (`node_modules/`).
-
+// ALLOWED PATHS (isAllowedPath): exact roots of the tokens package only: `packages/tokens/src/tokens/`, the
+// generated `packages/tokens/dist/`, this lint's own `packages/tokens/lint/fixtures/` and the package tests
+// `packages/tokens/test/`. Look-alikes in other packages and any path with `..` are not allowed.
+// (node_modules is never walked.)
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
@@ -62,7 +67,8 @@ const colorPropertyNames = new Set(['background', 'background-image', 'outline',
 /** @param {string} name kebab or camel case, as written */
 function isColorProperty(name) {
   if (name.startsWith('--')) return true;
-  const kebab = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).toLowerCase();
+  // camelCase (backgroundColor) to kebab; an all-caps name (COLOR) is just lower-cased
+  const kebab = /[a-z]/.test(name) ? name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`) : name.toLowerCase();
   return /(^|-)color$/.test(kebab) || colorPropertyNames.has(kebab) || /^border-(top|right|bottom|left|block|inline)(-(start|end))?$/.test(kebab);
 }
 
@@ -118,16 +124,49 @@ function closing(text, open) {
   return -1;
 }
 
-/** `text` without its var(...) and url(...) calls. @param {string} text */
-function withoutVarAndUrl(text) {
+/**
+ * `text` with every var(--name, fallback) reduced to its fallback: the token reference is blanked, the
+ * fallback stays (a literal color in a fallback is a literal color). Length is kept, so offsets stay valid.
+ * @param {string} text
+ */
+function stripVars(text) {
   let out = text;
   for (;;) {
-    const match = /(?<![\w-])(?:var|url)\(/i.exec(out);
+    const match = /(?<![\w-])var\(/i.exec(out);
     if (!match) return out;
     const open = match.index + match[0].length - 1;
     const end = closing(out, open);
-    out = out.slice(0, match.index) + ' ' + (end < 0 ? '' : out.slice(end + 1));
+    const stop = end < 0 ? out.length : end + 1;
+    const inner = out.slice(open + 1, stop - (end < 0 ? 0 : 1));
+    let depth = 0;
+    let comma = -1;
+    for (let i = 0; i < inner.length && comma < 0; i += 1) {
+      if (inner[i] === '(') depth += 1;
+      else if (inner[i] === ')') depth -= 1;
+      else if (inner[i] === ',' && depth === 0) comma = i;
+    }
+    const keepFrom = comma < 0 ? stop : open + 1 + comma + 1;
+    const keepTo = comma < 0 ? stop : stop - (end < 0 ? 0 : 1);
+    out = out.slice(0, match.index) + ' '.repeat(keepFrom - match.index) + out.slice(keepFrom, keepTo) + ' '.repeat(stop - keepTo) + out.slice(stop);
   }
+}
+
+/**
+ * Blanks every URL (url(...) and bare http(s) addresses) with spaces, keeping newlines and offsets: a URL is
+ * not a color, whatever its path or fragment looks like.
+ * @param {string} text
+ */
+function maskUrls(text) {
+  let out = text;
+  const blank = (/** @type {string} */ piece) => piece.replace(/[^\n]/g, ' ');
+  for (;;) {
+    const match = /(?<![\w-])url\(/i.exec(out);
+    if (!match) break;
+    const end = closing(out, match.index + match[0].length - 1);
+    const stop = end < 0 ? out.length : end + 1;
+    out = out.slice(0, match.index) + blank(out.slice(match.index, stop)) + out.slice(stop);
+  }
+  return out.replace(/https?:\/\/[^\s"'`<>]+/gi, blank);
 }
 
 const hexColor = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/;
@@ -146,7 +185,7 @@ function hasLiteralColor(text) {
     if (channelsAreLiteral(rest.slice(open + 1, end < 0 ? rest.length : end))) return true;
     rest = rest.slice(0, match.index) + ' '.repeat((end < 0 ? rest.length : end + 1) - match.index) + rest.slice(end < 0 ? rest.length : end + 1);
   }
-  rest = withoutVarAndUrl(rest);
+  rest = stripVars(rest);
   if (hexColor.test(rest)) return true;
   for (const word of rest.matchAll(/(?<![\w.#-])[A-Za-z][A-Za-z-]*(?![\w-])/g)) if (namedColors.has(word[0].toLowerCase())) return true;
   return false;
@@ -158,10 +197,14 @@ function hasLiteralColor(text) {
  * @param {string} args
  */
 function channelsAreLiteral(args) {
-  const main = withoutVarAndUrl(args).split('/')[0] ?? '';
+  const main = stripVars(args).split('/')[0] ?? '';
   // comma syntax: the fourth value is the alpha
   const parts = main.includes(',') ? main.split(',').slice(0, 3).join(',') : main;
-  return /[#\d]/.test(parts.replace(/(?<![\w-])(?:from|r|g|b|h|s|l|w|a|c|alpha)(?![\w-])/gi, ''));
+  // `none` is a literal channel in the modern syntax (rgb(none none none)), except in a relative color
+  // (`from var(--token) r g none`), where the color still comes from the token
+  const relative = /(?<![\w-])from(?![\w-])/i.test(parts);
+  const channels = parts.replace(/(?<![\w-])(?:from|r|g|b|h|s|l|w|a|c|alpha)(?![\w-])/gi, '');
+  return /[#\d]/.test(channels) || (!relative && /(?<![\w-])none(?![\w-])/i.test(channels));
 }
 
 /**
@@ -170,7 +213,7 @@ function channelsAreLiteral(args) {
  * @returns {{ line: number; match: string }[]} one finding per literal, in source order
  */
 export function findLiteralColors(source) {
-  const text = stripComments(source);
+  const text = maskUrls(stripComments(source));
   /** @type {{ index: number; match: string }[]} */
   const found = [];
   /** @type {[number, number][]} ranges already reported or allowed as a whole (a function call, a value scanned) */
@@ -215,11 +258,18 @@ export function findLiteralColors(source) {
     found.push({ index, match: m[0] });
   }
 
-  // 4. named colors, only where a color is set: the value of a color-bearing property.
-  for (const m of text.matchAll(/(?<![\w-])(--[\w-]+|[A-Za-z][\w-]*)\s*[:=](?![=>:])\s*/g)) {
-    if (!isColorProperty(m[1] ?? '')) continue;
-    const start = m.index + m[0].length;
+  // 4. named colors, only where a color is set, in SYNTAX context: the value of a color-bearing property that
+  //    is written as a declaration (CSS, a style string or object, JSX style) or as a presentation attribute
+  //    inside a tag (fill="red", fill={'red'}). Property names, keys (quoted or not) and words are compared
+  //    without regard to case. A property name inside prose ("Alert color: red") is not a declaration.
+  for (const m of text.matchAll(/(?<![\w-])(["']?)(--[\w-]+|[A-Za-z][\w-]*)\1\s*([:=])(?![=>:])\s*/g)) {
+    const name = m[2] ?? '';
+    if (!isColorProperty(name)) continue;
     if (inside(m.index)) continue;
+    const before = text.slice(0, m.index);
+    if (m[3] === ':' ? !isDeclarationStart(before) : !(isPresentationAttribute(name) && inOpenTag(before))) continue;
+    let start = m.index + m[0].length;
+    if (m[3] === '=' && text[start] === '{') start += text.slice(start + 1).search(/\S/) + 1; // fill={'red'}
     let value;
     let valueStart = start;
     const quote = text[start];
@@ -228,12 +278,20 @@ export function findLiteralColors(source) {
       valueStart = start + 1;
       value = text.slice(valueStart, end < 0 ? text.length : end);
     } else {
-      const end = /[;}\n]/.exec(text.slice(start));
-      value = text.slice(start, end ? start + end.index : text.length);
-      // quoted strings of a CSS value are not colors (content, font names, urls)
+      // a value runs to ; or } or { or a line break, but a line break inside parentheses continues it
+      let depth = 0;
+      let i = start;
+      for (; i < text.length; i += 1) {
+        const c = text[i];
+        if (c === '(') depth += 1;
+        else if (c === ')') depth -= 1;
+        else if (depth <= 0 && (c === ';' || c === '}' || c === '{' || c === '\n')) break;
+      }
+      value = text.slice(start, i);
+      // quoted strings of a CSS value are not colors (content, font names)
       value = value.replace(/(["'`]).*?\1/g, (s) => ' '.repeat(s.length));
     }
-    const clean = withoutVarAndUrlKeepingLength(value);
+    const clean = stripVars(value);
     for (const word of clean.matchAll(/(?<![\w.#-])[A-Za-z][A-Za-z-]*(?![\w(-])/g)) {
       const index = valueStart + word.index;
       if (namedColors.has(word[0].toLowerCase()) && !inside(index)) found.push({ index, match: word[0] });
@@ -259,25 +317,56 @@ export function findLiteralColors(source) {
     .map((f) => ({ line: lineOf(f.index), match: f.match }));
 }
 
-/** Same as withoutVarAndUrl but replaces the calls with spaces so offsets stay valid. @param {string} text */
-function withoutVarAndUrlKeepingLength(text) {
-  let out = text;
-  for (;;) {
-    const match = /(?<![\w-])(?:var|url)\(/i.exec(out);
-    if (!match) return out;
-    const open = match.index + match[0].length - 1;
-    const end = closing(out, open);
-    const stop = end < 0 ? out.length : end + 1;
-    out = out.slice(0, match.index) + ' '.repeat(stop - match.index) + out.slice(stop);
+/**
+ * Whether a property name written right after `before` starts a declaration: at the start of the text, after
+ * `;`, `{`, `}` or a line break (CSS), as the first thing in a string (a style string), or after a comma inside
+ * braces (a style object). A name in the middle of prose ("Alert color: red") is not a declaration.
+ * @param {string} before
+ */
+function isDeclarationStart(before) {
+  const t = before.replace(/[ \t]+$/, '');
+  if (t === '') return true;
+  const last = t[t.length - 1] ?? '';
+  if (/[{;}\n"'`]/.test(last)) return true;
+  if (last !== ',') return false;
+  // after a comma only inside an open { ... } (an object), never in text
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i -= 1) {
+    if (t[i] === '}') depth += 1;
+    else if (t[i] === '{') {
+      if (depth === 0) return true;
+      depth -= 1;
+    }
   }
+  return false;
 }
 
-/** Paths where literal colors are allowed (posix, relative to the repository root). @param {string} path */
+/** Presentation attributes that take a color. @param {string} name */
+function isPresentationAttribute(name) {
+  const kebab = name.toLowerCase();
+  return /(^|-)color$/.test(kebab) || kebab === 'fill' || kebab === 'stroke' || kebab === 'bgcolor';
+}
+
+/** Whether `before` ends inside an open tag (a `<` with no closing `>` after it). @param {string} before */
+function inOpenTag(before) {
+  const lt = before.lastIndexOf('<');
+  return lt >= 0 && !/(?<!=)>/.test(before.slice(lt));
+}
+/** The only places where literal colors are allowed: exact roots of the tokens package (posix, from the repository root). */
+const allowedRoots = ['packages/tokens/src/tokens', 'packages/tokens/dist', 'packages/tokens/lint/fixtures', 'packages/tokens/test'];
+
+/**
+ * Whether a path (posix or windows separators, relative to the repository root) is under an allowed root.
+ * The match is on whole normalized segments: look-alikes (`packages/ui/src/dist/`, `src/tokens-extra/`), other
+ * packages, absolute paths and any `..`, `.` or empty segment are rejected.
+ * @param {string} path
+ */
 export function isAllowedPath(path) {
   const p = path.replace(/\\/g, '/').replace(/^\.\//, '');
-  return /(^|\/)node_modules\//.test(p) || /(^|\/)dist\//.test(p) || /(^|\/)src\/tokens\//.test(p) || /(^|\/)lint\/fixtures\//.test(p) || /(^|\/)test\//.test(p) || /\.test\.[cm]?[jt]sx?$/.test(p);
+  if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return false;
+  if (p.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
+  return allowedRoots.some((root) => p === root || p.startsWith(`${root}/`));
 }
-
 export const lintedExtensions = ['.css', '.ts', '.tsx', '.html'];
 
 /**

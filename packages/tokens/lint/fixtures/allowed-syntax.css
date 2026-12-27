@@ -1,0 +1,5 @@
+.a { background: url(https://example.test/#abcdef); }
+.b { background: url(https://example.test/rgb(1,2,3)/x.png); }
+.c { background: url("https://example.test/a/#fff"); }
+.d { color: var(--token, CanvasText); }
+.e { color: rgb(from var(--c) r g none); }

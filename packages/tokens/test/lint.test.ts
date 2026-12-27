@@ -37,6 +37,20 @@ describe('literal-color lint', () => {
     expect(lines(fixture('flagged.html'))).toEqual([1, 2, 3, 3, 4]);
   });
 
+  it('flags case-insensitive names, multi-line values, TSX expressions, quoted keys, var() fallbacks and none channels', () => {
+    const css = findLiteralColors(fixture('flagged-syntax.css'));
+    expect(css.map((f) => f.line)).toEqual([1, 3, 4, 5, 6, 7]);
+    expect(css.map((f) => f.match)).toEqual(['RED', 'RED', 'RED', 'rgb(none none none)', 'Rgb(0 0 0)', 'color-mix(in srgb, var(--a, #fff), var(--b))']);
+    const tsx = findLiteralColors(fixture('flagged-syntax.tsx'));
+    expect(tsx.map((f) => f.line)).toEqual([1, 2, 3, 4, 5]);
+    expect(tsx.map((f) => f.match)).toEqual(['RED', 'red', 'Tomato', 'navy', 'RED']);
+  });
+
+  it('does not flag URLs (url() and bare http(s) strings) or UI strings that mention a color property', () => {
+    expect(findLiteralColors(fixture('allowed-syntax.css'))).toEqual([]);
+    expect(findLiteralColors(fixture('allowed-syntax.tsx'))).toEqual([]);
+  });
+
   it('allows system colors, currentColor and color-mix of only tokens', () => {
     for (const name of ['allowed.css', 'allowed.tsx', 'allowed.html']) {
       expect(findLiteralColors(fixture(name)), name).toEqual([]);
@@ -77,7 +91,16 @@ describe('literal-color lint', () => {
     expect(isAllowedPath('packages/tokens/src/contrast.ts')).toBe(false);
     expect(isAllowedPath('packages/tokens/src/css/a11y.css')).toBe(false);
     expect(isAllowedPath('packages/ui/src/button.css')).toBe(false);
-    // and the generated css is full of literals, which is why it is allowed
+  });
+
+  it('allowed paths are exact roots of the tokens package: look-alikes, other packages and .. are rejected', () => {
+    for (const path of ['packages/ui/src/dist/Button.css', 'packages/ui/src/test/Button.tsx', 'packages/ui/src/tokens/Button.tsx', 'packages/x/src/tokens/colors.css', 'packages/x/dist/out.css', 'packages/tokens/src/tokens/../../../ui/src/Button.css', 'packages/tokens/dist/../src/css/a11y.css', 'packages/tokens/src/tokens-extra/x.css', 'packages/tokens/distribution/x.css', 'packages/tokens/testing/x.css', 'packages/tokens/lint/fixtures-extra/x.css', 'packages/tokens/browser-fixture/x.css', '/packages/tokens/dist/x.css', 'C:/packages/tokens/dist/x.css', 'packages//tokens/dist/x.css']) {
+      expect(isAllowedPath(path), path).toBe(false);
+    }
+    for (const path of ['./packages/tokens/dist/tokens.css', 'packages\\tokens\\src\\tokens\\x.json', 'packages/tokens/test/forced-colors.test.ts']) expect(isAllowedPath(path), path).toBe(true);
+  });
+
+  it('the generated css is full of literals, which is why dist is allowed', async () => {    // and the generated css is full of literals, which is why it is allowed
     const out = join(tempDir(), 'dist');
     await buildTokens({ srcDir: realSrcDir, outDir: out });
     expect(findLiteralColors(readFileSync(join(out, 'tokens.css'), 'utf8')).length).toBeGreaterThan(10);
@@ -89,14 +112,16 @@ describe('literal-color lint', () => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     };
-    write('packages/x/src/tokens/colors.css', '.a { color: #fff; }\n');
-    write('packages/x/dist/out.css', '.a { color: #fff; }\n');
+    write('packages/tokens/src/tokens/colors.css', '.a { color: #fff; }\n');
+    write('packages/tokens/dist/out.css', '.a { color: #fff; }\n');
+    write('packages/x/dist/out.css', '.a { color: #000; }\n');
     write('packages/x/src/bad.css', '.a {\n  color: #fff;\n}\n');
     write('packages/x/src/bad.tsx', 'export const a = { fill: "red" };\n');
     write('packages/x/src/ok.css', '.a { color: var(--c); }\n');
     write('packages/x/src/readme.md', 'color: #fff\n');
     write('packages/x/node_modules/y/index.css', '.a { color: #fff; }\n');
     expect(lintTree(root, ['packages'])).toEqual([
+      { file: 'packages/x/dist/out.css', line: 1, match: '#000' },
       { file: 'packages/x/src/bad.css', line: 2, match: '#fff' },
       { file: 'packages/x/src/bad.tsx', line: 1, match: 'red' },
     ]);

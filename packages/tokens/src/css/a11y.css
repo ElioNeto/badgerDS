@@ -10,14 +10,27 @@
  *                    denied, limit-reached, done, account-switched). Its focus ring is the on-state ring.
  *   .bds-transition  a transition for elements that are not controls.
  *   .bds-spin        a spinner rotation.
+ *   .bds-focus-room  the SUPPORTED composition for a focusable control: a transparent wrapper that reserves
+ *                    --bds-focus-room (focus offset + focus width) on every side of the control.
  *
  * The focus ring is an OUTLINE, offset by the focus offset: it is never inset (the offset is a gap that
- * exposes the adjacent surface) and a clipping container (overflow: hidden) is the only thing that can cut
- * it, so give a focusable control at least width + offset of room inside any clipping ancestor.
+ * exposes the adjacent surface) and never clippable (author decision, F1). What guarantees "never clippable"
+ * is the supported composition: put the focusable control inside .bds-focus-room. The wrapper is transparent
+ * (so the gap shows the surface behind it) and reserves --bds-focus-room = focus offset + focus width (4px) on
+ * every side, so the outline always falls inside the wrapper's box and a clipping ancestor (overflow: hidden)
+ * cannot cut it. A focusable control OUTSIDE this composition has no such guarantee: an ancestor with
+ * overflow: hidden and less room will clip the ring. The browser tests prove the composition on the five
+ * surfaces with the six state fills, using only this css.
  */
 :root {
   --bds-motion-duration: 150ms;
   --bds-motion-easing: ease;
+  --bds-focus-room: calc(var(--focus-offset) + var(--focus-width));
+}
+
+.bds-focus-room {
+  display: inline-block;
+  padding: var(--bds-focus-room);
 }
 
 .bds-control {

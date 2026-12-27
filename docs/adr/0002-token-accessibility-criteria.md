@@ -48,7 +48,7 @@ protanopia, deuteranopia ou tritanopia.
 ## Resultado
 
 Primeira execução do teste (`packages/tokens/test/color-blind.test.ts`), depois do commit deste ADR: dos 21
-pares x 3 simulações (63 valores), **8 valores ficam abaixo de ΔE00 10**, em 6 pares. Nenhuma cor e nenhum
+pares x 3 simulações (63 valores), **8 medições ficam abaixo de ΔE00 10**, em 5 pares. Nenhuma cor e nenhum
 limite foi alterado.
 
 O par azul e violeta foi verificado primeiro (acento `#0099ff` contra `account-switched` `#a78bfa`):
@@ -76,6 +76,8 @@ não ficar vermelho sem esconder o achado. Valores de ΔE00 (4 casas):
 | denied / limit-reached | tritanopia | 6,2054 |
 | denied / done | deuteranopia | 6,8812 |
 
+São 5 pares distintos e 8 medições: accent/account-switched (protanopia 0,66 e deuteranopia 5,59), running/done (tritanopia 2,92), awaiting-approval/limit-reached (protanopia 5,41, deuteranopia 3,03 e tritanopia 4,71), denied/limit-reached (tritanopia 6,21) e denied/done (deuteranopia 6,88).
+
 As opções que se apresentaram ao autor eram corrigir a cor de algum desses estados (o que reabriria a matriz
 de contraste da Tarefa 14), substituir o limite por outro com fonte, ou aceitar o par como exceção porque ícone e
 rótulo (`agent-state.*`) carregam a distinção. O teste falha se qualquer valor acima mudar, se um par fora da lista
@@ -83,7 +85,7 @@ cair abaixo de 10, ou se um par da lista chegar a 10.
 
 ## Decisão do autor (2026-12-27, final para a F1)
 
-O autor **aceita os 6 pares da lista `known-below-threshold` como exceções documentadas**. Nenhuma cor muda, o
+O autor **aceita os 5 pares / 8 medições da lista `known-below-threshold` como exceções documentadas**. Nenhuma cor muda, o
 limite 10 não muda e a matriz de contraste da Tarefa 14 não é reaberta. O texto acima (hipótese do limite sem
 fonte, resultados da primeira execução e ordem dos commits) permanece como foi escrito; o que mudou é o estado da
 lista, de pendente para aceita.
@@ -95,3 +97,16 @@ Condições registradas:
 2. A fase de componentes (F2) deve **provar que isso foi renderizado**: glifo real distinto, com silhueta
    distinta; rótulo visível; e verificação sob protanopia, deuteranopia e tritanopia simuladas.
 3. Os nomes dos glifos ainda são **placeholders**, pendentes de confirmação do autor.
+
+A formulação anterior "6 pares" foi um erro de contagem; o conjunto aceito é o dos 5 pares / 8 medições listados acima.
+
+## Anel de foco sobre preenchimento de estado: composição suportada (rodada de revisão 1, Tarefa 15)
+
+A decisão do autor da F1 continua: o anel `focus.ring.on-state` (branco, 2px) nunca é interno e nunca é cortável.
+O que sustenta isso é uma composição suportada no CSS empacotado (`dist/a11y.css`): o controle focável fica dentro
+de `.bds-focus-room`, um invólucro transparente que reserva `--bds-focus-room` (deslocamento do foco + largura do
+foco, 4px) em todos os lados. O vão mostra a superfície atrás do invólucro e o contorno cai dentro da caixa do
+invólucro, então um ancestral com `overflow: hidden` não o corta. Fora dessa composição não há garantia. Os testes de
+navegador (`forced-colors.test.ts`) provam a composição nas cinco superfícies com os seis preenchimentos de estado,
+dentro de `overflow: hidden` e sem preenchimento adicionado pela fixture, e mantêm os testes negativos (sem a
+composição e com anel interno).
