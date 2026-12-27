@@ -1,27 +1,24 @@
-// Deterministic manifest of a dist directory: one line per file, "<sha256>  <relative posix path>", sorted
-// by path, LF line endings. The sha256 of the manifest is the digest that CI compares across runners.
+// Deterministic manifest of the build outputs: one line per output file, "<sha256>  <name>", sorted
+// by name (exactly the names in OUTPUT_FILES), LF line endings. The sha256 of the manifest is the digest that CI compares across runners.
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OUTPUT_FILES } from './outputs.mjs';
 
-/** @param {string} dir @param {string} [prefix] @returns {string[]} relative posix paths */
-function listFiles(dir, prefix = '') {
-  return readdirSync(dir)
-    .flatMap((name) => {
-      const full = join(dir, name);
-      const relative = prefix ? posix.join(prefix, name) : name;
-      return statSync(full).isDirectory() ? listFiles(full, relative) : [relative];
-    })
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/** @param {string} dir */
+/**
+ * One line per OUTPUT file, by name: the manifest covers exactly the names in OUTPUT_FILES and never walks the
+ * directory, so a sidecar (an editor swap file, a stale file) cannot enter it. A missing output is an error.
+ * @param {string} dir
+ */
 export function distManifest(dir) {
-  const lines = listFiles(dir).map((file) => `${createHash('sha256').update(readFileSync(join(dir, file))).digest('hex')}  ${file}`);
+  const lines = [...OUTPUT_FILES].sort().map((file) => {
+    const path = join(dir, file);
+    if (!existsSync(path)) throw new Error(`manifest: output "${file}" is missing from ${dir}`);
+    return `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${file}`;
+  });
   return `${lines.join('\n')}\n`;
 }
-
 /** sha256 of the manifest. @param {string} dir */
 export function distDigest(dir) {
   return createHash('sha256').update(distManifest(dir)).digest('hex');

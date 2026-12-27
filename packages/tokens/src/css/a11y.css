@@ -1,0 +1,136 @@
+/*
+ * Focus, motion and forced-colors support of badgerDS. Load after tokens.css: every color comes from a
+ * token (var(--token)) or from a system color; there are no color literals here (the literal-color lint
+ * covers this file).
+ *
+ * Classes
+ *   .bds-control     a control: a border from the control-border token and color transitions.
+ *   .bds-focus       draws the focus ring on :focus-visible, with the focus tokens.
+ *   .bds-state-fill  a control filled with a state color, set by data-state (running, awaiting-approval,
+ *                    denied, limit-reached, done, account-switched). Its focus ring is the on-state ring.
+ *   .bds-transition  a transition for elements that are not controls.
+ *   .bds-spin        a spinner rotation.
+ *   .bds-focus-room  the SUPPORTED composition for a focusable control: a transparent wrapper that reserves
+ *                    --bds-focus-room (focus offset + focus width) on every side of the control.
+ *
+ * The focus ring is an OUTLINE, offset by the focus offset: it is never inset (the offset is a gap that
+ * exposes the adjacent surface) and never clippable (author decision, F1).
+ *
+ * SUPPORTED CONTRACT (exactly this, nothing more): put the focusable control inside `.bds-focus-room`.
+ *   - The wrapper is transparent, so the gap shows the surface behind it, and it reserves
+ *     --bds-focus-room = focus offset + focus width (4px) as its OWN padding on every side, so the outline always
+ *     falls inside the wrapper's box.
+ *   - The wrapper is the unit that must not be clipped. A clipping ancestor (overflow: hidden) must be at least as
+ *     large as the wrapper (for an 80px control: 88px). An ancestor smaller than the wrapper clips the ring and the
+ *     gap, and no class here can prevent that.
+ *   - A focusable control OUTSIDE this composition has no guarantee.
+ * The browser tests prove the composition on the five surfaces with the six state fills, using only this css, with
+ * a host exactly the size of the wrapper, and detect a host 2px smaller, a control without the wrapper, and an
+ * inset ring. */
+:root {
+  --bds-motion-duration: 150ms;
+  --bds-motion-easing: ease;
+  --bds-focus-room: calc(var(--focus-offset) + var(--focus-width));
+}
+
+.bds-focus-room {
+  display: inline-block;
+  padding: var(--bds-focus-room);
+}
+
+.bds-control {
+  border: var(--stroke-1) solid var(--input-border);
+  transition: border-color var(--bds-motion-duration) var(--bds-motion-easing), background-color var(--bds-motion-duration) var(--bds-motion-easing);
+}
+
+.bds-transition {
+  transition: opacity var(--bds-motion-duration) var(--bds-motion-easing), transform var(--bds-motion-duration) var(--bds-motion-easing);
+}
+
+.bds-spin {
+  animation: bds-spin 1s linear infinite;
+}
+
+@keyframes bds-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bds-focus:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring-on-surface);
+  outline-offset: var(--focus-offset);
+}
+
+.bds-state-fill {
+  background-color: var(--bds-state-color, var(--color-state-running));
+  border-color: transparent;
+  color: var(--color-text-on-state);
+}
+
+.bds-state-fill[data-state="running"] {
+  --bds-state-color: var(--color-state-running);
+}
+
+.bds-state-fill[data-state="awaiting-approval"] {
+  --bds-state-color: var(--color-state-awaiting-approval);
+}
+
+.bds-state-fill[data-state="denied"] {
+  --bds-state-color: var(--color-state-denied);
+}
+
+.bds-state-fill[data-state="limit-reached"] {
+  --bds-state-color: var(--color-state-limit-reached);
+}
+
+.bds-state-fill[data-state="done"] {
+  --bds-state-color: var(--color-state-done);
+}
+
+.bds-state-fill[data-state="account-switched"] {
+  --bds-state-color: var(--color-state-account-switched);
+}
+
+/* The ring on a state fill is never the accent: it is the on-state ring, across the offset gap. */
+.bds-focus.bds-state-fill:focus-visible {
+  outline-color: var(--focus-ring-on-state);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --bds-motion-duration: 0s;
+  }
+
+  .bds-control,
+  .bds-transition,
+  .bds-state-fill,
+  .bds-focus {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+
+  .bds-spin {
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  /* The browser replaces colors with the system palette and drops background fills, so the ring and the
+     boundaries are drawn with system colors and never depend on a token color. */
+  .bds-focus:focus-visible,
+  .bds-focus.bds-state-fill:focus-visible {
+    outline: var(--focus-width) solid Highlight;
+    outline-offset: var(--focus-offset);
+  }
+
+  .bds-control {
+    border-color: ButtonBorder;
+  }
+
+  /* A state fill is not painted in forced colors: keep the control's boundary. Color is never the only
+     signal of a state (icon and label ids are in agent-state.*). */
+  .bds-state-fill {
+    border: var(--stroke-1) solid CanvasText;
+  }
+}

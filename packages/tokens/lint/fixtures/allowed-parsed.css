@@ -1,0 +1,7 @@
+@property --x { syntax: '<color>'; inherits: false; initial-value: CanvasText; }
+.a { background: url(data:image/gif;base64,AAA==#abc); }
+.b { color: rgb(from var(--c, CanvasText) r g b); }
+.c { grid-template-areas: "red blue"; animation-name: red; }
+@media (prefers-color-scheme: dark) { .d { color: var(--x); } }
+.e { content: "color: red"; }
+#add .red, #bad { top: 0; }

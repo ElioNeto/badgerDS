@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "scripts/**/*.mjs", "style-dictionary.config.mjs", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.mjs", "lint/*.mjs", "browser-fixture/*.mjs", "style-dictionary.config.mjs", "test/**/*.ts"]
 }

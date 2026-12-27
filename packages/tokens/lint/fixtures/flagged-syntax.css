@@ -1,0 +1,7 @@
+.a { COLOR: RED; }
+.b { background: linear-gradient(to right,
+  RED, var(--x)); }
+.c { color: var(--token, RED); }
+.d { color: rgb(none none none); }
+.e { COLOR: Rgb(0 0 0); }
+.f { background: color-mix(in srgb, var(--a, #fff), var(--b)); }

@@ -1,0 +1,110 @@
+# ADR-0002: critérios de acessibilidade dos tokens (daltonismo)
+
+Status: pré-registrado em 2026-12-27 (Tarefa 15, F1), antes de o teste de daltonismo rodar uma única vez.
+Os valores medidos e o resultado só entram nas seções "Resultado" e "Exceções" depois da primeira execução.
+Nada nas seções de critério e método é decisão do autor: o limite abaixo é uma proposta do implementador.
+Atualização de 2026-12-27: o autor decidiu sobre as exceções (seção "Decisão do autor", no fim).
+
+## Critério
+
+As cores de estado do agente (`color.state.*`: running, awaiting-approval, denied, limit-reached, done,
+account-switched) e o acento (`color.accent.default`) devem continuar distinguíveis entre si para quem tem
+protanopia, deuteranopia ou tritanopia.
+
+- **Conjunto de pares:** as 7 cores (6 estados e o acento), todos os pares não ordenados: 21 pares.
+  O par azul e violeta (`color.accent.default` `#0099ff` contra `color.state.account-switched` `#a78bfa`)
+  é verificado e relatado primeiro; depois os pares entre estados.
+- **Medida:** distância CIEDE2000 (ΔE00) entre as duas cores já simuladas, em cada uma das três simulações.
+- **Limite mínimo proposto: ΔE00 >= 10.** É uma hipótese inicial **sem fonte**: não foi derivada de norma
+  nem de estudo citado. Serve para tornar o critério reproduzível e falsificável; o autor pode substituí-lo
+  por outro valor com fonte. O implementador não o afrouxa para fazer um par passar.
+- **Limite do critério:** a distinção por cor não é o único sinal. Cada estado tem ícone e rótulo próprios
+  (`agent-state.*`, teste da Tarefa 14); o critério mede só a parte de cor, e um par abaixo do limite não
+  quebra WCAG 1.4.1 por si, mas perde a redundância de cor.
+
+## Método de simulação
+
+- Matrizes de Machado, Oliveira e Fernandes, "A Physiologically-based Model for Simulation of Color Vision
+  Deficiency", IEEE Transactions on Visualization and Computer Graphics 15(6), 2009, severidade 1.0, uma
+  matriz 3x3 por tipo de deficiência (protanopia, deuteranopia, tritanopia).
+- Aplicadas em **RGB linear** (sRGB decodificado com a função de transferência inversa do sRGB), com o
+  resultado limitado a [0, 1], e depois recodificado para sRGB.
+- A distância é calculada em CIELAB (D65, `#rrggbb` -> XYZ -> Lab) com CIEDE2000 (Sharma, Wu e Dalal, 2005,
+  com os pares de teste publicados nesse artigo conferidos no teste).
+- A visão normal (sem simulação) entra no relatório só como informação, sem limite.
+
+## Como ler o resultado
+
+1. Todo par e simulação com ΔE00 >= 10: conforme.
+2. Par abaixo do limite em qualquer simulação: **não** se muda a cor nem o limite. O par e o valor vão ao
+   autor como decisão. Enquanto a decisão não chega, o par entra na lista `known-below-threshold` abaixo,
+   com o valor medido, e o teste:
+   - falha se o valor de um par listado mudar (tolerância de 0,01 de ΔE00);
+   - falha se um par que não está na lista cair abaixo do limite;
+   - falha se um par listado subir ao limite ou acima (lista obsoleta).
+3. A lista não é uma aceitação por si: a entrada nasceu marcada "pendente de decisão do autor". Em 2026-12-27 o
+   autor a converteu em exceção aceita (seção "Decisão do autor").
+
+## Resultado
+
+Primeira execução do teste (`packages/tokens/test/color-blind.test.ts`), depois do commit deste ADR: dos 21
+pares x 3 simulações (63 valores), **8 medições ficam abaixo de ΔE00 10**, em 5 pares. Nenhuma cor e nenhum
+limite foi alterado.
+
+O par azul e violeta foi verificado primeiro (acento `#0099ff` contra `account-switched` `#a78bfa`):
+visão normal 23,59; protanopia **0,66**; deuteranopia **5,59**; tritanopia 21,18. Sob protanopia os dois ficam
+praticamente iguais. A tabela completa de distâncias (visão normal e as três simulações, 21 pares) está no
+relatório da Tarefa 15; o teste só a imprime com a variável de ambiente `COLORBLIND_TABLE=1` (por padrão não imprime nada).
+
+Margens estreitas, ainda acima do limite: awaiting-approval/denied em tritanopia (10,87), denied/limit-reached
+em deuteranopia (10,96) e limit-reached/done em deuteranopia (10,54).
+
+## Exceções (known-below-threshold)
+
+**Aceitas pelo autor em 2026-12-27, com as condições da seção "Decisão do autor"** (antes disso estavam
+pendentes de decisão). São os pares que a primeira execução mostrou abaixo do limite, listados para o teste
+não ficar vermelho sem esconder o achado. Valores de ΔE00 (4 casas):
+
+| Par | Simulação | ΔE00 |
+| --- | --- | --- |
+| accent / account-switched | protanopia | 0,6561 |
+| accent / account-switched | deuteranopia | 5,5946 |
+| running / done | tritanopia | 2,9225 |
+| awaiting-approval / limit-reached | protanopia | 5,4123 |
+| awaiting-approval / limit-reached | deuteranopia | 3,0262 |
+| awaiting-approval / limit-reached | tritanopia | 4,7059 |
+| denied / limit-reached | tritanopia | 6,2054 |
+| denied / done | deuteranopia | 6,8812 |
+
+São 5 pares distintos e 8 medições: accent/account-switched (protanopia 0,66 e deuteranopia 5,59), running/done (tritanopia 2,92), awaiting-approval/limit-reached (protanopia 5,41, deuteranopia 3,03 e tritanopia 4,71), denied/limit-reached (tritanopia 6,21) e denied/done (deuteranopia 6,88).
+
+As opções que se apresentaram ao autor eram corrigir a cor de algum desses estados (o que reabriria a matriz
+de contraste da Tarefa 14), substituir o limite por outro com fonte, ou aceitar o par como exceção porque ícone e
+rótulo (`agent-state.*`) carregam a distinção. O teste falha se qualquer valor acima mudar, se um par fora da lista
+cair abaixo de 10, ou se um par da lista chegar a 10.
+
+## Decisão do autor (2026-12-27, final para a F1)
+
+O autor **aceita os 5 pares / 8 medições da lista `known-below-threshold` como exceções documentadas**. Nenhuma cor muda, o
+limite 10 não muda e a matriz de contraste da Tarefa 14 não é reaberta. O texto acima (hipótese do limite sem
+fonte, resultados da primeira execução e ordem dos commits) permanece como foi escrito; o que mudou é o estado da
+lista, de pendente para aceita.
+
+Condições registradas:
+
+1. A distinção entre estados depende do **ícone e do rótulo próprios de cada estado** (`agent-state.*`), pois a
+   cor não é o único meio (WCAG 1.4.1).
+2. A fase de componentes (F2) deve **provar que isso foi renderizado**: glifo real distinto, com silhueta
+   distinta; rótulo visível; e verificação sob protanopia, deuteranopia e tritanopia simuladas.
+3. Os nomes dos glifos ainda são **placeholders**, pendentes de confirmação do autor.
+
+A formulação anterior "6 pares" foi um erro de contagem; o conjunto aceito é o dos 5 pares / 8 medições listados acima.
+
+## Anel de foco sobre preenchimento de estado: composição suportada (rodada de revisão 1, Tarefa 15)
+
+A decisão do autor da F1 continua: o anel `focus.ring.on-state` (branco, 2px) nunca é interno e nunca é cortável.
+O que sustenta isso é uma composição suportada no CSS empacotado (`dist/a11y.css`): o controle focável fica dentro
+de `.bds-focus-room`, um invólucro transparente que reserva `--bds-focus-room` (deslocamento do foco + largura do
+foco, 4px) em todos os lados. O vão mostra a superfície atrás do invólucro e o contorno cai dentro da caixa do
+invólucro. O contrato suportado é exatamente este: o invólucro é a unidade que não pode ser cortada e o espaço reservado é o próprio preenchimento (padding) dele; um ancestral com `overflow: hidden` precisa ser pelo menos do tamanho do invólucro (para um controle de 80px, 88px). Um ancestral menor que o invólucro corta o anel e o vão, e nada no CSS impede isso. Fora dessa composição não há garantia. Os testes de
+navegador (`forced-colors.test.ts`) provam a composição nas cinco superfícies com os seis preenchimentos de estado, sem preenchimento adicionado pela fixture, com um hospedeiro cortante exatamente do tamanho do invólucro (88 x 40), e detectam, com o mesmo predicado, um hospedeiro 2px menor, o controle sem o invólucro e o anel interno.

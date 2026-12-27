@@ -20,14 +20,14 @@
 //   - a token named like an Object.prototype member (toString, ...) cannot be kept by Style Dictionary;
 //   - the default theme is a fixed concept: the selector rule accepts any default theme name, but `dark` is the
 //     default of this package, and nothing else is tested or supported as one.
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import StyleDictionary from 'style-dictionary';
 import { createConfig, defaultThemes, layers, registerHooks, toPosix, valueTransforms } from '../../style-dictionary.config.mjs';
 import { parseTokenJson } from '../json-duplicates.mjs';
 import { isValidIdentifier, pascalName } from '../naming.mjs';
 import { verifyOutputs } from '../oracle.mjs';
-import { OUTPUT_FILES } from '../outputs.mjs';
+import { A11Y_SOURCE, OUTPUT_FILES } from '../outputs.mjs';
 import { assertProfileSet, forEachToken, mergeEffective } from '../profile.mjs';
 import { resolveTree, withInheritedTypes } from '../resolve.mjs';
 import { validateTokenDocument } from '../validate.mjs';
@@ -62,6 +62,53 @@ function deepEqual(a, b) {
 }
 
 /**
+ * A reused output directory may hold a file from an older build (a stale `a11y.css`, a renamed output): the
+ * writer only overwrites the names it publishes, so such a file would enter the manifest and the digest. The
+ * build therefore refuses an outDir that holds anything but the published names, before doing any work.
+ * An outDir that does not exist yet, or is empty, is fine.
+ * @param {string} target resolved output directory
+ */
+function assertCleanOutDir(target) {
+  /** @type {string[]} */
+  let entries;
+  try {
+    entries = readdirSync(target);
+  } catch (error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+    if (code === 'ENOENT') return;
+    throw new Error(`buildTokens: outDir "${target}" cannot be used as an output directory (${code ?? 'unreadable'})`);
+  }
+  const stale = entries.filter((name) => !OUTPUT_FILES.includes(name)).sort();
+  if (stale.length > 0) {
+    throw new Error(`buildTokens: outDir "${target}" contains files that are not build outputs: ${stale.join(', ')} (only ${OUTPUT_FILES.join(', ')} may be there); remove them or build into an empty directory`);
+  }
+  // An entry with an output name must be ABSENT or a regular file: lstat, so a symlink or junction is seen as one
+  // and not followed. A directory or a link there would make the last write fail after the others succeeded
+  // (a partial output), or write through the link, so it is refused before anything is written.
+  /** @type {string[]} */
+  const wrong = [];
+  for (const name of entries.sort()) {
+    const info = lstatSync(join(target, name));
+    if (info.isSymbolicLink()) wrong.push(`${name} (a symbolic link or junction)`);
+    else if (!info.isFile()) wrong.push(`${name} (${info.isDirectory() ? 'a directory' : 'not a regular file'})`);
+  }
+  if (wrong.length > 0) {
+    throw new Error(`buildTokens: outDir "${target}" holds entries with an output name that are not a regular file: ${wrong.join(', ')}; remove them or build into an empty directory`);
+  }
+}
+
+/**
+ * The directory must hold nothing beyond the output names. Checked again just before the first write and right
+ * after the last one: a sidecar (an editor swap file, a watcher) that appears while the build runs fails the
+ * build, closed and naming the file, instead of being published or hashed.
+ * @param {string} target
+ */
+function assertOnlyOutputs(target) {
+  const extra = readdirSync(target).filter((name) => !OUTPUT_FILES.includes(name)).sort();
+  if (extra.length > 0) throw new Error(`buildTokens: outDir "${target}" contains files that are not build outputs: ${extra.join(', ')} (they appeared while the build ran); remove them`);
+}
+
+/**
  * @param {{ srcDir: string; outDir: string; themes?: Theme[] }} options
  * @param {{ afterValidation?: () => void | Promise<void>; afterFormat?: (files: Record<string, string>) => void | Promise<void> }} [hooks]
  *   test hooks: `afterValidation` runs between the gate and Style Dictionary and cannot change what is formatted;
@@ -70,6 +117,7 @@ function deepEqual(a, b) {
  */
 export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks = {}) {
   const target = resolve(outDir);
+  assertCleanOutDir(target);
   registerHooks();
   // Captured before anything else can run: the theme list and the value transforms.
   /** @type {Theme[]} */
@@ -240,6 +288,8 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
     }
   }
   files['tokens.css'] = `${header}\n${cssParts.join('\n\n')}`;
+  // The packaged focus, reduced-motion and forced-colors css: static, it only references token names.
+  files['a11y.css'] = `${header}\n${readFileSync(A11Y_SOURCE, 'utf8')}`;
   for (const name of Object.keys(files)) files[name] = lf(/** @type {string} */ (files[name]));
 
   await hooks.afterFormat?.(files);
@@ -254,5 +304,7 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
 
   // Only the fixed output names are written.
   mkdirSync(target, { recursive: true });
+  assertOnlyOutputs(target);
   for (const name of OUTPUT_FILES) writeFileSync(join(target, name), /** @type {string} */ (files[name]));
+  assertOnlyOutputs(target);
 }

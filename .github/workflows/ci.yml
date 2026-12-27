@@ -10,6 +10,10 @@ name: ci
 # lint, typecheck, test
 #   Veem: a arvore do merge de teste do PR (refs/pull/N/merge), do merge group e do push em main.
 #   Nao veem: historico de commits; comportamento fora do que os testes cobrem.
+# lint (scripts/lint.mjs) tambem roda a regra de cor literal (packages/tokens/lint/no-literal-color.mjs)
+#   Ve: CSS, TS, TSX e HTML de packages/ fora dos caminhos permitidos (fontes de tokens, dist/, fixtures, testes);
+#   cor literal (hex, rgb, hsl, color-mix com literal, nome de cor) falha o job.
+#   Nao ve: spike/ (prototipo congelado); cor montada em tempo de execucao.
 # audit (pnpm audit), osv (OSV-Scanner), licenses (allowlist)
 #   Veem: o lockfile e as dependencias instaladas no mesmo objeto acima (PR, merge, promovido).
 #   Nao veem: vulnerabilidade ainda nao publicada na base; dependencia fora do lockfile; codigo proprio.
@@ -34,7 +38,7 @@ name: ci
 #   dos quatro listados. Nao entra no `pnpm test` local: roda so aqui e por `pnpm test:visual` (que delega ao conteiner).
 # tokens, tokens-compare (build de packages/tokens em ubuntu-24.04 e windows-2025, comparacao do digest de dist/)
 #   Veem: o build do pacote de tokens a partir do objeto acima, nos dois sistemas, e o sha256 do manifesto de
-#   dist/ (sha256 de cada arquivo, ordenado por caminho, fins de linha LF). Cada leg envia o manifesto como
+#   dist/ (sha256 de cada arquivo de saida, so os nomes de OUTPUT_FILES e nao uma varredura do diretorio, ordenado por nome, fins de linha LF). Cada leg envia o manifesto como
 #   artefato; tokens-compare roda sempre (always) e falha se uma perna da matriz nao teve sucesso, se falta
 #   um artefato ou se os dois manifestos diferirem em um byte.
 #   Nao veem: macOS; a correcao dos valores (contraste: Tarefa 14); consumo dos tokens por componentes.

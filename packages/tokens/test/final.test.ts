@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
+import { OUTPUT_FILES } from '../scripts/outputs.mjs';
 import { buildTokensForTest } from '../scripts/internal/test-hooks.mjs';
 import { computed, scope } from './cascade';
 import { cleanup, fixtureSrc, readReal, realSrcDir, tempDir } from './fixtures';
@@ -119,9 +120,10 @@ describe('CSS-wide keywords are not token values', () => {
 describe('the package exports map: public entry points only', () => {
   const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { name: string; exports: Record<string, string> };
 
-  it('exposes exactly the build entry, the three dist outputs and package.json', () => {
+  it('exposes exactly the build entry, the four dist outputs and package.json', () => {
     expect(pkg.exports).toEqual({
       './build': './scripts/build.mjs',
+      './dist/a11y.css': './dist/a11y.css',
       './dist/tokens.css': './dist/tokens.css',
       './dist/tokens.json': './dist/tokens.json',
       './dist/tokens.d.ts': './dist/tokens.d.ts',
@@ -174,6 +176,6 @@ describe('the package exports map: public entry points only', () => {
       await buildTokens({ srcDir: realSrcDir, outDir: dir });
     }
     const require = resolverFor(context);
-    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) expect(require.resolve(`@teamcode/badgerds-tokens/dist/${file}`)).toMatch(new RegExp(`dist[\\\\/]${file.replace(/\./g, '\\.')}$`));
+    for (const file of OUTPUT_FILES) expect(require.resolve(`@teamcode/badgerds-tokens/dist/${file}`)).toMatch(new RegExp(`dist[\\\\/]${file.replace(/\./g, '\\.')}$`));
   });
 });

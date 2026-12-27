@@ -3,15 +3,17 @@
 // must exist (resolve.mjs, no Style Dictionary):
 //   - tokens.css:  the exact text, parsed first with a strict whole-file grammar;
 //   - tokens.json: the exact text (default theme);
-//   - tokens.d.ts: the exact text (default theme).
+//   - tokens.d.ts: the exact text (default theme);
+//   - a11y.css:    the exact text of src/css/a11y.css behind the header, LF only.
 // Anything else fails the build naming the file, the line, and the theme and token when they are known:
 // a different value, a missing or extra line, a second rule, a tab, "!important", a comment, an extra file.
 // Then the CSS cascade is computed from the strictly parsed structure, for every theme alone and for every
 // pair of nested themes in both orders, and the COMPLETE set of custom properties computed on the inner
 // element must equal the token set of the inner theme: nothing missing, nothing extra, nothing leaking.
+import { readFileSync } from 'node:fs';
 import { cssName, isValidIdentifier, pascalName } from './naming.mjs';
 import { CSS_WIDE_KEYWORDS } from './resolve.mjs';
-import { CSS_HEADER, DTS_HEADER, OUTPUT_FILES } from './outputs.mjs';
+import { A11Y_SOURCE, CSS_HEADER, DTS_HEADER, OUTPUT_FILES } from './outputs.mjs';
 
 /**
  * @typedef {{ type: string | undefined; value: string; alias: string | undefined; description: string | undefined }} Resolved
@@ -128,6 +130,24 @@ function expectedDts(theme, order) {
 function assertTextShape(file, text) {
   if (text.includes('\r')) fail(`${file} contains a carriage return; only LF line endings are allowed`);
   if (!text.endsWith('\n') || text.endsWith('\n\n')) fail(`${file} must end with exactly one newline`);
+}
+
+/**
+ * The expected text of a11y.css, computed here and read from the source file itself (not from what the pipeline
+ * read): the header line, one empty line, then the source with LF line endings (CRLF and lone CR converted) and
+ * exactly one final newline. The oracle's own normalization; any other text for the file fails the build.
+ * @returns {Line[]}
+ */
+function expectedA11y() {
+  /** @type {string} */
+  let source;
+  try {
+    source = readFileSync(A11Y_SOURCE, 'utf8');
+  } catch {
+    return fail('the source of a11y.css (src/css/a11y.css) cannot be read');
+  }
+  const body = source.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  return [CSS_HEADER, '', ...body.split('\n'), ''].map((text) => ({ text, theme: null, token: null }));
 }
 
 /**
@@ -295,6 +315,9 @@ export function verifyOutputs({ themes, layerOf, order, files }) {
   // tokens.json and tokens.d.ts: the exact text
   compareText('tokens.json', expectedJson(defaultTheme, order), /** @type {string} */ (files['tokens.json']));
   compareText('tokens.d.ts', expectedDts(defaultTheme, order), /** @type {string} */ (files['tokens.d.ts']));
+
+  // a11y.css: the exact text of its source file behind the header
+  compareText('a11y.css', expectedA11y(), /** @type {string} */ (files['a11y.css']));
 
   // the cascade: for the complete computed set of an element of theme I, whatever its ancestors are
   const primitives = scopes[0];

@@ -1,0 +1,16 @@
+.a { color: #fff; }
+.b { background: #1f1f1f; }
+.c { border-color: rgb(0 0 0); }
+.d { color: rgba(255, 255, 255, 0.1); }
+.e { color: hsl(120 40% 50%); }
+.f { color: hsla(120, 40%, 50%, 0.5); }
+.g { background: color-mix(in srgb, #fff 50%, #000); }
+.h { color: red; }
+.i { outline: 2px solid tomato; }
+.j { background: linear-gradient(to right, blue, var(--x)); }
+.k { color: rgb(0 0 0 / var(--alpha)); }
+.l { background: color-mix(in srgb, var(--a), red); }
+.m { fill: RebeccaPurple; }
+.n { color: #ffffff80; }
+.o { --bds-local: oklch(0.7 0.1 250); }
+.p { border: 1px solid #abc; }
