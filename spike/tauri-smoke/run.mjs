@@ -1,0 +1,335 @@
+// Real WebView2 smoke for the four variants (A React, A Angular, B React, B Angular), Windows only.
+//
+//   node spike/tauri-smoke/run.mjs [--variants a-react,...] [--skip-build] [--skip-compare]
+//
+// 1. builds the variant pages (spike/visual/build-variants.mjs, tarball consumers) unless --skip-build;
+// 2. stages them into spike/tauri-smoke/frontend/<variant> (git-ignored) and compiles the Tauri host
+//    (`cargo build --locked --features custom-protocol`), which embeds them: no network, no remote code;
+// 3. for each variant starts the host with the WebView2 DevTools port on loopback, connects Playwright to
+//    it over CDP (trusted keyboard input, the real WebView2 engine) and checks:
+//      Dialog: Enter on the trigger opens it, focus enters (first element), Esc closes it, focus returns
+//              to the trigger;
+//      Input:  focus, typing "hello" reaches the element value;
+//      Tooltip: Tab to the trigger shows the tooltip.
+// 4. compares the four visual states with the Linux baseline (spike/visual/__screenshots__) and REPORTS the
+//    pixel divergence; it is evidence for the author, not a gate (fonts and rasterizer differ by OS).
+// Exit status: 0 only if every behavior check of every variant passed.
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..', '..');
+const distDir = join(repoRoot, 'spike', 'visual', '.build', 'dist');
+const baselineDir = join(repoRoot, 'spike', 'visual', '__screenshots__');
+const frontendDir = join(here, 'frontend');
+const resultsDir = join(here, '.results');
+const exe = join(here, 'target', 'debug', 'badgerds-tauri-smoke.exe');
+const ALL = ['a-react', 'a-angular', 'b-react', 'b-angular'];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function freePort() {
+  return new Promise((res, rej) => {
+    const srv = createServer();
+    srv.once('error', rej);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => res(port));
+    });
+  });
+}
+
+function sh(label, command, args, cwd) {
+  console.log(`\n--- ${label}: ${command} ${args.join(' ')}`);
+  const r = spawnSync(command, args, { cwd, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`${label} failed (status ${r.status ?? r.error?.message})`);
+}
+
+function capture(command, args, cwd) {
+  const r = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+}
+
+// ---- in-page helpers (evaluated inside the WebView2 page) -----------------------------------------
+
+const PAGE_HELPERS = `
+(() => {
+  const deepAll = (sel, root = document) => {
+    const out = [...root.querySelectorAll(sel)];
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot) out.push(...deepAll(sel, el.shadowRoot));
+    return out;
+  };
+  const shown = (sel) => deepAll(sel).some((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+  const activeId = () => {
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    return (a && a.id) || null;
+  };
+  window.__smoke = { deepAll, shown, activeId };
+})();
+`;
+
+async function mountFixture(page, mode, fixture) {
+  await page.evaluate(
+    async ({ mode, fixture }) => {
+      if (window.__smokeUnmount) await window.__smokeUnmount();
+      const container = document.createElement('div');
+      container.id = 'smoke-root';
+      container.style.cssText = 'position:fixed;inset:0;padding:24px;box-sizing:border-box;background:#1f1f1f';
+      document.body.append(container);
+      const mounted = await window.__badger.mount({ mode, fixture }, container);
+      window.__smokeUnmount = async () => {
+        await mounted.unmount();
+        container.remove();
+      };
+    },
+    { mode, fixture },
+  );
+}
+
+const focusId = (page, id) => page.evaluate((i) => document.getElementById(i).focus(), id);
+const activeId = (page) => page.evaluate(() => window.__smoke.activeId());
+const poll = (page, selector, wanted) =>
+  page.waitForFunction(({ selector, wanted }) => window.__smoke.shown(selector) === wanted, { selector, wanted }, { timeout: 5000 });
+
+async function shot(page, variant, state) {
+  const dir = join(resultsDir, variant);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${state}.png`);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(() => r()));
+  });
+  await page.locator('#smoke-root').screenshot({ path: file, scale: 'css', animations: 'disabled', caret: 'hide' });
+  return file;
+}
+
+// ---- one variant ----------------------------------------------------------------------------------
+
+async function runVariant(variant) {
+  const mode = variant.endsWith('angular') ? 'angular-reactive' : 'react-uncontrolled';
+  const checks = [];
+  const shots = {};
+  const check = async (name, fn) => {
+    try {
+      const detail = await fn();
+      checks.push({ name, pass: true, ...(detail ? { detail } : {}) });
+    } catch (e) {
+      checks.push({ name, pass: false, error: String(e?.message ?? e).split('\n')[0] });
+    }
+  };
+
+  const port = await freePort();
+  const child = spawn(exe, [variant], {
+    cwd: here,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+  });
+  let hostLog = '';
+  child.stdout.on('data', (d) => (hostLog += d));
+  child.stderr.on('data', (d) => (hostLog += d));
+  let browser;
+  let runtime = null;
+  try {
+    const deadline = Date.now() + 30000;
+    let version = null;
+    while (Date.now() < deadline && child.exitCode === null) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`);
+        if (res.ok) {
+          version = await res.json();
+          break;
+        }
+      } catch {
+        /* not up yet */
+      }
+      await sleep(250);
+    }
+    if (!version) throw new Error(`WebView2 DevTools port did not come up (host exit ${child.exitCode}); host log: ${hostLog.slice(0, 400)}`);
+    runtime = version.Browser;
+
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const context = browser.contexts()[0];
+    let page = context.pages().find((p) => p.url().includes(`/${variant}/`));
+    for (let i = 0; !page && i < 40; i++) {
+      await sleep(250);
+      page = context.pages().find((p) => p.url().includes(`/${variant}/`));
+    }
+    if (!page) throw new Error('the variant page did not open in the WebView2 window');
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e.message)));
+    await page.waitForFunction(() => Boolean(window.__badger), null, { timeout: 15000 });
+    await page.evaluate(PAGE_HELPERS);
+    const pageInfo = await page.evaluate(() => ({ url: location.href, ua: navigator.userAgent, dpr: window.devicePixelRatio, w: innerWidth, h: innerHeight }));
+
+    // Dialog: open, focus enters, Esc closes, focus returns to the trigger
+    await mountFixture(page, mode, 'dialog');
+    await check('dialog: closed before open', async () => {
+      if (await page.evaluate(() => window.__smoke.shown('[role="dialog"], dialog[open]'))) throw new Error('dialog visible before open');
+    });
+    await focusId(page, 'dialog-trigger');
+    await page.keyboard.press('Enter');
+    await check('dialog: Enter on the trigger opens it', () => poll(page, '[role="dialog"], dialog[open]', true));
+    await check('dialog: focus enters (first element)', async () => {
+      const id = await activeId(page);
+      if (id !== 'dialog-first') throw new Error(`active element is ${id}`);
+    });
+    shots['dialog-open'] = await shot(page, variant, 'dialog-open');
+    await page.keyboard.press('Escape');
+    await check('dialog: Esc closes it', () => poll(page, '[role="dialog"], dialog[open]', false));
+    await check('dialog: focus returns to the trigger', async () => {
+      const id = await activeId(page);
+      if (id !== 'dialog-trigger') throw new Error(`active element is ${id}`);
+    });
+
+    // Input: focus, typing, invalid state
+    await mountFixture(page, mode, 'form');
+    await focusId(page, 'field');
+    shots['input-focused'] = await shot(page, variant, 'input-focused');
+    await check('input: receives text', async () => {
+      await page.keyboard.type('hello');
+      const value = await page.evaluate(() => document.getElementById('field').value);
+      if (value !== 'hello') throw new Error(`value is ${JSON.stringify(value)}`);
+    });
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('Backspace');
+    await page.evaluate(() => document.getElementById('field').blur());
+    shots['input-invalid'] = await shot(page, variant, 'input-invalid');
+
+    // Tooltip: keyboard focus
+    await mountFixture(page, mode, 'tooltip');
+    await focusId(page, 'tooltip-before');
+    await page.keyboard.press('Tab');
+    await check('tooltip: appears on keyboard focus', async () => {
+      await poll(page, '[role="tooltip"]', true);
+      const id = await activeId(page);
+      if (id !== 'tooltip-trigger') throw new Error(`active element is ${id}`);
+    });
+    shots['tooltip-visible'] = await shot(page, variant, 'tooltip-visible');
+
+    if (errors.length) checks.push({ name: 'page: no uncaught error', pass: false, error: errors[0] });
+    else checks.push({ name: 'page: no uncaught error', pass: true });
+    return { variant, runtime, pageInfo, checks, shots };
+  } catch (e) {
+    checks.push({ name: 'setup', pass: false, error: String(e?.message ?? e).split('\n')[0] });
+    return { variant, runtime, checks, shots };
+  } finally {
+    try {
+      await browser?.close();
+    } catch {
+      /* the host is killed below */
+    }
+    if (child.pid && child.exitCode === null) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+}
+
+// ---- pixel comparison with the Linux baseline, done by a headless Chromium canvas -----------------
+
+async function compareWithBaseline(results) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const r of results) {
+      r.divergence = {};
+      for (const [state, file] of Object.entries(r.shots)) {
+        const baseline = join(baselineDir, r.variant, `${state}-chromium-linux.png`);
+        if (!existsSync(baseline) || !existsSync(file)) {
+          r.divergence[state] = { error: 'missing image' };
+          continue;
+        }
+        const a = readFileSync(baseline).toString('base64');
+        const b = readFileSync(file).toString('base64');
+        r.divergence[state] = await page.evaluate(
+          async ({ a, b }) => {
+            const load = (b64) =>
+              new Promise((res, rej) => {
+                const img = new Image();
+                img.onload = () => res(img);
+                img.onerror = () => rej(new Error('decode failed'));
+                img.src = `data:image/png;base64,${b64}`;
+              });
+            const [ia, ib] = await Promise.all([load(a), load(b)]);
+            const sizes = { baseline: `${ia.width}x${ia.height}`, webview2: `${ib.width}x${ib.height}` };
+            if (ia.width !== ib.width || ia.height !== ib.height) return { sizes, sizeMismatch: true };
+            const px = (img) => {
+              const c = document.createElement('canvas');
+              c.width = img.width;
+              c.height = img.height;
+              const g = c.getContext('2d');
+              g.drawImage(img, 0, 0);
+              return g.getImageData(0, 0, img.width, img.height).data;
+            };
+            const da = px(ia);
+            const db = px(ib);
+            let differing = 0;
+            for (let i = 0; i < da.length; i += 4) {
+              if (Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2])) > 16) differing++;
+            }
+            return { sizes, differingPixels: differing, ratio: Number((differing / (da.length / 4)).toFixed(4)) };
+          },
+          { a, b },
+        );
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---- main -----------------------------------------------------------------------------------------
+
+async function main() {
+  if (process.platform !== 'win32') throw new Error('the WebView2 smoke runs on Windows only');
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf('--variants');
+  const variants = at >= 0 ? argv[at + 1].split(',') : ALL;
+  for (const v of variants) if (!ALL.includes(v)) throw new Error(`unknown variant ${v}`);
+
+  if (!argv.includes('--skip-build')) sh('build variants', process.execPath, [join(repoRoot, 'spike', 'visual', 'build-variants.mjs'), '--variants', variants.join(',')], repoRoot);
+  rmSync(frontendDir, { recursive: true, force: true });
+  mkdirSync(frontendDir, { recursive: true });
+  for (const v of variants) {
+    if (!existsSync(join(distDir, v, 'main.js'))) throw new Error(`variant ${v} is not built in ${distDir}`);
+    cpSync(join(distDir, v), join(frontendDir, v), { recursive: true });
+  }
+  sh('compile the Tauri host', 'cargo', ['build', '--locked', '--features', 'custom-protocol'], here);
+  rmSync(resultsDir, { recursive: true, force: true });
+  mkdirSync(resultsDir, { recursive: true });
+
+  const results = [];
+  for (const v of variants) {
+    console.log(`\n=== WebView2 smoke: ${v}`);
+    const r = await runVariant(v);
+    for (const c of r.checks) console.log(`${c.pass ? 'PASS' : 'FAIL'}  ${c.name}${c.error ? `  -> ${c.error}` : ''}`);
+    results.push(r);
+  }
+  if (!argv.includes('--skip-compare')) await compareWithBaseline(results);
+
+  const meta = {
+    date: new Date().toISOString(),
+    rustc: capture('rustc', ['--version']),
+    tauri: (readFileSync(join(here, 'Cargo.lock'), 'utf8').match(/name = "tauri"\nversion = "([^"]+)"/) ?? [])[1],
+    webview2: results.find((r) => r.runtime)?.runtime ?? null,
+  };
+  writeFileSync(join(resultsDir, 'results.json'), `${JSON.stringify({ meta, results }, null, 2)}\n`);
+  console.log(`\n${JSON.stringify(meta)}`);
+  for (const r of results) {
+    console.log(`${r.variant}: ${r.checks.every((c) => c.pass) ? 'PASS' : 'FAIL'} (${r.checks.filter((c) => c.pass).length}/${r.checks.length})`);
+    for (const [state, d] of Object.entries(r.divergence ?? {})) console.log(`  baseline ${state}: ${JSON.stringify(d)}`);
+  }
+  return results.every((r) => r.checks.every((c) => c.pass)) ? 0 : 1;
+}
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e) => {
+    console.error(e);
+    process.exitCode = 1;
+  },
+);

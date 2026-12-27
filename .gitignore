@@ -8,3 +8,5 @@ spike/.tarballs/
 spike/visual/.build/
 target/
 spike/visual/.vitest/
+spike/tauri-smoke/frontend/
+spike/tauri-smoke/.results/

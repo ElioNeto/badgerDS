@@ -1,0 +1,20 @@
+[package]
+name = "badgerds-tauri-smoke"
+version = "0.0.0"
+description = "WebView2 smoke harness for the badgerDS F0 spike. Not published."
+edition = "2021"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+
+[features]
+# Same switch `tauri build` turns on: serve the embedded frontendDist instead of a dev server.
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = 1
