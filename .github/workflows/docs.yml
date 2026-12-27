@@ -2,10 +2,12 @@ name: docs
 
 # Documentation site (VitePress, in site/) and its guarded publication on GitHub Pages.
 #
-# The repository is private, but GitHub Pages publishes publicly. For that reason the deploy
-# job stays OFF until the author clears the opening gate and sets the repository variable
-# PAGES_DEPLOY_ENABLED to "true". Until then nothing is published: pushes and pull requests only
-# run the build job.
+# The repository is public (opened on 2026-12-27, see the ADR section "Evidências externas") and
+# GitHub Pages publishes publicly. For that reason the deploy job stays OFF until the author
+# decides to publish the site and sets the repository variable PAGES_DEPLOY_ENABLED to "true",
+# after the terms scan of the exact artifact. Until then nothing is published: pushes and pull
+# requests only run the build job. The environment "github-pages" does not exist yet: when it is
+# created for the first deploy it must be restricted to the branch main.
 #
 # Digest: sha256 of the manifest produced by site/scripts/dist-manifest.mjs (Node built-ins only):
 # one line per file, "<sha256>  <relative posix path>", two spaces, sorted by code unit, LF. It
@@ -25,7 +27,7 @@ name: docs
 #   verify  contents: read only (no id-token, no pages). Only on workflow_dispatch. Exact,
 #           case-sensitive checks of event, ref and variable; downloads the artifact, recomputes
 #           the digest from the downloaded files and requires input == recomputed == build output.
-#   deploy  contents: read (checkout of the private repository), pages: write and id-token: write
+#   deploy  contents: read (checkout of the repository), pages: write and id-token: write
 #           (the only job with the last two). Needs verify. Downloads the artifact
 #           again and re-verifies the digest as its first step, before uploading to Pages.
 # Any mismatch fails closed. A manual run with the variable unset fails in verify on purpose.

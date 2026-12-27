@@ -163,6 +163,11 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level high
+      # The documentation site has its own, isolated dependency graph and lockfile (site/pnpm-workspace.yaml):
+      # audit it as well, from its own directory.
+      - name: Audit the documentation site dependencies
+        working-directory: site
+        run: pnpm audit --audit-level high
 
   osv:
     runs-on: ubuntu-24.04
@@ -175,6 +180,7 @@ jobs:
         with:
           scan-args: |-
             --lockfile=pnpm-lock.yaml
+            --lockfile=site/pnpm-lock.yaml
 
   licenses:
     runs-on: ubuntu-24.04
@@ -253,18 +259,40 @@ jobs:
             echo "FAIL: the tokens matrix result is '$TOKENS_RESULT', not 'success'; the digest cannot be compared"
             exit 1
           fi
+      # Each expected artifact is downloaded by its exact name into its own directory, so the origin of a
+      # manifest is never lost (a merge into one directory would let same-named files overwrite each other).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: tokens-manifest-*
-          path: manifests
-          merge-multiple: true
+          name: tokens-manifest-ubuntu-24.04
+          path: manifests/ubuntu-24.04
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tokens-manifest-windows-2025
+          path: manifests/windows-2025
       - name: Compare the dist digest across runners
         run: |
           set -euo pipefail
-          linux="manifests/tokens-manifest-ubuntu-24.04.txt"
-          windows="manifests/tokens-manifest-windows-2025.txt"
+          linux="manifests/ubuntu-24.04/tokens-manifest-ubuntu-24.04.txt"
+          windows="manifests/windows-2025/tokens-manifest-windows-2025.txt"
           test -s "$linux"
           test -s "$windows"
+          # Format of each manifest: the four sorted output lines "<sha256>  <name>" and the "digest  <sha256>" line.
+          expected_names="a11y.css tokens.css tokens.d.ts tokens.json"
+          for manifest in "$linux" "$windows"; do
+            if [ "$(wc -l < "$manifest")" -ne 5 ]; then
+              echo "FAIL: $manifest does not have exactly five lines"
+              exit 1
+            fi
+            names="$(head -n 4 "$manifest" | grep -E '^[0-9a-f]{64}  (a11y\.css|tokens\.css|tokens\.d\.ts|tokens\.json)$' | cut -d' ' -f3 | tr '\n' ' ' | sed 's/ $//')"
+            if [ "$names" != "$expected_names" ]; then
+              echo "FAIL: $manifest does not list exactly the four output files in order"
+              exit 1
+            fi
+            if ! tail -n 1 "$manifest" | grep -Eq '^digest  [0-9a-f]{64}$'; then
+              echo "FAIL: $manifest has no valid digest line"
+              exit 1
+            fi
+          done
           linux_digest="$(sha256sum < "$linux" | cut -d' ' -f1)"
           windows_digest="$(sha256sum < "$windows" | cut -d' ' -f1)"
           echo "ubuntu-24.04: $linux_digest"

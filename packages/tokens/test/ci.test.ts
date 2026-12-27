@@ -52,8 +52,10 @@ const compareScript = scriptOf('Compare the dist digest');
 /** The job runs its steps in order and stops at the first failure: exit code of the job. */
 function runJob(result: string, manifests: Record<string, string | null>): { status: number; output: string } {
   const dir = tempDir('ci-compare-');
-  mkdirSync(join(dir, 'manifests'));
-  for (const [name, content] of Object.entries(manifests)) if (content !== null) writeFileSync(join(dir, 'manifests', name), content);
+  // Each artifact is downloaded by exact name into its own directory (see the job): mirror that layout.
+  const dirs: Record<string, string> = { 'tokens-manifest-ubuntu-24.04.txt': 'ubuntu-24.04', 'tokens-manifest-windows-2025.txt': 'windows-2025' };
+  for (const sub of Object.values(dirs)) mkdirSync(join(dir, 'manifests', sub), { recursive: true });
+  for (const [name, content] of Object.entries(manifests)) if (content !== null) writeFileSync(join(dir, 'manifests', dirs[name]!, name), content);
   const env = { ...process.env, TOKENS_RESULT: result };
   const first = spawnSync(bash, ['-c', requireSuccess], { cwd: dir, env, encoding: 'utf8' });
   if (first.status !== 0) return { status: first.status ?? -1, output: first.stdout + first.stderr };
@@ -62,7 +64,11 @@ function runJob(result: string, manifests: Record<string, string | null>): { sta
 }
 
 const files = (linux: string | null, windows: string | null) => ({ 'tokens-manifest-ubuntu-24.04.txt': linux, 'tokens-manifest-windows-2025.txt': windows });
-const manifest = 'aaa  tokens.css\nbbb  tokens.d.ts\nccc  tokens.json\n';
+/** A manifest in the real format: the four sorted output lines "<sha256>  <name>" and the "digest  <sha256>" line. */
+const hex = (c: string) => c.repeat(64);
+const manifestOf = (last: string) =>
+  `${hex('a')}  a11y.css\n${hex('b')}  tokens.css\n${hex('c')}  tokens.d.ts\n${hex(last)}  tokens.json\ndigest  ${hex('e')}\n`;
+const manifest = manifestOf('d');
 
 describe('tokens CI jobs: real exit codes of the compare job', () => {
   it('equal manifests and a successful matrix exit 0', () => {
@@ -86,10 +92,25 @@ describe('tokens CI jobs: real exit codes of the compare job', () => {
   });
 
   it('differing manifests exit 1 and show the difference', () => {
-    const run = runJob('success', files(manifest, manifest.replace('ccc', 'ddd')));
+    const run = runJob('success', files(manifest, manifestOf('f')));
     expect(run.status, run.output).toBe(1);
     expect(run.output).toContain('FAIL: dist differs between runners');
-    expect(run.output).toContain('ddd');
+    expect(run.output).toContain(hex('f'));
+  });
+
+  it('a manifest outside the expected format exits 1 even when both runners agree', () => {
+    const bad = [
+      'aaa  tokens.css\nbbb  tokens.d.ts\nccc  tokens.json\n', // the old three-line shape: too few lines, no digest
+      manifest.replace('a11y.css', 'other.css'), // a name outside the output set
+      manifest.replace(/digest {2}[0-9a-f]{64}\n$/, 'digest  xyz\n'), // malformed digest line
+      manifest.replace(hex('b'), 'b'.repeat(63)), // a short hash
+      `${manifest}${hex('a')}  extra.css\n`, // a sixth line
+    ];
+    for (const text of bad) {
+      const run = runJob('success', files(text, text));
+      expect(run.status, run.output).toBe(1);
+      expect(run.output).toContain('FAIL:');
+    }
   });
 
   it('a one-byte difference (CRLF versus LF) exits 1', () => {
