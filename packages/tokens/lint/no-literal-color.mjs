@@ -685,7 +685,7 @@ function analyzeScript(text, base, jsx) {
     const text = argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) ? argument.text.trim() : '';
     return (node.expression.name.text === 'createElement' && text.toLowerCase() === 'style') || (node.expression.name.text === 'querySelector' && /^style(?:\[[^\]]*\]|\.[\w-]+|#[\w-]+)*$/i.test(text));
   };
-  /** @param {ts.Node | undefined} type @param {string} name */
+  /** @param {ts.Node | undefined} type @param {string} name @returns {boolean} */
   const typeIs = (type, name) => (!type ? false : ts.isTypeReferenceNode(type) ? ts.isIdentifier(type.typeName) && type.typeName.text === name : ts.isUnionTypeNode(type) ? type.types.some((member) => typeIs(member, name)) : ts.isParenthesizedTypeNode(type) ? typeIs(type.type, name) : false);
   /** The declaration (parameter or variable) of `name` visible from `from`, nearest scope first. @param {ts.Node} from @param {string} name @returns {ts.ParameterDeclaration | ts.VariableDeclaration | undefined} */
   const findDeclaration = (from, name) => {
