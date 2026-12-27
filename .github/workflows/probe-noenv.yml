@@ -1,7 +1,7 @@
 name: probe-noenv
 
 # Temporary probe, removed in the next change: control without
-the environment: it runs nothing but an echo.
+# the environment: it runs nothing but an echo.
 
 on:
   pull_request_target:
