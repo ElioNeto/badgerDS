@@ -1,0 +1,21 @@
+name: probe-env
+
+# Temporary probe, removed in the next change: does a pull_request_target workflow whose job declares
+# the environment "terms" (restricted to main) start? It runs nothing but an echo.
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  probe-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: terms
+    permissions:
+      contents: read
+    steps:
+      - run: echo ok
