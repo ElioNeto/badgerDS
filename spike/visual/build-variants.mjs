@@ -47,8 +47,20 @@ const INDEX_HTML = (variant) =>
     '<body>',
     '<div id="root"></div>',
     '<script type="module" src="./main.js"></script>',
+    '<script type="module" src="./fixture.js"></script>',
     '</body>',
     '</html>',
+    '',
+  ].join('\n');
+
+// Manual use (NVDA pass): index.html?fixture=dialog|form|tooltip mounts that fixture into #root, so a person
+// can open the variant by hand. Without the query nothing is mounted (the automated runs mount by themselves).
+const FIXTURE_JS = (mode) =>
+  [
+    "const fixture = new URLSearchParams(location.search).get('fixture');",
+    "if (['dialog', 'form', 'tooltip'].includes(fixture ?? '')) {",
+    `  window.__badger.mount({ mode: '${mode}', fixture }, document.getElementById('root')).catch((e) => console.error(e));`,
+    '}',
     '',
   ].join('\n');
 
@@ -145,6 +157,7 @@ function buildOne(variant, map) {
       cpSync(join(tmp, 'dist', 'browser'), out, { recursive: true });
     }
     writeFileSync(join(out, 'index.html'), INDEX_HTML(variant));
+    writeFileSync(join(out, 'fixture.js'), FIXTURE_JS(framework === 'angular' ? 'angular-reactive' : 'react-uncontrolled'));
     if (!existsSync(join(out, 'main.js'))) throw new Error(`${variant}: no main.js in the output (${readdirSync(out).join(', ')})`);
     console.log(`built ${variant}: ${out}`);
   } finally {
