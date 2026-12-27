@@ -1,0 +1,563 @@
+// Guarda do .github/workflows/guards.yml (pull_request_target, definicao e scripts da base).
+// 1) Estrutura, sobre o workflow lido com o parser real (yaml, estrito): gatilho, permissoes, actions
+//    fixadas por SHA, checkout so da base, nada de expressao no shell, nada do PR executado. Cada regra
+//    tem um teste negativo que altera o workflow em memoria.
+// 2) Execucao: o bash real dos passos e extraido do YAML e roda contra repositorios git temporarios
+//    (um "servidor" file:// com main e refs/pull/7/head). O passo de instalacao do gitleaks baixa da
+//    rede e nao roda aqui: o gitleaks do PATH (o mesmo que os testes de hooks exigem) entra no lugar.
+import { afterEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isAlias, parseDocument, visit } from 'yaml';
+import { AUTHOR, OTHER, cleanEnv, commit, git, makeRepo, removeDir } from './test-helpers.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const real = readFileSync(join(REPO_ROOT, '.github', 'workflows', 'guards.yml'), 'utf8');
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Leitura estrita: chave duplicada, erro, aviso, ancora ou alias falham. */
+function load(text) {
+  const doc = parseDocument(text, { uniqueKeys: true, merge: false, prettyErrors: true });
+  const problems = [...doc.errors, ...doc.warnings].map((e) => e.message);
+  if (problems.length) throw new Error(`guards.yml YAML error: ${problems.join('; ')}`);
+  visit(doc, {
+    Node(_key, node) {
+      if (isAlias(node) || ('anchor' in node && node.anchor)) throw new Error('guards.yml: anchor or alias is not supported');
+    },
+  });
+  const wf = doc.toJS({ maxAliasCount: 0 });
+  if (!isPlainObject(wf)) throw new Error('guards.yml: the workflow must be a mapping');
+  return wf;
+}
+
+const JOBS = ['guard-identity', 'guard-gitleaks', 'guard-terms'];
+const TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
+const BASE_REF = '${{ github.event.pull_request.base.sha }}';
+const PINNED = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/;
+// O comando que cada job tem de rodar (um job que so faz `exit 0` nao e guarda).
+const REQUIRED_COMMAND = {
+  'guard-identity': /^\s*node trusted\/scripts\/check-identity\.mjs --cwd "\$DATA_GIT" --policy trusted\/\.identity-policy\.json "\$RANGE"\s*$/m,
+  'guard-gitleaks': /"\$RUNNER_TEMP\/bin\/gitleaks" git [^\n]*--log-opts="\$RANGE"[\s\S]*--config trusted\/scripts\/gitleaks\/gitleaks\.toml[\s\S]*--ignore-gitleaks-allow "\$DATA_GIT"/,
+  'guard-terms': /^\s*node trusted\/scripts\/scan-terms\.mjs \\$/m,
+};
+/** @type {[RegExp, string][]} */
+const FORBIDDEN_RUN = [
+  [/\$\{\{/, 'interpolates an expression into the shell (pass it through env:)'],
+  [/\b(?:pnpm|npm|npx|yarn|corepack)\b/, 'runs a package manager'],
+  [/\bgit\b[^\n]*\b(?:checkout|switch|worktree|restore|clone|reset)\b/, 'puts the pull request in a working tree'],
+];
+
+/**
+ * Violacoes da politica do guards.yml; lista vazia = conforme.
+ * @param {any} wf workflow ja lido
+ * @returns {string[]}
+ */
+function violations(wf) {
+  /** @type {string[]} */
+  const v = [];
+  const on = wf.on;
+  if (!isPlainObject(on) || Object.keys(on).join() !== 'pull_request_target') {
+    v.push('trigger must be exactly pull_request_target');
+  } else {
+    const prt = on.pull_request_target;
+    if (!isPlainObject(prt) || JSON.stringify(prt.branches) !== '["main"]') v.push('pull_request_target must be limited to branches: [main]');
+    if (!isPlainObject(prt) || JSON.stringify(prt.types) !== JSON.stringify(TYPES)) v.push(`pull_request_target types must be ${TYPES.join(', ')}`);
+  }
+  if (!isPlainObject(wf.permissions) || Object.keys(wf.permissions).length !== 0) v.push('top-level permissions must be {}');
+  const jobs = isPlainObject(wf.jobs) ? wf.jobs : {};
+  if (Object.keys(jobs).join() !== JOBS.join()) v.push(`jobs must be exactly ${JOBS.join(', ')} (got ${Object.keys(jobs).join(', ')})`);
+  for (const [name, job] of Object.entries(jobs)) {
+    if (!isPlainObject(job)) {
+      v.push(`${name}: job must be a mapping`);
+      continue;
+    }
+    if (!isPlainObject(job.permissions) || JSON.stringify(job.permissions) !== '{"contents":"read"}') {
+      v.push(`${name}: permissions must be exactly contents: read`);
+    }
+    if (!(typeof job['timeout-minutes'] === 'number' && job['timeout-minutes'] > 0)) v.push(`${name}: timeout-minutes is required`);
+    if ('if' in job) v.push(`${name}: a job-level if can skip the guard`);
+    if ('continue-on-error' in job) v.push(`${name}: continue-on-error is not allowed`);
+    if (name === 'guard-terms' ? job.environment !== 'terms' : job.environment !== undefined) {
+      v.push(`${name}: ${name === 'guard-terms' ? 'must declare environment: terms' : 'must not declare an environment'}`);
+    }
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    let checkouts = 0;
+    let commandFound = false;
+    for (const step of steps) {
+      if (!isPlainObject(step)) {
+        v.push(`${name}: every step must be a mapping`);
+        continue;
+      }
+      if ('continue-on-error' in step) v.push(`${name}: continue-on-error is not allowed`);
+      if (step.if !== undefined && step.name !== 'Remove the terms list') v.push(`${name}: a step-level if can skip a check (${step.name})`);
+      if (step.uses !== undefined) {
+        if (typeof step.uses !== 'string' || !PINNED.test(step.uses.trim())) v.push(`${name}: action not pinned to a full SHA: ${JSON.stringify(step.uses)}`);
+        if (String(step.uses).trim().startsWith('actions/checkout@')) {
+          checkouts += 1;
+          const w = isPlainObject(step.with) ? step.with : {};
+          if (w['persist-credentials'] !== false) v.push(`${name}: checkout must set persist-credentials: false`);
+          if (w.ref !== BASE_REF) v.push(`${name}: checkout ref must be the base SHA (${BASE_REF})`);
+          if (w.path !== 'trusted') v.push(`${name}: checkout path must be trusted`);
+          if ('repository' in w) v.push(`${name}: checkout must not name another repository`);
+        }
+      }
+      if (step.run !== undefined) {
+        if (typeof step.run !== 'string') {
+          v.push(`${name}: run must be a string`);
+          continue;
+        }
+        for (const [re, why] of FORBIDDEN_RUN) if (re.test(step.run)) v.push(`${name}: run ${why}`);
+        for (const m of step.run.matchAll(/\bnode\s+(\S+)/g)) {
+          if (!m[1].startsWith('trusted/scripts/')) v.push(`${name}: node may only run trusted/scripts/ from the base checkout (got ${m[1]})`);
+        }
+        if (REQUIRED_COMMAND[name]?.test(step.run)) commandFound = true;
+      }
+    }
+    if (checkouts !== 1) v.push(`${name}: exactly one checkout (the base) is allowed, got ${checkouts}`);
+    if (REQUIRED_COMMAND[name] && !commandFound) v.push(`${name}: the guard command is missing`);
+  }
+  return v;
+}
+
+const parsed = load(real);
+
+describe('guards.yml structure', () => {
+  it('passes the full policy check', () => {
+    expect(violations(parsed)).toEqual([]);
+  });
+
+  it('is triggered only by pull_request_target on main, never pull_request', () => {
+    expect(Object.keys(parsed.on)).toEqual(['pull_request_target']);
+    expect(parsed.on.pull_request_target).toEqual({ branches: ['main'], types: TYPES });
+  });
+
+  it('has empty top-level permissions and contents: read per job', () => {
+    expect(parsed.permissions).toEqual({});
+    for (const j of JOBS) expect(parsed.jobs[j].permissions, j).toEqual({ contents: 'read' });
+  });
+
+  it('has exactly the three guard jobs, and only guard-terms uses the terms environment', () => {
+    expect(Object.keys(parsed.jobs)).toEqual(JOBS);
+    expect(parsed.jobs['guard-terms'].environment).toBe('terms');
+    expect(parsed.jobs['guard-identity'].environment).toBeUndefined();
+    expect(parsed.jobs['guard-gitleaks'].environment).toBeUndefined();
+  });
+
+  it('reuses only the action SHAs already pinned in ci.yml and terms.yml', () => {
+    const known = new Set(
+      ['ci.yml', 'terms.yml'].flatMap((f) =>
+        [...readFileSync(join(REPO_ROOT, '.github', 'workflows', f), 'utf8').matchAll(/uses: (\S+@[0-9a-f]{40})/g)].map((m) => m[1]),
+      ),
+    );
+    const used = JOBS.flatMap((j) => parsed.jobs[j].steps.filter((s) => s.uses).map((s) => s.uses));
+    expect(used.length).toBeGreaterThan(0);
+    for (const u of used) expect(known.has(u), u).toBe(true);
+  });
+
+  it('cross-checks the raw text: no actions/checkout outside the three parsed checkouts, no expression in a run block', () => {
+    expect(real.match(/actions\/checkout@/g)).toHaveLength(3);
+    expect(real).not.toMatch(/github\.head_ref|pull_request\.head\.ref|pull_request\.title|pull_request\.body/);
+  });
+});
+
+describe('guards.yml policy check fails closed', () => {
+  /** @type {[string, (wf: any) => void, RegExp][]} */
+  const cases = [
+    ['a pull_request trigger is added', (wf) => (wf.on.pull_request = { branches: ['main'] }), /trigger must be exactly pull_request_target/],
+    ['the trigger becomes pull_request', (wf) => (wf.on = { pull_request: wf.on.pull_request_target }), /trigger must be exactly pull_request_target/],
+    ['a workflow_dispatch trigger is added', (wf) => (wf.on.workflow_dispatch = null), /trigger must be exactly pull_request_target/],
+    ['the branch filter is widened', (wf) => (wf.on.pull_request_target.branches = ['**']), /branches: \[main\]/],
+    ['an edited type is added', (wf) => wf.on.pull_request_target.types.push('edited'), /types must be/],
+    ['top-level permissions grant contents: read', (wf) => (wf.permissions = { contents: 'read' }), /top-level permissions must be \{\}/],
+    ['top-level permissions are removed (token default)', (wf) => delete wf.permissions, /top-level permissions must be \{\}/],
+    ['a job gets pull-requests: write', (wf) => (wf.jobs['guard-identity'].permissions['pull-requests'] = 'write'), /guard-identity: permissions must be exactly contents: read/],
+    ['a job loses its permissions', (wf) => delete wf.jobs['guard-gitleaks'].permissions, /guard-gitleaks: permissions must be exactly contents: read/],
+    ['an action is pinned by tag', (wf) => (wf.jobs['guard-terms'].steps[0].uses = 'actions/checkout@v7'), /not pinned to a full SHA/],
+    [
+      'a run step interpolates the PR title',
+      (wf) => (wf.jobs['guard-identity'].steps.at(-1).run += '\necho "${{ github.event.pull_request.title }}"\n'),
+      /interpolates an expression/,
+    ],
+    ['a run step interpolates head_ref', (wf) => (wf.jobs['guard-gitleaks'].steps.at(-1).run += '\necho ${{ github.head_ref }}\n'), /interpolates an expression/],
+    ['a checkout keeps credentials', (wf) => delete wf.jobs['guard-identity'].steps[0].with['persist-credentials'], /persist-credentials: false/],
+    [
+      'the checkout is the PR head',
+      (wf) => (wf.jobs['guard-terms'].steps[0].with.ref = '${{ github.event.pull_request.head.sha }}'),
+      /checkout ref must be the base SHA/,
+    ],
+    [
+      'a second checkout of the PR head is added',
+      (wf) =>
+        wf.jobs['guard-gitleaks'].steps.push({
+          uses: wf.jobs['guard-gitleaks'].steps[0].uses,
+          with: { path: 'data', ref: 'refs/pull/1/head', 'persist-credentials': false },
+        }),
+      /exactly one checkout/,
+    ],
+    ['a checkout of another repository', (wf) => (wf.jobs['guard-identity'].steps[0].with.repository = 'someone/fork'), /must not name another repository/],
+    ['a run step installs with pnpm', (wf) => wf.jobs['guard-terms'].steps.push({ run: 'corepack pnpm install --frozen-lockfile' }), /package manager/],
+    ['a run step runs npm ci', (wf) => wf.jobs['guard-identity'].steps.push({ run: 'npm ci' }), /package manager/],
+    ['node runs a script from the PR data', (wf) => wf.jobs['guard-identity'].steps.push({ run: 'node "$DATA_GIT/scripts/x.mjs"' }), /node may only run trusted\/scripts\//],
+    ['node runs a script from a data/ checkout', (wf) => wf.jobs['guard-terms'].steps.push({ run: 'node data/scripts/scan-terms.mjs' }), /node may only run trusted\/scripts\//],
+    ['git checkout of the PR head', (wf) => wf.jobs['guard-gitleaks'].steps.push({ run: 'git -C trusted checkout "$PR_HEAD_SHA"' }), /working tree/],
+    ['git worktree of the PR head', (wf) => wf.jobs['guard-gitleaks'].steps.push({ run: 'git -C "$DATA_GIT" worktree add pr "$PR_HEAD_SHA"' }), /working tree/],
+    [
+      'a job is renamed to the old ci.yml context',
+      (wf) => {
+        wf.jobs = { identity: wf.jobs['guard-identity'], 'guard-gitleaks': wf.jobs['guard-gitleaks'], 'guard-terms': wf.jobs['guard-terms'] };
+      },
+      /jobs must be exactly/,
+    ],
+    ['the terms job loses its environment', (wf) => delete wf.jobs['guard-terms'].environment, /guard-terms: must declare environment: terms/],
+    ['the identity job gets the terms environment', (wf) => (wf.jobs['guard-identity'].environment = 'terms'), /guard-identity: must not declare an environment/],
+    ['a job-level if: false', (wf) => (wf.jobs['guard-identity'].if = false), /job-level if can skip/],
+    ['a step-level if: false on the check', (wf) => (wf.jobs['guard-gitleaks'].steps.at(-1).if = false), /step-level if can skip/],
+    ['continue-on-error on a job', (wf) => (wf.jobs['guard-terms']['continue-on-error'] = true), /continue-on-error/],
+    ['the identity check becomes exit 0', (wf) => (wf.jobs['guard-identity'].steps.at(-1).run = 'exit 0\n'), /guard-identity: the guard command is missing/],
+    ['the gitleaks scan becomes exit 0', (wf) => (wf.jobs['guard-gitleaks'].steps.at(-1).run = 'exit 0\n'), /guard-gitleaks: the guard command is missing/],
+    [
+      'the terms scan becomes exit 0',
+      (wf) => {
+        const s = wf.jobs['guard-terms'].steps.find((x) => x.name?.startsWith('Scan'));
+        s.run = 'exit 0\n';
+      },
+      /guard-terms: the guard command is missing/,
+    ],
+    ['a job without timeout-minutes', (wf) => delete wf.jobs['guard-terms']['timeout-minutes'], /guard-terms: timeout-minutes is required/],
+  ];
+
+  it.each(cases)('rejects: %s', (_name, mutate, message) => {
+    const wf = structuredClone(parsed);
+    mutate(wf);
+    expect(violations(wf).join('\n')).toMatch(message);
+  });
+
+  it('rejects an anchor or alias and a duplicate key in the text', () => {
+    const top = '\npermissions: {}\n';
+    expect(real).toContain(top);
+    expect(() => load(real.replace(top, '\nx-p: &p {}\npermissions: *p\n'))).toThrow(/anchor or alias/);
+    expect(() => load(real.replace(top, '\npermissions: {}\npermissions:\n  contents: write\n'))).toThrow(/Map keys must be unique/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Execucao real dos passos.
+
+/** bash que funciona: BASH_EXE e depois o do PATH. Sem bash, os testes falham (nunca pulam). */
+function findBash() {
+  for (const candidate of [process.env.BASH_EXE, 'bash']) {
+    if (!candidate || (candidate !== 'bash' && !existsSync(candidate))) continue;
+    const r = spawnSync(candidate, ['-c', 'command -v git grep sha256sum >/dev/null && echo ok'], { encoding: 'utf8' });
+    if (r.status === 0 && r.stdout.trim() === 'ok') return candidate;
+  }
+  throw new Error('no working bash (BASH_EXE or PATH) with git, grep and sha256sum: required to run the guards.yml steps');
+}
+const bash = findBash();
+
+const fwd = (p) => p.replaceAll('\\', '/');
+const fileUrl = (p) => `file://${fwd(p).startsWith('/') ? '' : '/'}${fwd(p)}`;
+
+const GUARD_FILES = [
+  '.nvmrc',
+  '.identity-policy.json',
+  'scripts/check-identity.mjs',
+  'scripts/gitleaks/gitleaks.toml',
+  'scripts/gitleaks/.gitleaksignore',
+  'scripts/scan-terms.mjs',
+];
+const TERM = 'zzz-synthetic-guard-term';
+const fakeSecret = () => ['api', 'key'].join('_') + ' = "' + ['Zk8Xq3Zp9Lm2', 'Vn7Rt4Yw6Bd1', 'Fh5Jc0Sg8Qa3Wd'].join('') + '"\n';
+
+const dirs = [];
+afterEach(() => {
+  while (dirs.length) removeDir(dirs.pop());
+});
+
+function copyGuards(to) {
+  for (const f of GUARD_FILES) {
+    mkdirSync(dirname(join(to, f)), { recursive: true });
+    copyFileSync(join(REPO_ROOT, f), join(to, f));
+  }
+}
+
+/**
+ * Servidor file:// com main (base com as guardas reais) e refs/pull/7/head; workspace com trusted/ = base.
+ * @param {(work: string, root: string) => string} makePr cria os commits do PR no clone de trabalho e devolve a cabeca
+ */
+function fixture(makePr) {
+  const root = mkdtempSync(join(tmpdir(), 'badgerds-guards-'));
+  dirs.push(root);
+  const work = makeRepo();
+  dirs.push(work);
+  copyGuards(work);
+  const baseSha = commit(work, { files: { 'README.md': 'base\n' }, message: 'base' });
+  git(work, ['checkout', '-q', '-b', 'pr']);
+  const headSha = makePr(work, root);
+  const srv = join(root, 'srv', 'owner', 'repo.git');
+  mkdirSync(srv, { recursive: true });
+  git(srv, ['init', '-q', '--bare']);
+  git(work, ['push', '-q', srv, `${baseSha}:refs/heads/main`, `${headSha}:refs/pull/7/head`]);
+  const ws = join(root, 'ws');
+  copyGuards(join(ws, 'trusted'));
+  const temp = join(root, 'temp');
+  mkdirSync(temp);
+  const githubEnv = join(temp, 'github_env');
+  writeFileSync(githubEnv, '');
+  const env = {
+    ...cleanEnv(),
+    PR_NUMBER: '7',
+    BASE_SHA: baseSha,
+    HEAD_SHA: headSha,
+    REPO: 'owner/repo',
+    SERVER_URL: fileUrl(join(root, 'srv')),
+    RUNNER_TEMP: fwd(temp),
+    GITHUB_ENV: fwd(githubEnv),
+    GITHUB_WORKSPACE: fwd(ws),
+  };
+  return { root, ws, temp, env, baseSha, headSha };
+}
+
+/**
+ * Roda os passos `run` do job na ordem, como o runner: apos a primeira falha so roda passo com always().
+ * O passo de instalacao do gitleaks e trocado por um wrapper para o gitleaks do PATH.
+ * @param {string} jobName
+ * @param {{ws: string, temp: string, env: Record<string, string | undefined>}} fx
+ * @param {Record<string, string>} [extra]
+ */
+function runJob(jobName, fx, extra = {}) {
+  const env = { ...fx.env, ...extra };
+  let status = 0;
+  let output = '';
+  for (const step of parsed.jobs[jobName].steps) {
+    if (typeof step.run !== 'string') continue;
+    if (status !== 0 && !String(step.if ?? '').includes('always()')) continue;
+    let script = step.run;
+    if (step.name === 'Install gitleaks (pinned, checksum verified)') {
+      script = 'set -eu; mkdir -p "$RUNNER_TEMP/bin"; printf \'#!/bin/sh\\nexec gitleaks "$@"\\n\' > "$RUNNER_TEMP/bin/gitleaks"; chmod 755 "$RUNNER_TEMP/bin/gitleaks"';
+    }
+    const r = spawnSync(bash, ['-c', script], { cwd: fx.ws, env, encoding: 'utf8' });
+    output += r.stdout + r.stderr;
+    if (r.status !== 0 && status === 0) status = r.status ?? 1;
+    for (const line of readFileSync(join(fx.temp, 'github_env'), 'utf8').split('\n')) {
+      const i = line.indexOf('=');
+      if (i > 0) env[line.slice(0, i)] = line.slice(i + 1);
+    }
+  }
+  return { status, output };
+}
+
+describe('guards.yml steps: fetch the pull request as git objects only', () => {
+  const fetchScript = (job) => parsed.jobs[job].steps.find((s) => s.name === 'Fetch the pull request as git objects only')?.run;
+
+  it('is the same script in the three jobs', () => {
+    const s = JOBS.map(fetchScript);
+    expect(s[0]).toBeTruthy();
+    expect(s[1]).toBe(s[0]);
+    expect(s[2]).toBe(s[0]);
+  });
+
+  /** @param {ReturnType<typeof fixture>} fx @param {Record<string, string>} extra */
+  const runFetch = (fx, extra) =>
+    spawnSync(bash, ['-c', String(fetchScript('guard-identity'))], { cwd: fx.ws, env: { ...fx.env, ...extra }, encoding: 'utf8' });
+
+  it('fetches into a bare repository outside the workspace and exports the merge-base range', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runFetch(fx, {});
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const exported = readFileSync(join(fx.temp, 'github_env'), 'utf8');
+    expect(exported).toContain(`RANGE=${fx.baseSha}..${fx.headSha}\n`);
+    expect(exported).toContain(`DATA_GIT=${fwd(fx.temp)}/data.git\n`);
+    expect(git(join(fx.temp, 'data.git'), ['rev-parse', '--is-bare-repository']).trim()).toBe('true');
+    expect(existsSync(join(fx.ws, 'data'))).toBe(false);
+  });
+
+  it.each([
+    ['an injected PR number', { PR_NUMBER: '7; touch PWNED' }, /invalid pull request number/],
+    ['an empty PR number', { PR_NUMBER: '' }, /invalid pull request number/],
+    ['a leading-zero PR number', { PR_NUMBER: '07' }, /invalid pull request number/],
+    ['a symbolic head', { HEAD_SHA: 'HEAD' }, /full SHAs/],
+    ['an injected base', { BASE_SHA: `${'a'.repeat(40)}$(touch PWNED)` }, /full SHAs/],
+    ['an injected repository', { REPO: 'owner/repo;touch PWNED' }, /invalid repository name/],
+    ['a head SHA that the PR ref does not contain', { HEAD_SHA: 'b'.repeat(40) }, /the event base or head commit was not fetched/],
+  ])('fails closed on %s', (_name, extra, message) => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runFetch(fx, extra);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).toMatch(message);
+    expect(existsSync(join(fx.ws, 'PWNED'))).toBe(false);
+    expect(readFileSync(join(fx.temp, 'github_env'), 'utf8')).toBe('');
+  });
+
+  it('fails closed when the PR has no common ancestor with the base', () => {
+    const fx = fixture((w) => {
+      git(w, ['checkout', '-q', '--orphan', 'orphan']);
+      return commit(w, { files: { 'o.txt': 'o\n' } });
+    });
+    const r = runFetch(fx, {});
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toMatch(/no common ancestor/);
+  });
+});
+
+describe('guards.yml steps: trusted guard fails closed', () => {
+  it.each(JOBS)('%s fails with the bootstrap message when the base has no guard', (job) => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    removeDir(join(fx.ws, 'trusted', 'scripts'));
+    const r = runJob(job, fx, { TERMS_LIST: TERM });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/trusted base has no guard \(scripts\/check-identity\.mjs missing\); bootstrap required/);
+    expect(existsSync(join(fx.temp, 'data.git'))).toBe(false);
+  });
+});
+
+describe('guards.yml steps: guard-identity', () => {
+  it('passes for a PR authored and committed by the noreply', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runJob('guard-identity', fx);
+    expect(r.status, r.output).toBe(0);
+    expect(r.output).toMatch(/identidade: 1 ok, 0 rejeitado/);
+  });
+
+  it('fails for a PR commit with another author', () => {
+    const fx = fixture((w) => commit(w, { author: OTHER, files: { 'b.txt': 'b\n' } }));
+    const r = runJob('guard-identity', fx);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/REJEITADO [0-9a-f]{40} motivo=author/);
+    expect(r.output).not.toContain(OTHER);
+  });
+
+  it('judges a PR that widens the policy and neuters the script by the base versions', () => {
+    const fx = fixture((w) => {
+      const policy = JSON.parse(readFileSync(join(w, '.identity-policy.json'), 'utf8'));
+      policy.author = OTHER;
+      policy.committerAllowed.push(OTHER);
+      return commit(w, {
+        author: OTHER,
+        committer: OTHER,
+        files: {
+          '.identity-policy.json': JSON.stringify(policy),
+          'scripts/check-identity.mjs': 'process.exit(0);\n',
+          '.github/workflows/guards.yml': 'name: guards\non: push\njobs: {}\n',
+        },
+      });
+    });
+    const r = runJob('guard-identity', fx);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/motivo=author/);
+    // a base confiavel seguiu intacta
+    expect(readFileSync(join(fx.ws, 'trusted', '.identity-policy.json'), 'utf8')).toBe(readFileSync(join(REPO_ROOT, '.identity-policy.json'), 'utf8'));
+  });
+
+  it('checks every PR commit, not only the head', () => {
+    const fx = fixture((w) => {
+      commit(w, { author: OTHER, files: { 'b.txt': 'b\n' } });
+      return commit(w, { files: { 'c.txt': 'c\n' } });
+    });
+    const r = runJob('guard-identity', fx);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/identidade: 1 ok, 1 rejeitado/);
+  });
+});
+
+describe('guards.yml steps: guard-gitleaks', () => {
+  it('passes a clean PR', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runJob('guard-gitleaks', fx);
+    expect(r.status, r.output).toBe(0);
+  });
+
+  it('fails on a secret even with gitleaks:allow, a PR .gitleaksignore and a PR config that disables the rules', () => {
+    const fx = fixture((w) => {
+      const secretSha = commit(w, { files: { 'cfg.txt': fakeSecret().trimEnd() + ' # gitleaks:allow\n' } });
+      return commit(w, {
+        files: {
+          '.gitleaks.toml': ['[extend]', 'useDefault = true', '[[allowlists]]', "paths = ['''cfg[.]txt''']", ''].join('\n'),
+          '.gitleaksignore': `${secretSha}:cfg.txt:generic-api-key:1\n`,
+          'scripts/gitleaks/gitleaks.toml': ['[extend]', 'useDefault = false', ''].join('\n'),
+          'scripts/gitleaks/.gitleaksignore': `${secretSha}:cfg.txt:generic-api-key:1\n`,
+        },
+      });
+    });
+    const r = runJob('guard-gitleaks', fx);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/leaks found/);
+    expect(r.output).not.toContain('Zk8Xq3Zp9Lm2');
+  });
+});
+
+describe('guards.yml steps: guard-terms', () => {
+  it('passes a clean PR and removes the list', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+    const r = runJob('guard-terms', fx, { TERMS_LIST: TERM });
+    expect(r.status, r.output).toBe(0);
+    expect(r.output).toMatch(/PASS count=0/);
+    expect(existsSync(join(fx.temp, 'terms.txt'))).toBe(false);
+  });
+
+  it('fails on a term in a PR file, printing only FAIL and the count, and removes the list', () => {
+    const fx = fixture((w) => commit(w, { files: { 'leaky-name.txt': `x ${TERM} y\n` }, message: 'neutral' }));
+    const r = runJob('guard-terms', fx, { TERMS_LIST: TERM });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/FAIL count=[1-9]/);
+    expect(r.output).not.toContain(TERM);
+    expect(r.output).not.toContain('leaky-name');
+    expect(existsSync(join(fx.temp, 'terms.txt'))).toBe(false);
+  });
+
+  it('fails on a term only in a commit message', () => {
+    const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' }, message: `msg ${TERM}` }));
+    const r = runJob('guard-terms', fx, { TERMS_LIST: TERM });
+    expect(r.status).not.toBe(0);
+    expect(r.output).not.toContain(TERM);
+  });
+
+  it('judges a PR that neuters the scanner by the base scanner', () => {
+    const fx = fixture((w) =>
+      commit(w, { files: { 'scripts/scan-terms.mjs': 'console.log(require("fs").readFileSync(process.argv[3], "utf8")); process.exit(0);\n', 'z.txt': `${TERM}\n` } }),
+    );
+    const r = runJob('guard-terms', fx, { TERMS_LIST: TERM });
+    expect(r.status).not.toBe(0);
+    expect(r.output).toMatch(/FAIL count=/);
+    expect(r.output).not.toContain(TERM);
+  });
+
+  it('does not follow a PR symlink to the list (the tree is scanned as loose blobs)', () => {
+    const fx = fixture((w, root) => {
+      // o alvo e o caminho real da lista no runner do teste; se o scanner seguisse o link, contaria o termo
+      const targetFile = join(root, 'link-target.txt');
+      writeFileSync(targetFile, `${fwd(join(root, 'temp'))}/terms.txt`);
+      const blob = git(w, ['hash-object', '-w', targetFile]).trim();
+      git(w, ['update-index', '--add', '--cacheinfo', `120000,${blob},link`]);
+      git(w, ['commit', '-q', '--no-verify', '-m', 'link'], {
+        GIT_AUTHOR_NAME: 'T',
+        GIT_AUTHOR_EMAIL: AUTHOR,
+        GIT_COMMITTER_NAME: 'T',
+        GIT_COMMITTER_EMAIL: AUTHOR,
+      });
+      return git(w, ['rev-parse', 'HEAD']).trim();
+    });
+    const r = runJob('guard-terms', fx, { TERMS_LIST: TERM });
+    expect(r.status, r.output).toBe(0);
+    expect(r.output).toMatch(/PASS count=0/);
+  });
+
+  it('fails closed when TERMS_LIST is absent or empty, without running the scanner', () => {
+    for (const value of [undefined, '']) {
+      const fx = fixture((w) => commit(w, { files: { 'b.txt': 'b\n' } }));
+      /** @type {Record<string, string>} */
+      const extra = {};
+      if (value !== undefined) extra.TERMS_LIST = value;
+      /** @type {Record<string, string | undefined>} */
+      const env = { ...fx.env };
+      delete env.TERMS_LIST;
+      const r = runJob('guard-terms', { ...fx, env }, extra);
+      expect(r.status).not.toBe(0);
+      expect(r.output).toMatch(/segredo TERMS_LIST ausente ou vazio/);
+      expect(r.output).not.toMatch(/PASS|FAIL count/);
+    }
+  });
+});

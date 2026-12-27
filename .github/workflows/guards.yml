@@ -1,0 +1,320 @@
+name: guards
+
+# Guardas de pull request avaliadas a partir da base confiavel (pull_request_target).
+#
+# Por que existe: no gatilho pull_request do ci.yml a DEFINICAO do workflow vem do proprio PR. Os
+# scripts e a politica dos jobs identity e gitleaks ja vem da base, mas o PR pode editar o ci.yml e
+# fazer esses jobs passarem no vazio (run: exit 0, if: false). Com 0 aprovacoes obrigatorias, o
+# merge passaria. Aqui a definicao sempre vem de main.
+#
+# Modelo de confianca:
+#   - Gatilho unico pull_request_target: o GitHub le este arquivo de main (github.sha = ponta da base),
+#     nunca do PR. Um PR que altere guards.yml, scripts/check-identity.mjs, .identity-policy.json,
+#     scripts/gitleaks/* ou scripts/scan-terms.mjs e julgado pelas versoes da base.
+#   - O unico checkout (trusted/) e a base do PR, fixada em github.event.pull_request.base.sha, com
+#     persist-credentials false. O PR nunca e posto em arvore de trabalho: seus commits sao buscados
+#     como objetos git num repositorio nu em $RUNNER_TEMP (sem checkout, sem scripts do PR, sem
+#     gerenciador de pacotes). Os scripts confiaveis inspecionam esses objetos por git log/diff-tree.
+#   - Valores de github.event so chegam ao shell por env: e sao validados (numero do PR, SHA de 40
+#     hexadecimais) antes de qualquer uso.
+#   - permissions: {} no topo e contents: read em cada job; sem id-token, sem escrita, sem cache.
+#   - guard-terms usa o environment terms (restrito a main; no pull_request_target o ref e a base).
+#     A lista vai para $RUNNER_TEMP com umask 077 e e apagada no fim; o scanner imprime so
+#     PASS/FAIL e contagem, nunca o termo, o trecho ou o arquivo.
+#
+# Intervalo avaliado: merge-base(base, cabeca do PR)..cabeca do PR (o SHA do evento).
+#
+# Bootstrap: pull_request_target executa a definicao de main, entao este workflow so passa a valer
+# depois de entrar em main. O PR que o introduz e julgado pelos jobs identity e gitleaks do ci.yml,
+# que ficam inalterados nesse PR. A troca dos checks obrigatorios para guard-identity,
+# guard-gitleaks e guard-terms, e a remocao dos jobs de PR do ci.yml, sao um passo seguinte
+# (docs/adr/0001-delivery-architecture.md, secao Bootstrap das guardas de CI). Se a base do PR nao
+# tiver as guardas, o job falha fechado ("trusted base has no guard; bootstrap required").
+#
+# Risco que fica: o resultado de guard-terms (PASS/FAIL e contagem) e visivel a quem abre o PR, o
+# que permite testar palavras candidatas contra a lista; o conteudo da lista nunca e impresso.
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: guards-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  guard-identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Script e politica vem da base do PR; o PR entra so como objetos git em $RUNNER_TEMP/data.git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Require trusted guard (fail closed)
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in .nvmrc .identity-policy.json scripts/check-identity.mjs scripts/gitleaks/gitleaks.toml scripts/gitleaks/.gitleaksignore scripts/scan-terms.mjs; do
+            if [ ! -f "trusted/$f" ]; then
+              echo "FAIL: trusted base has no guard ($f missing); bootstrap required"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Fetch the pull request as git objects only
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          case "$PR_NUMBER" in
+            '' | 0* | *[!0-9]*) echo "FAIL: invalid pull request number"; exit 1 ;;
+          esac
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "FAIL: base and head must be full SHAs"
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "FAIL: invalid repository name"
+            exit 1
+          fi
+          data="$RUNNER_TEMP/data.git"
+          # Repositorio nu, sem modelos nem hooks: nada do PR vira arvore de trabalho nem e executado.
+          git init --quiet --bare --template= "$data"
+          git -C "$data" -c fetch.fsckObjects=true fetch --quiet --no-tags "${SERVER_URL}/${REPO}.git" \
+            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" "+${BASE_SHA}:refs/remotes/base"
+          if ! git -C "$data" cat-file -e "${HEAD_SHA}^{commit}" || ! git -C "$data" cat-file -e "${BASE_SHA}^{commit}"; then
+            echo "FAIL: the event base or head commit was not fetched"
+            exit 1
+          fi
+          if ! merge_base="$(git -C "$data" merge-base "$BASE_SHA" "$HEAD_SHA")"; then
+            echo "FAIL: the pull request has no common ancestor with the base"
+            exit 1
+          fi
+          {
+            echo "DATA_GIT=$data"
+            echo "PR_HEAD_SHA=$HEAD_SHA"
+            echo "RANGE=${merge_base}..${HEAD_SHA}"
+          } >> "$GITHUB_ENV"
+          echo "range: ${merge_base}..${HEAD_SHA}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: trusted/.nvmrc
+      - name: Check author and committer of every commit in the range
+        run: |
+          set -euo pipefail
+          node trusted/scripts/check-identity.mjs --cwd "$DATA_GIT" --policy trusted/.identity-policy.json "$RANGE"
+
+  guard-gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Configuracao e exclusoes vem da base (trusted/); a fonte do gitleaks e o repositorio nu com
+      # os objetos do PR, que nao tem arvore (nenhum .gitleaksignore do PR e lido); gitleaks:allow ignorado.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Require trusted guard (fail closed)
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in .nvmrc .identity-policy.json scripts/check-identity.mjs scripts/gitleaks/gitleaks.toml scripts/gitleaks/.gitleaksignore scripts/scan-terms.mjs; do
+            if [ ! -f "trusted/$f" ]; then
+              echo "FAIL: trusted base has no guard ($f missing); bootstrap required"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Fetch the pull request as git objects only
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          case "$PR_NUMBER" in
+            '' | 0* | *[!0-9]*) echo "FAIL: invalid pull request number"; exit 1 ;;
+          esac
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "FAIL: base and head must be full SHAs"
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "FAIL: invalid repository name"
+            exit 1
+          fi
+          data="$RUNNER_TEMP/data.git"
+          # Repositorio nu, sem modelos nem hooks: nada do PR vira arvore de trabalho nem e executado.
+          git init --quiet --bare --template= "$data"
+          git -C "$data" -c fetch.fsckObjects=true fetch --quiet --no-tags "${SERVER_URL}/${REPO}.git" \
+            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" "+${BASE_SHA}:refs/remotes/base"
+          if ! git -C "$data" cat-file -e "${HEAD_SHA}^{commit}" || ! git -C "$data" cat-file -e "${BASE_SHA}^{commit}"; then
+            echo "FAIL: the event base or head commit was not fetched"
+            exit 1
+          fi
+          if ! merge_base="$(git -C "$data" merge-base "$BASE_SHA" "$HEAD_SHA")"; then
+            echo "FAIL: the pull request has no common ancestor with the base"
+            exit 1
+          fi
+          {
+            echo "DATA_GIT=$data"
+            echo "PR_HEAD_SHA=$HEAD_SHA"
+            echo "RANGE=${merge_base}..${HEAD_SHA}"
+          } >> "$GITHUB_ENV"
+          echo "range: ${merge_base}..${HEAD_SHA}"
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" gitleaks
+      - name: Scan the commit range
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact --log-opts="$RANGE" \
+            --config trusted/scripts/gitleaks/gitleaks.toml \
+            --gitleaks-ignore-path trusted/scripts/gitleaks \
+            --ignore-gitleaks-allow "$DATA_GIT"
+
+  guard-terms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # O segredo TERMS_LIST e do environment terms, restrito a main.
+    environment: terms
+    permissions:
+      contents: read
+    steps:
+      # Scanner vem da base; o PR e lido como dado (commits por git log, arvore como blobs soltos).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Require trusted guard (fail closed)
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in .nvmrc .identity-policy.json scripts/check-identity.mjs scripts/gitleaks/gitleaks.toml scripts/gitleaks/.gitleaksignore scripts/scan-terms.mjs; do
+            if [ ! -f "trusted/$f" ]; then
+              echo "FAIL: trusted base has no guard ($f missing); bootstrap required"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Fetch the pull request as git objects only
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          case "$PR_NUMBER" in
+            '' | 0* | *[!0-9]*) echo "FAIL: invalid pull request number"; exit 1 ;;
+          esac
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "FAIL: base and head must be full SHAs"
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "FAIL: invalid repository name"
+            exit 1
+          fi
+          data="$RUNNER_TEMP/data.git"
+          # Repositorio nu, sem modelos nem hooks: nada do PR vira arvore de trabalho nem e executado.
+          git init --quiet --bare --template= "$data"
+          git -C "$data" -c fetch.fsckObjects=true fetch --quiet --no-tags "${SERVER_URL}/${REPO}.git" \
+            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" "+${BASE_SHA}:refs/remotes/base"
+          if ! git -C "$data" cat-file -e "${HEAD_SHA}^{commit}" || ! git -C "$data" cat-file -e "${BASE_SHA}^{commit}"; then
+            echo "FAIL: the event base or head commit was not fetched"
+            exit 1
+          fi
+          if ! merge_base="$(git -C "$data" merge-base "$BASE_SHA" "$HEAD_SHA")"; then
+            echo "FAIL: the pull request has no common ancestor with the base"
+            exit 1
+          fi
+          {
+            echo "DATA_GIT=$data"
+            echo "PR_HEAD_SHA=$HEAD_SHA"
+            echo "RANGE=${merge_base}..${HEAD_SHA}"
+          } >> "$GITHUB_ENV"
+          echo "range: ${merge_base}..${HEAD_SHA}"
+      - name: Write the head tree as loose blobs (data only)
+        run: |
+          set -euo pipefail
+          # Cada blob da arvore da cabeca vira um arquivo nomeado pelo proprio SHA: sem caminhos do PR,
+          # sem links simbolicos (um link vira arquivo com o texto do alvo), sem .gitattributes aplicado.
+          tree="$RUNNER_TEMP/pr-tree"
+          mkdir "$tree"
+          git -C "$DATA_GIT" ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$PR_HEAD_SHA" > "$RUNNER_TEMP/pr-tree.list"
+          while read -r type sha; do
+            [ "$type" = blob ] || continue
+            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "FAIL: unexpected tree entry"
+              exit 1
+            fi
+            git -C "$DATA_GIT" cat-file blob "$sha" > "$tree/$sha"
+          done < "$RUNNER_TEMP/pr-tree.list"
+          echo "PR_TREE=$tree" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: trusted/.nvmrc
+      - name: Write the terms list outside the checkout and the data
+        env:
+          TERMS_LIST: ${{ secrets.TERMS_LIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TERMS_LIST:-}" ]; then
+            echo "FAIL: segredo TERMS_LIST ausente ou vazio"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$TERMS_LIST" > "$RUNNER_TEMP/terms.txt"
+          if [ ! -s "$RUNNER_TEMP/terms.txt" ]; then
+            echo "FAIL: lista de termos vazia"
+            exit 1
+          fi
+      - name: Scan the pull request commits and head tree (data only, scanner from trusted/)
+        run: |
+          set -euo pipefail
+          node trusted/scripts/scan-terms.mjs \
+            --terms-file "$RUNNER_TEMP/terms.txt" \
+            --outside-of "$GITHUB_WORKSPACE" \
+            --outside-of "$PR_TREE" \
+            --outside-of "$DATA_GIT" \
+            --path "$PR_TREE" \
+            --range "$RANGE" \
+            --cwd "$DATA_GIT"
+      - name: Remove the terms list
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/terms.txt"
