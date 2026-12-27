@@ -24,6 +24,16 @@ Source: the npm registry (`npm view <package> version`), consulted on 2026-12-26
 | --- | --- | --- |
 | `vitepress` | 1.6.4 | `latest` dist-tag; the `next` tag is a 2.0 alpha and is not used |
 
+Overrides (`overrides` in `site/pnpm-workspace.yaml`), set on 2026-12-27:
+
+| Package | Version | Reason |
+| --- | --- | --- |
+| `vite` | 6.4.6 | `vitepress` 1.6.4 depends on `vite` ^5.4.14, which resolved to 5.4.21 with open advisories (critical GHSA-p4f5-76q4-ffq7, high GHSA-587h-7wmj-h5pm and others, all fixed by 6.4.6). Exact version, not a range. |
+
+`esbuild` is not overridden: `vite` 6.4.6 requires `esbuild` ^0.25.0 and resolves to 0.25.12, which
+fixes GHSA-67mh-4wv8-2f99. Build scripts stay disabled (`esbuild: false`). Remove the override when
+a `vitepress` release depends on a patched `vite` by itself.
+
 The transitive versions are fixed by `site/pnpm-lock.yaml`. Licenses are checked from the
 repository root (after the install above) with:
 
