@@ -1,0 +1,958 @@
+{
+  "schema": 3,
+  "official": true,
+  "officialBlockers": [],
+  "mode": "official",
+  "note": "Raw measurement. Scenario results and manual evidence are passed through, not produced here.",
+  "rulesSha": "2070b81d1c59cac63b2628d9678a1f98ab06f082",
+  "measuredShas": {
+    "A": "f2b7cd9f2e3098464e5c88509f0a54648d1d20ba",
+    "B": "f2b7cd9f2e3098464e5c88509f0a54648d1d20ba"
+  },
+  "rulesFrozen": {
+    "A": {
+      "ancestor": true,
+      "sectionUnchanged": true
+    },
+    "B": {
+      "ancestor": true,
+      "sectionUnchanged": true
+    }
+  },
+  "provenance": {
+    "sha": "f2b7cd9f2e3098464e5c88509f0a54648d1d20ba",
+    "snapshot": "raw git blobs of the measured SHA (cat-file, neutral git config: no attributes, filters, eol conversion or hooks) written into a new directory under os.tmpdir(), removed after the run; frozen install and spike builds ran there",
+    "treeClean": true,
+    "packageMapSha256": "c8b81549d9dd8a09ba66bb36e19d1473207e2dd063be58aa1a26fbeebbe95f9e",
+    "lockfileSha256": "a1b1bb94eee100d653208632bdc0e328726b42490993a3782f51328462fb514d",
+    "installCommand": "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --package-import-method=copy",
+    "runs": 5,
+    "declaredEntryPointSets": {
+      "A": {
+        "react": [
+          "react:.",
+          "react:./dialog",
+          "react:./input",
+          "react:./tooltip"
+        ],
+        "angular": [
+          "angular:.",
+          "angular:./dialog",
+          "angular:./input",
+          "angular:./tooltip"
+        ]
+      },
+      "B": {
+        "react": [
+          "react:.",
+          "react:./dialog",
+          "react:./input",
+          "react:./tooltip"
+        ],
+        "angular": [
+          "angular:.",
+          "angular:./dialog",
+          "angular:./input",
+          "angular:./tooltip"
+        ]
+      }
+    },
+    "entryPointSets": {
+      "A": {
+        "react": [
+          "react:.",
+          "react:./dialog",
+          "react:./input",
+          "react:./tooltip"
+        ],
+        "angular": [
+          "angular:.",
+          "angular:./dialog",
+          "angular:./input",
+          "angular:./tooltip"
+        ]
+      },
+      "B": {
+        "react": [
+          "react:.",
+          "react:./dialog",
+          "react:./input",
+          "react:./tooltip"
+        ],
+        "angular": [
+          "angular:.",
+          "angular:./dialog",
+          "angular:./input",
+          "angular:./tooltip"
+        ]
+      }
+    },
+    "classification": {
+      "source": "harness-commit",
+      "sha256": "52346d4ba8b4d2310cc58b24ddad3eab9c6d24652a7badeed86bed8998e027fd",
+      "reference": {
+        "sha256": "52346d4ba8b4d2310cc58b24ddad3eab9c6d24652a7badeed86bed8998e027fd",
+        "source": "committed tools/measure/classification.sha256 blob of the harness commit 6810ae9232de5c01571b925fa61283f31d58b378",
+        "official": true
+      }
+    },
+    "artifactHashes": {
+      "spike/a-lit/dist/button/bds-button.d.ts": "f21c9d3e31ddc770f75d46c514555354cbb2658ed698501e031ee2b0a5c8db0d",
+      "spike/a-lit/dist/button/bds-button.js": "8b928512474a70021846cabb9159dd9a4ba98fb9a0865072b56c117d73736dc2",
+      "spike/a-lit/dist/button/index.d.ts": "b1f3ef5b9d08e47bfe54281cfd196f0b6ebf1732e7824f2ac9f775cd44eb9f36",
+      "spike/a-lit/dist/button/index.js": "b1f3ef5b9d08e47bfe54281cfd196f0b6ebf1732e7824f2ac9f775cd44eb9f36",
+      "spike/a-lit/dist/dialog/bds-dialog.d.ts": "ed7577f74da5d895438ece8f391f89263bcf62d4133da02bbd869a0a2e77d210",
+      "spike/a-lit/dist/dialog/bds-dialog.js": "942a951054ba8f10972d66d43a3b347668c8932c559a77d4e0018054989cfcdb",
+      "spike/a-lit/dist/dialog/index.d.ts": "c3fd849b6940f8225363339c960cc54a6a8600e3cbb83b39e35b7b22919c5abd",
+      "spike/a-lit/dist/dialog/index.js": "c3fd849b6940f8225363339c960cc54a6a8600e3cbb83b39e35b7b22919c5abd",
+      "spike/a-lit/dist/dialog/tab-order.d.ts": "5311cdb298ba35b7ed81ed575d556d3a7cf58285afa6ac0d1e05414ef92bd288",
+      "spike/a-lit/dist/dialog/tab-order.js": "dd02465b68f31c516dc8449709eb18517f6c0c850d532de4a45a6ef39478db53",
+      "spike/a-lit/dist/index.d.ts": "7bc52ee5385422bf0643973105a61349f588c01a2e67bc4cd8bfb26d4a749388",
+      "spike/a-lit/dist/index.js": "7bc52ee5385422bf0643973105a61349f588c01a2e67bc4cd8bfb26d4a749388",
+      "spike/a-lit/dist/input/bds-input.d.ts": "71529344da9debb6c33b673ecc86293763a4056bd1a695f2cd5b8e035eb3b142",
+      "spike/a-lit/dist/input/bds-input.js": "e056b1a07f9f4672fc4ca51fd09e4e1b073bfc450fc995a437768d1657e50f81",
+      "spike/a-lit/dist/input/index.d.ts": "52d6a68704f8e5a6166dae9ab5781380f975412e631aeed33e1f58256720821a",
+      "spike/a-lit/dist/input/index.js": "52d6a68704f8e5a6166dae9ab5781380f975412e631aeed33e1f58256720821a",
+      "spike/a-lit/dist/shared.d.ts": "4255a665905126fba8ffeeafedcc3206cacc14407f5abf72df123915c2624242",
+      "spike/a-lit/dist/shared.js": "51bce8ee5b698dd03d407439199eaf2805258650cdb6d61a58abeb49f7cf6d89",
+      "spike/a-lit/dist/tooltip/bds-tooltip.d.ts": "fb8c1f18799d1131dcef6a133ecb511e394cb25ee347858bc507b5137f73d19e",
+      "spike/a-lit/dist/tooltip/bds-tooltip.js": "a8687f22523cd0679b4f825b418318bc09fddd330f129565bba794280b8c561a",
+      "spike/a-lit/dist/tooltip/index.d.ts": "24d12db3ab16e81dce99b90124b3ec7b9df822a4c0a11832602775097388a512",
+      "spike/a-lit/dist/tooltip/index.js": "24d12db3ab16e81dce99b90124b3ec7b9df822a4c0a11832602775097388a512",
+      "spike/a-lit-react/dist/button/index.d.ts": "3179bb7b25e071f2be4688a597c9531bd3d6b01e526a8234f34e3f2665a94d4c",
+      "spike/a-lit-react/dist/button/index.js": "30bcfd406721844167928424de710ce2aa68466482e5b054c41f721e6cde7dcb",
+      "spike/a-lit-react/dist/dialog/index.d.ts": "890b30f20d3e851f28f5447a429000465f94a55de558eb4a2819ac75b9326d5a",
+      "spike/a-lit-react/dist/dialog/index.js": "44f45037465558e4e189153e26cfee7fcc1fde2f31b3d3ccebf6b4d7a2300462",
+      "spike/a-lit-react/dist/index.d.ts": "47737aa6dbb872f9db5702d5f7cc88f08b6ba212cfa13a18984a0a92c82a0a9f",
+      "spike/a-lit-react/dist/index.js": "c8f0b0991a2f6d8fe715362ded865db26e6a1d51e7271ddf54d3be9f7b1cdd1e",
+      "spike/a-lit-react/dist/input/index.d.ts": "5d350116f5228871424bbb6194cc47db4e0ecb91a5c6376da8ef6d769d58abab",
+      "spike/a-lit-react/dist/input/index.js": "276c32e79113591d1172a622cd68867d639be9c5ca9f480cefe97a87fdc42c16",
+      "spike/a-lit-react/dist/internal.d.ts": "06a8456a7ffa4741085afe71800ba5c865318026a0fc6d301e59ec3917427b07",
+      "spike/a-lit-react/dist/internal.js": "41e31f818af970e5160b1030e05cde6be7f904db455edf025c25b422eaca9850",
+      "spike/a-lit-react/dist/tooltip/index.d.ts": "a5b7db4b5adda9fd42d531f955adcdc70edd5b8994a90a5c2d1e8dbeefde4551",
+      "spike/a-lit-react/dist/tooltip/index.js": "71d9379b2a121677690a9e8240b5af1c0f7a6b1ab2c3bd180b1a630e6dc7242c",
+      "spike/a-lit-angular/dist/.npmignore": "675554fd32b87f9790e8aad1469d5331e319c2d7a4c3f6964dcd83684f720064",
+      "spike/a-lit-angular/dist/dialog/index.d.ts": "03925f84f2479aa0ed2100b10d01082acc3ec7cb4ff66d30e5c0dba9042e4b19",
+      "spike/a-lit-angular/dist/dialog/index.js": "74f7cf9290fd474bbdb8cedf52994f8028007168522e99d1952d621ee6762aa8",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-dialog.mjs": "144d2fec94dce3fab83b6ef2c054ff720fef157baa6fcb3cbb0f22e4d7e65a40",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-dialog.mjs.map": "8eaee39c8dbf8d1d7980c9bf2ae06f2f0f1c7749f5866c067354309e714f837f",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-input.mjs": "c5c340aec13d6d6d1624f5c6b935aa35f5b468eb86aacdb118bce502d789d93b",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-input.mjs.map": "89dd7b63625b775fd62250ce1add02c7597ea648c0f9caf2e88b4392c338b640",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-tooltip.mjs": "d78423a8b49b5d28f8897e26e209170fce039ca8cd1304b6b3c71fa9fb0f727d",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular-tooltip.mjs.map": "926614a867208e3f47c933d65248252c2d373df385192bfd63eddec8515e6af8",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular.mjs": "87821e4ee1e3b5c870ac92b337eb33c0d95f699ba57436435de4a0975dc4bdc9",
+      "spike/a-lit-angular/dist/fesm2022/spike-a-lit-angular.mjs.map": "bc7ec94c979d9397ab4331e4d242ffc23d8e926e86a9d66bc3e135fdf8920fae",
+      "spike/a-lit-angular/dist/index.d.ts": "d9defbb620474f03b3cc1362f5ccfd609fd88f9fde89c4222a88fad3c6951960",
+      "spike/a-lit-angular/dist/index.js": "1396115adceae3e9743472b9f8270cc6676d36c5ac0ef19d704ac5dbbafe58e1",
+      "spike/a-lit-angular/dist/input/index.d.ts": "9e6592bcab8583cfbb52e670a4213c25484a12054ceb4eb7cb63f6234cc4081c",
+      "spike/a-lit-angular/dist/input/index.js": "8ebe1867397262e9f25f4eec4ad1b2ac9245024927d7f6fa30976a18d3b4e9d7",
+      "spike/a-lit-angular/dist/tooltip/index.d.ts": "b85271aee82d194319632c8caf0dfef57fd06eb82172c4d9cc1715d3ad0993bb",
+      "spike/a-lit-angular/dist/tooltip/index.js": "0ddd0a665038be167c5ea6605c102a580cb31b392cfde59149b487eff5389536",
+      "spike/a-lit-angular/dist/types/spike-a-lit-angular-dialog.d.ts": "0b1dd251a51eab68fda4ff712495615113b31bf2fb82ea47a686a860b8a9d11d",
+      "spike/a-lit-angular/dist/types/spike-a-lit-angular-input.d.ts": "f9e8c5ae7877808379e1aa378380ddc8442d1a1950a59a75367a51ec291dd70f",
+      "spike/a-lit-angular/dist/types/spike-a-lit-angular-tooltip.d.ts": "5bf06e6836a953cb6248db5949d84176639e3a5eb050d8ec8a0afe125d2f05a4",
+      "spike/a-lit-angular/dist/types/spike-a-lit-angular.d.ts": "c62994cf4e8d308f0b50579580268560a6ef868fabdb3e38bda09c77b8c9ffb8",
+      "spike/b-react/dist/button/index.d.ts": "dedd1b3b5d8a474e4e01fce78355f4a490362e2be9a9efc4687566b34fa507bb",
+      "spike/b-react/dist/button/index.js": "9e477f777c5dd259e008a95673b185ea69f3d328a284dd7cc5b82cfea664e6e8",
+      "spike/b-react/dist/dialog/index.d.ts": "30c33b941b9851ebe0f4876ca6e424603e83dd4e15652e68703eb73905170050",
+      "spike/b-react/dist/dialog/index.js": "05d3dc777207c439666145c8bc96379426950589459e497e5f48ce5e987a6273",
+      "spike/b-react/dist/dialog/wrap.d.ts": "ea2202e79d23beb89871dbfc0305f0062e21b4c39d15a4213aebd554cf1a5ec6",
+      "spike/b-react/dist/dialog/wrap.js": "d4103116d81c7919bf210ac78dcd0d0a34d1c5a69889b6bda682d0ba69490a79",
+      "spike/b-react/dist/index.d.ts": "f385cdc537ace41f5325b7dc78664e25d6844bfa754ddad9aed608f6519e47a1",
+      "spike/b-react/dist/index.js": "c8f0b0991a2f6d8fe715362ded865db26e6a1d51e7271ddf54d3be9f7b1cdd1e",
+      "spike/b-react/dist/input/index.d.ts": "e80e79b7ddbf7f832037069eff807eea80d20c07cd07b6b03d16b4e778af39eb",
+      "spike/b-react/dist/input/index.js": "fe5e972b8b01948fef2e448c2da1a40f03bdefddfabb68e56387f01e19df932e",
+      "spike/b-react/dist/internal.d.ts": "54a7510c00a6d62eaa4a447445c31b2165e7a924b0bfc81b784bd41de783007f",
+      "spike/b-react/dist/internal.js": "1c185cdaaf1dc90bd09076768d268cbd4bb3fc1ccb93a784d1af5be0c31f0846",
+      "spike/b-react/dist/styles.d.ts": "64eb941a2b92550886a82940a5a94a994a91d4266d8b2c4cc06322a938b264cb",
+      "spike/b-react/dist/styles.js": "4bfe713970d6301e56e8c68dc03130ba26ba65b1d6321670edb8a7568666744b",
+      "spike/b-react/dist/tooltip/index.d.ts": "fd6647bf789ccd00a91705ca2825641dad94c96279f884a5683259cf1bce3b2e",
+      "spike/b-react/dist/tooltip/index.js": "86630acd8a6c8408a54153c68f01fe3247bbe99c10f3d7c1f6a2dd03527294d5",
+      "spike/b-angular/dist/.npmignore": "675554fd32b87f9790e8aad1469d5331e319c2d7a4c3f6964dcd83684f720064",
+      "spike/b-angular/dist/dialog/index.d.ts": "19e76a7bb91cedeed952e26e0b6e61b6a3f8cb210af87b9c2665832181a9d8fb",
+      "spike/b-angular/dist/dialog/index.js": "d279b690697688e51147dd58be662aeb96981af2f84fb3363be9860e38f605dd",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-dialog.mjs": "105900eb7c2341a7876794408b98a3c73c2f1c5324e2a2f127cb860af07c7dbb",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-dialog.mjs.map": "5231e94ccaff8cbd2ebd2d4e162b8ba684a04aab91e20adfbec888a547c89cd6",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-input.mjs": "44cec3dbb1f7be06fcf63977ce05c5c171f2f42319b3ef17cc0c051ca558686c",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-input.mjs.map": "432c9ca11a362d5284a1e0b2e84ebc946f629564935e9278d2c409fc71c81224",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-tooltip.mjs": "0e45f4cddfad50741a55bfcf4e29882b02a5287eafa2c4bfdaaafcc7dc92b84a",
+      "spike/b-angular/dist/fesm2022/spike-b-angular-tooltip.mjs.map": "85ec7db73dace341b6557d6ae11afffeb4e5f4ac81f11bedf679678bf6623275",
+      "spike/b-angular/dist/fesm2022/spike-b-angular.mjs": "2fb425c75f49d81953ff6342806d12d7f3e57487f310ab6c8a80fefb810b9fac",
+      "spike/b-angular/dist/fesm2022/spike-b-angular.mjs.map": "1154e93afab9ac0887d21f2205a1550edcaf644e13bc83aa3227199f84bea994",
+      "spike/b-angular/dist/index.d.ts": "2c740386f6b440a0559607df83a4ebf76ce13eddf35c078658c00a2ccd55ad5e",
+      "spike/b-angular/dist/index.js": "3e988267073642a23a6bbeac915e601487e61ae9bbbe1e61e72aa60b6abbef87",
+      "spike/b-angular/dist/input/index.d.ts": "12d7e5829b46be1bea043ea707259ed382717df90ba714afde7c2a897644f3f9",
+      "spike/b-angular/dist/input/index.js": "bc5a8ac5d9f6dad0ae91dd540740542961f9c6511330030bf3af936b979f25e2",
+      "spike/b-angular/dist/tooltip/index.d.ts": "2111057689fd5c9ddf844dd358dd9665d8a6e7d7543b24c0618ed600b458e42b",
+      "spike/b-angular/dist/tooltip/index.js": "d7473920e80de914aadf4aa0545b1c806f96a5ac0f086d75527d2b54e9821ac0",
+      "spike/b-angular/dist/types/spike-b-angular-dialog.d.ts": "f6cdc9508f01d0134fccdd302a9d7385ab76d1b44d4bd299415d8c6a8a0df1f4",
+      "spike/b-angular/dist/types/spike-b-angular-input.d.ts": "bef92d15cfb34c36a1a840f3888fab815b871f0d438fc8ef84b548aa064541c6",
+      "spike/b-angular/dist/types/spike-b-angular-tooltip.d.ts": "8dd481feb26501825f07cc376dbf022f47f6440a5cb2f95f56198d77367afc99",
+      "spike/b-angular/dist/types/spike-b-angular.d.ts": "129d635b8e04db9ba1f8ab8803473f1b74d252e95d784fcd8b1b0ee1577ac26e"
+    }
+  },
+  "runs": 5,
+  "date": "2026-12-26T23:20:21.300Z",
+  "environment": {
+    "os": "win32 10.0.26300",
+    "arch": "x64",
+    "node": "24.18.1",
+    "sanitizedEnvKeys": [
+      "APPDATA",
+      "CI",
+      "COMPUTERNAME",
+      "COREPACK_HOME",
+      "ComSpec",
+      "HOME",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "LOCALAPPDATA",
+      "LOGONSERVER",
+      "NG_CLI_ANALYTICS",
+      "NODE_ENV",
+      "NPM_CONFIG_GLOBALCONFIG",
+      "NPM_CONFIG_USERCONFIG",
+      "PATH",
+      "PATHEXT",
+      "ProgramData",
+      "ProgramFiles",
+      "ProgramFiles(x86)",
+      "ProgramW6432",
+      "SystemDrive",
+      "SystemRoot",
+      "TEMP",
+      "TMP",
+      "USERDOMAIN",
+      "USERNAME",
+      "USERPROFILE",
+      "XDG_CACHE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "windir"
+    ],
+    "envAllowlist": [
+      "PATH",
+      "PATHEXT",
+      "SYSTEMROOT",
+      "SYSTEMDRIVE",
+      "WINDIR",
+      "COMSPEC",
+      "TEMP",
+      "TMP",
+      "TMPDIR",
+      "HOME",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "USERPROFILE",
+      "LOGONSERVER",
+      "USERDOMAIN",
+      "COMPUTERNAME",
+      "APPDATA",
+      "LOCALAPPDATA",
+      "PROGRAMDATA",
+      "PROGRAMFILES",
+      "PROGRAMFILES(X86)",
+      "PROGRAMW6432",
+      "USERNAME",
+      "LANG",
+      "LC_ALL",
+      "COREPACK_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "NPM_CONFIG_USERCONFIG",
+      "NPM_CONFIG_GLOBALCONFIG",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "NO_PROXY",
+      "NODE_EXTRA_CA_CERTS",
+      "SSL_CERT_FILE"
+    ],
+    "nodeEnv": "production",
+    "isolation": {
+      "userConfig": "HOME, USERPROFILE, APPDATA, LOCALAPPDATA and XDG_* point at one directory created fresh with a random name under os.tmpdir() and asserted empty (only the npm config files and COREPACK_HOME created with it) before anything ran",
+      "npmConfigFiles": "NPM_CONFIG_USERCONFIG and NPM_CONFIG_GLOBALCONFIG are the two empty files created in that directory (asserted)",
+      "corepackHome": "fresh empty directory inside the isolated HOME (asserted empty before use); the package manager is obtained per the packageManager field",
+      "path": [
+        "directory of the running node executable",
+        "OS system directory",
+        "OS system directory",
+        "OS system directory",
+        "OS system directory",
+        "directory of the system-wide git installation"
+      ],
+      "processes": "every child process gets its paths and values as argv elements (no shell)",
+      "store": "per-run store created empty inside the isolated HOME; --package-import-method=copy",
+      "installMs": 66763,
+      "nodeModulesLinks": {
+        "filesChecked": 22588,
+        "maxLinks": 1
+      },
+      "installFlags": [
+        "install",
+        "--frozen-lockfile",
+        "--ignore-scripts",
+        "--ignore-pnpmfile",
+        "--package-import-method=copy"
+      ],
+      "packageManager": {
+        "field": "pnpm@12.31.0",
+        "name": "pnpm",
+        "versionRun": "12.31.0",
+        "hashInField": null,
+        "hashAsserted": false,
+        "corepackRecordedHash": "sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0",
+        "obtainedBy": "Corepack of the running node, into a fresh empty COREPACK_HOME, per the packageManager field",
+        "corepackVersion": "0.35.0"
+      },
+      "pnpmConfig": {
+        "command": "pnpm config list --json",
+        "keys": [
+          "@jsr:registry",
+          "registries",
+          "registry",
+          "userAgent"
+        ],
+        "userLevelSettings": "none"
+      }
+    }
+  },
+  "tools": {
+    "pins": {
+      "size-limit": "14.3.0",
+      "@size-limit/file": "14.3.0",
+      "vite": "7.3.8"
+    },
+    "installed": {
+      "size-limit": "14.3.0",
+      "@size-limit/file": "14.3.0",
+      "vite": "7.3.8",
+      "esbuild": "0.28.2"
+    },
+    "realPaths": {
+      "size-limit": "node_modules/.pnpm/size-limit@14.3.0/node_modules/size-limit/package.json",
+      "@size-limit/file": "node_modules/.pnpm/@size-limit+file@14.3.0_size-limit@14.3.0/node_modules/@size-limit/file/package.json",
+      "vite": "node_modules/.pnpm/vite@7.3.8_@types+node@24.1_ba0186a01df3904b517e052a50441ee7/node_modules/vite/package.json",
+      "esbuild (module)": "node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js",
+      "esbuild (executable)": "node_modules/.pnpm/@esbuild+win32-x64@0.28.2/node_modules/@esbuild/win32-x64/esbuild.exe",
+      "rollup": "node_modules/.pnpm/rollup@4.71.1/node_modules/rollup/package.json",
+      "@angular/compiler-cli": "node_modules/.pnpm/@angular+compiler-cli@22.3._7f27f3c8b46e0f50eb297bd51aaf649d/node_modules/@angular/compiler-cli/package.json",
+      "@babel/core": "node_modules/.pnpm/@babel+core@8.1.0/node_modules/@babel/core/package.json"
+    },
+    "typescript": "6.0.3",
+    "lit": "3.3.3",
+    "react": "19.3.1",
+    "angularCore": "22.3.4",
+    "angularLinker": {
+      "config": {
+        "linkerJitMode": false,
+        "sourceMapping": false,
+        "unknownDeclarationVersionHandling": "error"
+      },
+      "versions": {
+        "A": "22.3.4+babel 8.1.0",
+        "B": "22.3.4+babel 8.1.0"
+      }
+    },
+    "compressor": "brotli quality 11 via node:zlib, measured by size-limit with @size-limit/file at the pins"
+  },
+  "bundlingPolicy": {
+    "bundler": "vite library mode (programmatic build), one fresh build and output directory per run",
+    "format": "es",
+    "minify": "esbuild (in es library mode vite keeps whitespace and pure annotations)",
+    "target": "es2022",
+    "external": [
+      "/^react(\\/|$)/",
+      "/^react-dom(\\/|$)/",
+      "/^@angular\\//",
+      "/^rxjs(\\/|$)/",
+      "/^tslib$/"
+    ],
+    "bundled": "everything else reachable from the entry: third-party dependencies (lit), the approach-A core, sibling entry points of the same package",
+    "nodeEnv": "production, forced during every build whatever the ambient NODE_ENV is",
+    "treeShaking": "rollup default; the whole public API of the entry is retained (library entry), no consumer-side pruning",
+    "angularLinker": "applied to Angular entries of A and of B alike, before bundling (see tools.angularLinker)",
+    "meter": "size-limit with @size-limit/file at the ADR pins, called on every emitted artifact (subdirectories included); cross-checked against node:zlib Brotli quality 11"
+  },
+  "approaches": {
+    "A": {
+      "packages": {
+        "react": "spike-a-lit-react",
+        "angular": "spike-a-lit-angular"
+      },
+      "packageInfo": {
+        "react": {
+          "package": "spike-a-lit-react",
+          "sharedTooling": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          },
+          "classified": [],
+          "unassigned": [],
+          "identicalInGraph": [],
+          "outside": []
+        },
+        "angular": {
+          "package": "spike-a-lit-angular",
+          "sharedTooling": {
+            "lines": 18,
+            "files": 1,
+            "paths": [
+              "align-exports.mjs"
+            ]
+          },
+          "classified": [],
+          "unassigned": [],
+          "identicalInGraph": [],
+          "outside": []
+        }
+      },
+      "entryPoints": {
+        "react:.": {
+          "framework": "react",
+          "package": "spike-a-lit-react",
+          "entry": ".",
+          "linked": false,
+          "bytes": 33580,
+          "compressedBytes": 8846,
+          "runsBytes": [
+            8846,
+            8846,
+            8846,
+            8846,
+            8846
+          ],
+          "variation": 0,
+          "lines": 171,
+          "files": 6,
+          "sourceFiles": [
+            "src/button/index.ts",
+            "src/dialog/index.ts",
+            "src/index.ts",
+            "src/input/index.ts",
+            "src/internal.ts",
+            "src/tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 550,
+            "files": 11,
+            "paths": [
+              "src/button/bds-button.ts",
+              "src/button/index.ts",
+              "src/dialog/bds-dialog.ts",
+              "src/dialog/index.ts",
+              "src/dialog/tab-order.ts",
+              "src/index.ts",
+              "src/input/bds-input.ts",
+              "src/input/index.ts",
+              "src/shared.ts",
+              "src/tooltip/bds-tooltip.ts",
+              "src/tooltip/index.ts"
+            ]
+          }
+        },
+        "react:./input": {
+          "framework": "react",
+          "package": "spike-a-lit-react",
+          "entry": "./input",
+          "linked": false,
+          "bytes": 25773,
+          "compressedBytes": 7292,
+          "runsBytes": [
+            7292,
+            7292,
+            7292,
+            7292,
+            7292
+          ],
+          "variation": 0,
+          "lines": 103,
+          "files": 2,
+          "sourceFiles": [
+            "src/input/index.ts",
+            "src/internal.ts"
+          ],
+          "sharedCore": {
+            "lines": 213,
+            "files": 3,
+            "paths": [
+              "src/input/bds-input.ts",
+              "src/input/index.ts",
+              "src/shared.ts"
+            ]
+          }
+        },
+        "react:./dialog": {
+          "framework": "react",
+          "package": "spike-a-lit-react",
+          "entry": "./dialog",
+          "linked": false,
+          "bytes": 24686,
+          "compressedBytes": 7187,
+          "runsBytes": [
+            7187,
+            7187,
+            7187,
+            7187,
+            7187
+          ],
+          "variation": 0,
+          "lines": 65,
+          "files": 2,
+          "sourceFiles": [
+            "src/dialog/index.ts",
+            "src/internal.ts"
+          ],
+          "sharedCore": {
+            "lines": 187,
+            "files": 4,
+            "paths": [
+              "src/dialog/bds-dialog.ts",
+              "src/dialog/index.ts",
+              "src/dialog/tab-order.ts",
+              "src/shared.ts"
+            ]
+          }
+        },
+        "react:./tooltip": {
+          "framework": "react",
+          "package": "spike-a-lit-react",
+          "entry": "./tooltip",
+          "linked": false,
+          "bytes": 23499,
+          "compressedBytes": 6715,
+          "runsBytes": [
+            6715,
+            6715,
+            6715,
+            6715,
+            6715
+          ],
+          "variation": 0,
+          "lines": 61,
+          "files": 2,
+          "sourceFiles": [
+            "src/internal.ts",
+            "src/tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 132,
+            "files": 3,
+            "paths": [
+              "src/shared.ts",
+              "src/tooltip/bds-tooltip.ts",
+              "src/tooltip/index.ts"
+            ]
+          }
+        },
+        "angular:.": {
+          "framework": "angular",
+          "package": "spike-a-lit-angular",
+          "entry": ".",
+          "linked": true,
+          "bytes": 36290,
+          "compressedBytes": 9272,
+          "runsBytes": [
+            9272,
+            9272,
+            9272,
+            9272,
+            9272
+          ],
+          "variation": 0,
+          "lines": 113,
+          "files": 4,
+          "sourceFiles": [
+            "dialog/index.ts",
+            "input/index.ts",
+            "src/index.ts",
+            "tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 550,
+            "files": 11,
+            "paths": [
+              "src/button/bds-button.ts",
+              "src/button/index.ts",
+              "src/dialog/bds-dialog.ts",
+              "src/dialog/index.ts",
+              "src/dialog/tab-order.ts",
+              "src/index.ts",
+              "src/input/bds-input.ts",
+              "src/input/index.ts",
+              "src/shared.ts",
+              "src/tooltip/bds-tooltip.ts",
+              "src/tooltip/index.ts"
+            ]
+          }
+        },
+        "angular:./input": {
+          "framework": "angular",
+          "package": "spike-a-lit-angular",
+          "entry": "./input",
+          "linked": true,
+          "bytes": 27052,
+          "compressedBytes": 7559,
+          "runsBytes": [
+            7559,
+            7559,
+            7559,
+            7559,
+            7559
+          ],
+          "variation": 0,
+          "lines": 64,
+          "files": 1,
+          "sourceFiles": [
+            "input/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 213,
+            "files": 3,
+            "paths": [
+              "src/input/bds-input.ts",
+              "src/input/index.ts",
+              "src/shared.ts"
+            ]
+          }
+        },
+        "angular:./dialog": {
+          "framework": "angular",
+          "package": "spike-a-lit-angular",
+          "entry": "./dialog",
+          "linked": true,
+          "bytes": 24738,
+          "compressedBytes": 7286,
+          "runsBytes": [
+            7286,
+            7286,
+            7286,
+            7286,
+            7286
+          ],
+          "variation": 0,
+          "lines": 12,
+          "files": 1,
+          "sourceFiles": [
+            "dialog/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 187,
+            "files": 4,
+            "paths": [
+              "src/dialog/bds-dialog.ts",
+              "src/dialog/index.ts",
+              "src/dialog/tab-order.ts",
+              "src/shared.ts"
+            ]
+          }
+        },
+        "angular:./tooltip": {
+          "framework": "angular",
+          "package": "spike-a-lit-angular",
+          "entry": "./tooltip",
+          "linked": true,
+          "bytes": 23503,
+          "compressedBytes": 6773,
+          "runsBytes": [
+            6773,
+            6773,
+            6773,
+            6773,
+            6773
+          ],
+          "variation": 0,
+          "lines": 11,
+          "files": 1,
+          "sourceFiles": [
+            "tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 132,
+            "files": 3,
+            "paths": [
+              "src/shared.ts",
+              "src/tooltip/bds-tooltip.ts",
+              "src/tooltip/index.ts"
+            ]
+          }
+        }
+      },
+      "aggregate": {
+        "weight": 60930,
+        "variation": 0,
+        "lines": 600,
+        "files": 19
+      }
+    },
+    "B": {
+      "packages": {
+        "react": "spike-b-react",
+        "angular": "spike-b-angular"
+      },
+      "packageInfo": {
+        "react": {
+          "package": "spike-b-react",
+          "sharedTooling": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          },
+          "classified": [],
+          "unassigned": [],
+          "identicalInGraph": [],
+          "outside": []
+        },
+        "angular": {
+          "package": "spike-b-angular",
+          "sharedTooling": {
+            "lines": 18,
+            "files": 1,
+            "paths": [
+              "align-exports.mjs"
+            ]
+          },
+          "classified": [],
+          "unassigned": [],
+          "identicalInGraph": [],
+          "outside": []
+        }
+      },
+      "entryPoints": {
+        "react:.": {
+          "framework": "react",
+          "package": "spike-b-react",
+          "entry": ".",
+          "linked": false,
+          "bytes": 5921,
+          "compressedBytes": 2027,
+          "runsBytes": [
+            2027,
+            2027,
+            2027,
+            2027,
+            2027
+          ],
+          "variation": 0,
+          "lines": 278,
+          "files": 8,
+          "sourceFiles": [
+            "src/button/index.tsx",
+            "src/dialog/index.tsx",
+            "src/dialog/wrap.ts",
+            "src/index.ts",
+            "src/input/index.tsx",
+            "src/internal.ts",
+            "src/styles.ts",
+            "src/tooltip/index.tsx"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "react:./input": {
+          "framework": "react",
+          "package": "spike-b-react",
+          "entry": "./input",
+          "linked": false,
+          "bytes": 2955,
+          "compressedBytes": 1085,
+          "runsBytes": [
+            1085,
+            1085,
+            1085,
+            1085,
+            1085
+          ],
+          "variation": 0,
+          "lines": 130,
+          "files": 3,
+          "sourceFiles": [
+            "src/input/index.tsx",
+            "src/internal.ts",
+            "src/styles.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "react:./dialog": {
+          "framework": "react",
+          "package": "spike-b-react",
+          "entry": "./dialog",
+          "linked": false,
+          "bytes": 3628,
+          "compressedBytes": 1306,
+          "runsBytes": [
+            1306,
+            1306,
+            1306,
+            1306,
+            1306
+          ],
+          "variation": 0,
+          "lines": 148,
+          "files": 4,
+          "sourceFiles": [
+            "src/dialog/index.tsx",
+            "src/dialog/wrap.ts",
+            "src/internal.ts",
+            "src/styles.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "react:./tooltip": {
+          "framework": "react",
+          "package": "spike-b-react",
+          "entry": "./tooltip",
+          "linked": false,
+          "bytes": 2693,
+          "compressedBytes": 1008,
+          "runsBytes": [
+            1008,
+            1008,
+            1008,
+            1008,
+            1008
+          ],
+          "variation": 0,
+          "lines": 96,
+          "files": 2,
+          "sourceFiles": [
+            "src/styles.ts",
+            "src/tooltip/index.tsx"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "angular:.": {
+          "framework": "angular",
+          "package": "spike-b-angular",
+          "entry": ".",
+          "linked": true,
+          "bytes": 14837,
+          "compressedBytes": 3146,
+          "runsBytes": [
+            3146,
+            3146,
+            3146,
+            3146,
+            3146
+          ],
+          "variation": 0,
+          "lines": 228,
+          "files": 5,
+          "sourceFiles": [
+            "dialog/index.ts",
+            "dialog/tab-order.ts",
+            "input/index.ts",
+            "src/index.ts",
+            "tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "angular:./input": {
+          "framework": "angular",
+          "package": "spike-b-angular",
+          "entry": "./input",
+          "linked": true,
+          "bytes": 5055,
+          "compressedBytes": 1512,
+          "runsBytes": [
+            1512,
+            1512,
+            1512,
+            1512,
+            1512
+          ],
+          "variation": 0,
+          "lines": 76,
+          "files": 1,
+          "sourceFiles": [
+            "input/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "angular:./dialog": {
+          "framework": "angular",
+          "package": "spike-b-angular",
+          "entry": "./dialog",
+          "linked": true,
+          "bytes": 3798,
+          "compressedBytes": 1383,
+          "runsBytes": [
+            1383,
+            1383,
+            1383,
+            1383,
+            1383
+          ],
+          "variation": 0,
+          "lines": 63,
+          "files": 2,
+          "sourceFiles": [
+            "dialog/index.ts",
+            "dialog/tab-order.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        },
+        "angular:./tooltip": {
+          "framework": "angular",
+          "package": "spike-b-angular",
+          "entry": "./tooltip",
+          "linked": true,
+          "bytes": 4015,
+          "compressedBytes": 1288,
+          "runsBytes": [
+            1288,
+            1288,
+            1288,
+            1288,
+            1288
+          ],
+          "variation": 0,
+          "lines": 59,
+          "files": 1,
+          "sourceFiles": [
+            "tooltip/index.ts"
+          ],
+          "sharedCore": {
+            "lines": 0,
+            "files": 0,
+            "paths": []
+          }
+        }
+      },
+      "aggregate": {
+        "weight": 12755,
+        "variation": 0,
+        "lines": 1078,
+        "files": 26
+      }
+    }
+  }
+}

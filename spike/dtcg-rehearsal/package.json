@@ -1,0 +1,17 @@
+{
+  "name": "spike-dtcg-rehearsal",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway rehearsal of the future tokens pipeline (Style Dictionary, DTCG 2025.10). Not published.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.ts",
+    "typecheck": "node build.ts && node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "style-dictionary": "5.8.1",
+    "typescript": "6.0.3"
+  }
+}

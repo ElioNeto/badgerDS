@@ -1,4 +1,12 @@
 packages:
   - "packages/*"
+  - "spike/a-lit"
+  - "spike/a-lit-react"
+  - "spike/a-lit-angular"
+  - "spike/b-react"
+  - "spike/b-angular"
+  - "spike/dtcg-rehearsal"
+  - "spike/visual"
 allowBuilds:
+  "@parcel/watcher": false
   esbuild: false

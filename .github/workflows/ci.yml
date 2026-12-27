@@ -27,6 +27,11 @@ name: ci
 #   PR, base do merge group, SHA anterior de main); a revisao avaliada entra so como objetos git.
 #   Nao ve: o commit efemero de merge que o GitHub
 #   cria em refs/pull/N/merge (nunca entra em main); commits anteriores ao intervalo.
+# visual (baseline visual Linux, Dialog aberto, Input em foco e invalido, Tooltip visivel, nas 4 variantes)
+#   Ve: as 4 variantes construidas como consumidor limpo (tarballs) do objeto acima, no Chromium da imagem
+#   oficial do Playwright fixada por digest (a mesma que gerou a baseline em spike/visual/__screenshots__/).
+#   Nao ve: Windows (WebView2), macOS (WKWebView) e Linux/WebKitGTK; navegadores alem do Chromium; estados fora
+#   dos quatro listados. Nao entra no `pnpm test` local: roda so aqui e por `pnpm test:visual` (que delega ao conteiner).
 # terms (terms.yml, workflow separado, so workflow_dispatch a partir de main sobre um SHA candidato)
 #   Nao e um check automatico de PR. A barreira antes do merge e o pre-push local mais uma
 #   execucao do terms.yml sobre o SHA candidato (PR, objeto de merge ou SHA promovido); check
@@ -112,7 +117,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
+
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    container:
+      # Playwright 1.66.1 (noble), digest do indice multi-arch lido em mcr.microsoft.com em 2026-12-27;
+      # o mesmo valor de IMAGE em spike/visual/update-baseline.mjs (spike/visual/pin.test.mjs confere).
+      image: mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the four variants against the committed Linux baseline
+        run: sh spike/visual/in-container.sh verify
 
   audit:
     runs-on: ubuntu-24.04

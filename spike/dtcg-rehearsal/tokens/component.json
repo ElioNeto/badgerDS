@@ -1,0 +1,8 @@
+{
+  "dialog": {
+    "backdrop": {
+      "color": { "$type": "color", "$value": "{color.overlay.scrim}" }
+    },
+    "padding": { "$type": "dimension", "$value": "{space.inset.default}" }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "name": "spike-a-lit-angular",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Spike A Angular directives over the Lit core (Button, Input, Dialog, Tooltip). Not published.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": true,
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./input": {
+      "types": "./dist/input/index.d.ts",
+      "import": "./dist/input/index.js"
+    },
+    "./dialog": {
+      "types": "./dist/dialog/index.d.ts",
+      "import": "./dist/dialog/index.js"
+    },
+    "./tooltip": {
+      "types": "./dist/tooltip/index.d.ts",
+      "import": "./dist/tooltip/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node node_modules/ng-packagr/src/cli/main.js -p ng-package.json -c tsconfig.build.json && node align-exports.mjs",
+    "prepack": "corepack pnpm --filter spike-a-lit run build && corepack pnpm run build",
+    "test:browser": "corepack pnpm --filter spike-a-lit run build && corepack pnpm run build && vitest run --config test/vitest.config.ts"
+  },
+  "dependencies": {
+    "spike-a-lit": "workspace:*"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.3.4",
+    "@angular/common": "^22.3.4",
+    "@angular/forms": "^22.3.4"
+  },
+  "devDependencies": {
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/compiler-cli": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "ng-packagr": "22.3.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1",
+    "typescript": "6.0.3"
+  }
+}

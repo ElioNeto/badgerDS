@@ -1,0 +1,185 @@
+{
+  "$comment": "Workspace to publishable manifest map for the F0 spike. Exports use ESM plus a types file per subpath; peers are declared per package as caret ranges of the versions pinned in ADR-0001 ('Versoes fixadas'); internal dependencies use the value 'workspace'.",
+  "implementations": {
+    "a-lit": {
+      "react": "spike-a-lit-react",
+      "angular": "spike-a-lit-angular"
+    },
+    "b": {
+      "react": "spike-b-react",
+      "angular": "spike-b-angular"
+    }
+  },
+  "packages": {
+    "spike-a-lit": {
+      "workspace": "spike/a-lit",
+      "license": "MIT",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "lit": "3.3.3"
+      },
+      "peerDependencies": {}
+    },
+    "spike-a-lit-react": {
+      "workspace": "spike/a-lit-react",
+      "license": "MIT",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "spike-a-lit": "workspace"
+      },
+      "peerDependencies": {
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+      }
+    },
+    "spike-a-lit-angular": {
+      "workspace": "spike/a-lit-angular",
+      "license": "MIT",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {
+        "spike-a-lit": "workspace"
+      },
+      "peerDependencies": {
+        "@angular/core": "^22.3.4",
+        "@angular/common": "^22.3.4",
+        "@angular/forms": "^22.3.4"
+      }
+    },
+    "spike-b-react": {
+      "workspace": "spike/b-react",
+      "license": "MIT",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {},
+      "peerDependencies": {
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+      }
+    },
+    "spike-b-angular": {
+      "workspace": "spike/b-angular",
+      "license": "MIT",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "import": "./dist/index.js"
+        },
+        "./input": {
+          "types": "./dist/input/index.d.ts",
+          "import": "./dist/input/index.js"
+        },
+        "./dialog": {
+          "types": "./dist/dialog/index.d.ts",
+          "import": "./dist/dialog/index.js"
+        },
+        "./tooltip": {
+          "types": "./dist/tooltip/index.d.ts",
+          "import": "./dist/tooltip/index.js"
+        }
+      },
+      "types": {
+        ".": "./dist/index.d.ts",
+        "./input": "./dist/input/index.d.ts",
+        "./dialog": "./dist/dialog/index.d.ts",
+        "./tooltip": "./dist/tooltip/index.d.ts"
+      },
+      "dependencies": {},
+      "peerDependencies": {
+        "@angular/core": "^22.3.4",
+        "@angular/common": "^22.3.4",
+        "@angular/forms": "^22.3.4"
+      }
+    }
+  }
+}

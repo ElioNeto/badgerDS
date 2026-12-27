@@ -1,0 +1,17 @@
+{
+  "color": {
+    "$type": "color",
+    "overlay": {
+      "scrim": { "$value": "{color.neutral.translucent}" }
+    },
+    "text": {
+      "primary": { "$value": "{color.neutral.900}" }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "inset": {
+      "default": { "$value": "{space.400}" }
+    }
+  }
+}

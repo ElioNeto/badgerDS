@@ -64,11 +64,16 @@ export function isAllowed(expression, allowed, exceptions = []) {
   }
 }
 
-export function findViolations(licensesByName, allowed, exceptions = []) {
+// `packageExceptions`: [{ name, license, reason, review }]. Allows exactly that license for exactly that
+// package; the same license stays disallowed for every other package.
+export function findViolations(licensesByName, allowed, exceptions = [], packageExceptions = []) {
   const violations = [];
   for (const [license, pkgs] of Object.entries(licensesByName)) {
     if (isAllowed(license, allowed, exceptions)) continue;
-    for (const p of pkgs) violations.push({ name: p.name, versions: p.versions, license });
+    for (const p of pkgs) {
+      if (packageExceptions.some((e) => e.name === p.name && e.license === license)) continue;
+      violations.push({ name: p.name, versions: p.versions, license });
+    }
   }
   return violations;
 }
@@ -85,7 +90,7 @@ function main() {
     process.exit(2);
   }
   const out = execSync('corepack pnpm licenses list --json', { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd });
-  const violations = findViolations(JSON.parse(out), allowlist.allowed, allowlist.exceptions ?? []);
+  const violations = findViolations(JSON.parse(out), allowlist.allowed, allowlist.exceptions ?? [], allowlist.packageExceptions ?? []);
   if (violations.length) {
     for (const v of violations) console.log(`licenca fora da allowlist: ${v.name}@${v.versions.join(',')} (${v.license})`);
     process.exit(1);
