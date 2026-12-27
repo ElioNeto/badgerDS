@@ -4,3 +4,4 @@ This file exists only in a canary pull request that is closed without merging. I
 
 Probe trigger.
 Probe trigger 2.
+Probe trigger 3.
