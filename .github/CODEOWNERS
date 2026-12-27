@@ -1,1 +1,5 @@
+# Guardas de CI (.github/workflows/**, scripts/check-identity.mjs, scripts/scan-terms.mjs,
+# .identity-policy.json, scripts/gitleaks/**): mudanca so com autorizacao do dono. Com 0 aprovacoes
+# obrigatorias isto e um limite registrado, nao um controle tecnico (docs/adr/0001-delivery-architecture.md,
+# secao Autorizacao de mudancas nas guardas).
 * @ElioNeto
