@@ -1,32 +1,36 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
-import { minimums, pairRows, renderContrastTable, ringOnStateFills, unresolvedTokens } from '../scripts/contrast-table.mjs';
+import { failingPairs, minimums, pairRows, renderContrastTable, ringOnStateFills, stateCoverage, unresolvedTokens } from '../scripts/contrast-table.mjs';
 import { contrastRatio } from '../src/contrast';
 import pairs from '../src/contrast-pairs.json';
-import { readReal, realSrcDir } from './fixtures';
+import { cleanup, readReal, realSrcDir, tempDir } from './fixtures';
 
 type Nested = { [key: string]: Nested | string };
 type Pair = { fg: string; bg: string; kind: 'text' | 'ui' | 'focus' };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(here, '..');
-const distDir = join(packageDir, 'dist');
 
 const surfaces = ['base', 'subtle', 'raised', 'overlay', 'highest'].map((s) => `color.surface.${s}`);
-const states = ['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched'];
 
+// The agent states are derived from the PUBLISHED keys of color.state (see beforeAll), not from a fixed list.
+let states: string[];
 let tokens: Nested;
 let css: string;
 
 beforeAll(async () => {
-  // The published tokens: the test builds them first, then reads dist/tokens.json and dist/tokens.css.
-  await buildTokens({ srcDir: realSrcDir, outDir: distDir });
-  tokens = JSON.parse(readFileSync(join(distDir, 'tokens.json'), 'utf8')) as Nested;
-  css = readFileSync(join(distDir, 'tokens.css'), 'utf8');
+  // The published tokens: built by the real buildTokens into this suite's OWN temporary outDir (never the shared
+  // dist, which other suites read in parallel), then read from there as dist/tokens.json and dist/tokens.css.
+  const out = join(tempDir('contrast-pairs-'), 'dist');
+  await buildTokens({ srcDir: realSrcDir, outDir: out });
+  tokens = JSON.parse(readFileSync(join(out, 'tokens.json'), 'utf8')) as Nested;
+  css = readFileSync(join(out, 'tokens.css'), 'utf8');
+  states = Object.keys((tokens.color as Nested).state as Nested);
 });
+afterAll(cleanup);
 
 const at = (path: string): string => {
   let node: Nested | string = tokens;
@@ -109,14 +113,27 @@ describe('contrast pairs: published tokens', () => {
     expect(unresolvedTokens([{ fg: 'color.surface', bg: 'color.surface.base', kind: 'text' }], tokens)).toEqual(['color.surface']);
   });
 
+  // The gate: the rows come from pairRows and the predicate is its own `pass`, the same for every pair (and the
+  // same one the generated table prints). Nothing re-implements the comparison here.
   it('every declared pair meets its minimum', () => {
-    const failures = declared
-      .map((pair) => ({ ...pair, ratio: ratio(pair.fg, pair.bg), min: minimums[pair.kind] }))
-      .filter((row) => !(row.ratio >= row.min))
-      .map((row) => `${row.fg} on ${row.bg} (${row.kind}): ${row.ratio.toFixed(4)} < ${row.min}`);
-    expect(failures).toEqual([]);
+    const rows = pairRows(tokens, declared);
+    expect(rows).toHaveLength(declared.length);
+    expect(failingPairs(tokens, declared)).toEqual(rows.filter((row) => !row.pass).map((row) => `${row.fg} on ${row.bg} (${row.kind}): ${row.ratio.toFixed(4)} < ${row.min}`));
+    expect(failingPairs(tokens, declared)).toEqual([]);
   });
 
+  it('the gate fails on a deliberately failing pair, through the same function', () => {
+    const bad: Pair = { fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' };
+    const failures = failingPairs(tokens, [...declared, bad]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('color.accent.default on color.surface.highest (text): 4.3997 < 4.5');
+    // a ui pair that is too faint is caught the same way
+    expect(failingPairs(tokens, [{ fg: 'color.border.divider', bg: 'color.surface.base', kind: 'ui' }])).toHaveLength(1);
+  });
+
+  // Plan Task 14 Step 1 reference values (Codex calculation, confirmed here): control border #808080 on the five
+  // surfaces 4.17 / 4.08 / 3.93 / 3.59 / 3.34; the six states pass 4.5:1 on the surfaces, the lowest being 4.77
+  // (denied on #303030). They are sources for the assertions below, not assertions of convenience.
   it('the smallest margins are the ones the plan expected', () => {
     const text = declared.filter((p) => p.kind === 'text' && p.fg.startsWith('color.state.'));
     const lowest = text.map((p) => ({ p, r: ratio(p.fg, p.bg) })).sort((a, b) => a.r - b.r)[0]!;
@@ -135,8 +152,9 @@ describe('contrast pairs: negative cases and rules', () => {
     expect(value).toBeLessThan(minimums.text);
     // and the matrix does not declare it as text
     expect(declared.some((p) => p.fg === 'color.accent.default' && p.bg === 'color.surface.highest' && p.kind === 'text')).toBe(false);
-    // declared as text, the real checker (the one behind the table and the minimum test) flags it
+    // declared as text, the same function and predicate as the all-pairs gate flags it
     expect(pairRows(tokens, [{ fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' }])[0]!.pass).toBe(false);
+    expect(failingPairs(tokens, [{ fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' }])).toHaveLength(1);
   });
 
   it('divider token is never used as a control border', () => {
@@ -235,6 +253,30 @@ describe('contrast pairs: negative cases and rules', () => {
   it('the on-state ring rule (never inset, never clippable) is stated in the token description', () => {
     const semantic = readReal('semantic') as { focus: { ring: Record<string, { $description: string }> } };
     expect(semantic.focus.ring['on-state']!.$description).toMatch(/NEVER inset and NEVER clippable/);
+  });
+
+  it('the states are derived from the published keys and every state is fully covered', () => {
+    expect(states.length).toBeGreaterThan(0);
+    expect(Object.keys((tokens['agent-state'] as Nested) ?? {}).sort()).toEqual([...states].sort());
+    expect(stateCoverage(tokens, declared)).toEqual([]);
+    // a seventh state added in memory without icon, label or pairs fails
+    const extended = JSON.parse(JSON.stringify(tokens)) as { color: { state: Record<string, string> } };
+    extended.color.state.paused = '#123456';
+    const problems = stateCoverage(extended as unknown as Nested, declared);
+    expect(problems.join('\n')).toContain('paused');
+    expect(problems.length).toBeGreaterThanOrEqual(9); // not in agent-state, icon, label, text-on-state, five ui pairs
+    // an agent-state entry without a color is a mismatch too
+    const orphan = JSON.parse(JSON.stringify(tokens)) as { [key: string]: Record<string, unknown> };
+    orphan['agent-state']!.ghost = { icon: 'x', label: 'y' };
+    expect(stateCoverage(orphan as unknown as Nested, declared).join('\n')).toContain('ghost');
+    // a missing label id or a missing ui pair is caught
+    const noLabel = JSON.parse(JSON.stringify(tokens)) as { [key: string]: Record<string, Record<string, string>> };
+    delete noLabel['agent-state']!.denied!.label;
+    expect(stateCoverage(noLabel as unknown as Nested, declared).join('\n')).toContain('denied: no label id');
+    const noUi = declared.filter((p) => !(p.fg === 'color.state.denied' && p.kind === 'ui' && p.bg === 'color.surface.base'));
+    expect(stateCoverage(tokens, noUi).join('\n')).toContain('denied: no ui pair on color.surface.base');
+    const noText = declared.filter((p) => !(p.fg === 'color.text.on-state' && p.bg === 'color.state.done'));
+    expect(stateCoverage(tokens, noText).join('\n')).toContain('done: no text-on-state pair');
   });
 
   it('every agent state has a distinct icon id and label id', () => {

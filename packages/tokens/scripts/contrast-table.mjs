@@ -53,6 +53,37 @@ export function pairRows(tokens, pairs) {
   });
 }
 
+/** The all-pairs gate: one line per pair whose own `pass` is false. @param {Nested} tokens @param {Pair[]} pairs */
+export function failingPairs(tokens, pairs) {
+  return pairRows(tokens, pairs)
+    .filter((row) => !row.pass)
+    .map((row) => `${row.fg} on ${row.bg} (${row.kind}): ${row.ratio.toFixed(4)} < ${row.min}`);
+}
+
+/**
+ * Coverage derived from the PUBLISHED tokens: the states are the keys of color.state; agent-state must have
+ * the same keys, and every state needs an icon id, a label id, a text-on-state pair and a ui pair on each surface.
+ * @param {Nested} tokens @param {Pair[]} pairs @returns {string[]} one line per problem
+ */
+export function stateCoverage(tokens, pairs) {
+  const keys = (/** @type {Nested | string | undefined} */ node) => (node !== undefined && typeof node !== 'string' ? Object.keys(node) : []);
+  const color = /** @type {Nested} */ (tokens.color ?? {});
+  const colors = keys(color.state).sort();
+  const ids = keys(tokens['agent-state']).sort();
+  const surfaces = keys(color.surface).map((s) => `color.surface.${s}`);
+  const has = (/** @type {string} */ fg, /** @type {string} */ bg, /** @type {string} */ kind) => pairs.some((p) => p.fg === fg && p.bg === bg && p.kind === kind);
+  /** @type {string[]} */
+  const problems = [];
+  for (const s of colors.filter((s) => !ids.includes(s))) problems.push(`state ${s}: in color.state but not in agent-state`);
+  for (const s of ids.filter((s) => !colors.includes(s))) problems.push(`state ${s}: in agent-state but not in color.state`);
+  for (const s of colors) {
+    for (const part of ['icon', 'label']) if (lookup(tokens, `agent-state.${s}.${part}`) === undefined) problems.push(`state ${s}: no ${part} id`);
+    if (!has('color.text.on-state', `color.state.${s}`, 'text')) problems.push(`state ${s}: no text-on-state pair`);
+    for (const surface of surfaces) if (!has(`color.state.${s}`, surface, 'ui')) problems.push(`state ${s}: no ui pair on ${surface}`);
+  }
+  return problems;
+}
+
 /**
  * Information only, never a pass/fail: the ratio of each candidate focus ring color against each state fill.
  * @param {Nested} tokens
