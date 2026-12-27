@@ -245,6 +245,9 @@ importers:
       ajv:
         specifier: 8.20.0
         version: 8.20.0
+      postcss:
+        specifier: 8.5.35
+        version: 8.5.35
       style-dictionary:
         specifier: 5.8.1
         version: 5.8.1

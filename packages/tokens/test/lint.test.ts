@@ -3,10 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
-import { findLiteralColors, isAllowedPath, lintTree, stripComments } from '../lint/no-literal-color.mjs';
+import { findLiteralColors, isAllowedPath, lintTree } from '../lint/no-literal-color.mjs';
 import { cleanup, realSrcDir, tempDir } from './fixtures';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const kindOf = (name: string) => (name.endsWith('.css') ? 'css' : name.endsWith('.html') ? 'html' : 'tsx') as 'css' | 'html' | 'tsx';
 const fixture = (name: string): string => readFileSync(join(here, '..', 'lint', 'fixtures', name), 'utf8');
 const lines = (source: string): number[] => findLiteralColors(source).map((f) => f.line);
 
@@ -16,7 +17,7 @@ describe('literal-color lint', () => {
   it('flags hex, rgb, rgba, hsl, color-mix with literals and named colors outside tokens', () => {
     // flagged.css: one literal per line, lines 1 to 16 (line 7 and 12 are color-mix with literals)
     expect(lines(fixture('flagged.css'))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
-    const matches = findLiteralColors(fixture('flagged.css')).map((f) => f.match);
+    const matches = findLiteralColors(fixture('flagged.css'), kindOf('flagged.css')).map((f) => f.match);
     expect(matches[0]).toBe('#fff');
     expect(matches[2]).toBe('rgb(0 0 0)');
     expect(matches[3]).toBe('rgba(255, 255, 255, 0.1)');
@@ -38,17 +39,17 @@ describe('literal-color lint', () => {
   });
 
   it('flags case-insensitive names, multi-line values, TSX expressions, quoted keys, var() fallbacks and none channels', () => {
-    const css = findLiteralColors(fixture('flagged-syntax.css'));
+    const css = findLiteralColors(fixture('flagged-syntax.css'), kindOf('flagged-syntax.css'));
     expect(css.map((f) => f.line)).toEqual([1, 3, 4, 5, 6, 7]);
     expect(css.map((f) => f.match)).toEqual(['RED', 'RED', 'RED', 'rgb(none none none)', 'Rgb(0 0 0)', 'color-mix(in srgb, var(--a, #fff), var(--b))']);
-    const tsx = findLiteralColors(fixture('flagged-syntax.tsx'));
+    const tsx = findLiteralColors(fixture('flagged-syntax.tsx'), kindOf('flagged-syntax.tsx'));
     expect(tsx.map((f) => f.line)).toEqual([1, 2, 3, 4, 5]);
     expect(tsx.map((f) => f.match)).toEqual(['RED', 'red', 'Tomato', 'navy', 'RED']);
   });
 
   it('does not flag URLs (url() and bare http(s) strings) or UI strings that mention a color property', () => {
-    expect(findLiteralColors(fixture('allowed-syntax.css'))).toEqual([]);
-    expect(findLiteralColors(fixture('allowed-syntax.tsx'))).toEqual([]);
+    expect(findLiteralColors(fixture('allowed-syntax.css'), kindOf('allowed-syntax.css'))).toEqual([]);
+    expect(findLiteralColors(fixture('allowed-syntax.tsx'), kindOf('allowed-syntax.tsx'))).toEqual([]);
   });
 
   it('allows system colors, currentColor and color-mix of only tokens', () => {
@@ -69,7 +70,65 @@ describe('literal-color lint', () => {
   it('keeps the line numbers across comments and multi-line comments', () => {
     const source = '/* one\n   two */\n.a {\n  /* x */ color: #fff;\n}\n';
     expect(findLiteralColors(source)).toEqual([{ line: 4, match: '#fff' }]);
-    expect(stripComments(source)).toHaveLength(source.length);
+  });
+
+  it('parsers, not patterns: every evasion reproduced in review is flagged, with its line', () => {
+    const css = findLiteralColors(fixture('flagged-parsed.css'), 'css');
+    expect(css.map((f) => f.line)).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(css.map((f) => f.match)).toEqual(['rEd', 'red', 'red', '\\72 ed', 'red', 'red', 'color-mix(in srgb, hsl(from navy h s l), var(--x))', 'red', 'Tomato', '#FFF']);
+    const tsx = findLiteralColors(fixture('flagged-parsed.tsx'), 'tsx');
+    expect(tsx.map((f) => f.line)).toEqual([1, 2, 3, 4, 5, 6, 6, 7, 7]);
+    expect(tsx.map((f) => f.match)).toEqual(['red', 'red', 'red', 'red', 'red', 'red', '#fff', 'red', 'tomato']);
+  });
+
+  it('parsers, not patterns: prose, data URIs, selectors, url() and token operands are not findings', () => {
+    expect(findLiteralColors(fixture('allowed-parsed.css'), 'css')).toEqual([]);
+    expect(findLiteralColors(fixture('allowed-parsed.tsx'), 'tsx')).toEqual([]);
+  });
+
+  it('an unparsable stylesheet is itself a finding (fail closed)', () => {
+    expect(findLiteralColors('.a { color: red;', 'css')[0]?.match).toMatch(/^unparsable css/);
+  });
+
+  // Deterministic property-style test (fixed seed): known-good constructs never flag; a literal color put into
+  // any style context always flags.
+  describe('generative (seed 20261227)', () => {
+    const rng = (seed: number) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const lines = (name: string, pattern: RegExp): string[] => fixture(name).split('\n').filter((l) => pattern.test(l));
+    const goodCss = [...lines('allowed.css', /^[.#@].*\}$/), ...lines('allowed-syntax.css', /^[.#@].*\}$/), ...lines('allowed-parsed.css', /^[.#@].*\}$/)].filter((l) => !l.startsWith('.red {'));
+    const goodTsx = [...lines('allowed-syntax.tsx', /^export/), ...lines('allowed-parsed.tsx', /^export/)];
+    const literals = ['red', 'RED', 'rEd', '#fff', '#FFFFFF', '#00000080', 'rgb(0 0 0)', 'RGB(1, 2, 3)', 'rgba(0,0,0,.5)', 'hsl(0 0% 0%)', 'oklch(0.5 0.1 20)', 'rgb(none none none)', 'color-mix(in srgb, red, var(--x))', 'rgb(from red r g b)', 'rgb(from var(--c, navy) r g b)', 'tomato', 'rebeccapurple'];
+    const cssContexts = [(c: string) => `.x { color: ${c}; }`, (c: string) => `.x { background: linear-gradient(to right, ${c}, var(--y)); }`, (c: string) => `.x { --y: ${c}; }`, (c: string) => `.x { BORDER-COLOR: ${c} !important; }`, (c: string) => `.x { box-shadow: 0 0 1px\n  ${c}; }`, (c: string) => `@media (min-width:1px) { .x { outline: 2px solid ${c}; } }`];
+    const tsxContexts = [(c: string) => `export const v = { color: '${c}' };`, (c: string) => `export const v = <svg fill="${c}" />;`, (c: string) => `export const v = <svg fill={'${c}'} />;`, (c: string) => `export const v = <p style={{ backgroundColor: "${c}" }} />;`, (c: string) => `export const v = <svg {...{ ['stroke']: '${c}' }} />;`, (c: string) => `export const v = css\`color: ${c};\`;`, (c: string) => `export const v = \`color: \${'${c}'}\`;`, (c: string) => `export const v = <stop stopColor="${c}" />;`];
+    const htmlContexts = [(c: string) => `<p style="color: ${c}">x</p>`, (c: string) => `<rect fill="${c}" />`, (c: string) => `<style>.x { color: ${c}; }</style>`];
+
+    it('random mixes of allowed constructs are never flagged', () => {
+      const next = rng(20261227);
+      for (let round = 0; round < 60; round += 1) {
+        const pick = <T>(list: T[]): T[] => Array.from({ length: 1 + Math.floor(next() * 8) }, () => list[Math.floor(next() * list.length)]!);
+        expect(findLiteralColors(pick(goodCss).join('\n'), 'css'), `css round ${round}`).toEqual([]);
+        expect(findLiteralColors(pick(goodTsx).join('\n'), 'tsx'), `tsx round ${round}`).toEqual([]);
+      }
+    });
+
+    it('a literal color inserted in any style context among allowed constructs is always flagged', () => {
+      const next = rng(7);
+      const at = <T>(list: T[]): T => list[Math.floor(next() * list.length)]!;
+      for (let round = 0; round < 120; round += 1) {
+        const color = at(literals);
+        const css = [at(goodCss), cssContexts[round % cssContexts.length]!(color), at(goodCss)].join('\n');
+        expect(findLiteralColors(css, 'css').length, `css: ${css}`).toBeGreaterThan(0);
+        const tsx = [at(goodTsx), tsxContexts[round % tsxContexts.length]!(color), at(goodTsx)].join('\n');
+        expect(findLiteralColors(tsx, 'tsx').length, `tsx: ${tsx}`).toBeGreaterThan(0);
+        const html = htmlContexts[round % htmlContexts.length]!(color);
+        expect(findLiteralColors(html, 'html').length, `html: ${html}`).toBeGreaterThan(0);
+      }
+    });
   });
 
   it('a color-mix of only tokens, system colors and keywords is allowed; one literal makes it a finding', () => {

@@ -90,8 +90,11 @@ describe('state colors stay distinguishable under protanopia, deuteranopia and t
   });
 
   it('has the full distance table (printed only with COLORBLIND_TABLE=1) with the blue/violet pair first', () => {
-    const rows = pairs().map(([a, b]) => `${`${a} / ${b}`.padEnd(36)} normal ${distance(a, b, 'normal').toFixed(2).padStart(6)}  ${simulations.map((s) => `${s} ${distance(a, b, s).toFixed(2).padStart(6)}`).join('  ')}`);
-    console.info(`CIEDE2000 distances (threshold ${THRESHOLD}; accent ${colors.accent}, account-switched ${colors['account-switched']} first):\n${rows.join('\n')}`);
+    // generated AND printed only on request: COLORBLIND_TABLE=1
+    if (process.env.COLORBLIND_TABLE === '1') {
+      const rows = pairs().map(([a, b]) => `${`${a} / ${b}`.padEnd(36)} normal ${distance(a, b, 'normal').toFixed(2).padStart(6)}  ${simulations.map((s) => `${s} ${distance(a, b, s).toFixed(2).padStart(6)}`).join('  ')}`);
+      console.info(`CIEDE2000 distances (threshold ${THRESHOLD}; accent ${colors.accent}, account-switched ${colors['account-switched']} first):\n${rows.join('\n')}`);
+    }
     expect(pairs()[0]).toEqual(['accent', 'account-switched']);
     expect(pairs()).toHaveLength(21);
   });

@@ -1,0 +1,11 @@
+.a { cOlOr: rEd; }
+.b { box-shadow: 0 0 1px
+  red; }
+@property --x { syntax: '<color>'; inherits: false; initial-value: red; }
+.c { color: \72 ed; }
+.d { color: rgb(from red r g b); }
+.e { color: rgb(from var(--c, red) r g b); }
+.f { color: color-mix(in srgb, hsl(from navy h s l), var(--x)); }
+.g { --x: red; }
+.h { background: url(data:image/gif;base64,AAA==#abc); color: Tomato; }
+@media (min-width: 1px) { .i { COLOR: #FFF; } }
