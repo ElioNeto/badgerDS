@@ -46,6 +46,21 @@ function deepQueryAll(selector: string, root: Document | ShadowRoot = document):
 
 const shown = (selector: string) => deepQueryAll(selector).some((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
 
+/** The element that really has focus, looking through open shadow roots. */
+function deepActive(): Element | null {
+  let active: Element | null = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
+}
+
+/** True when `target` is `root` or lies inside it, crossing shadow boundaries. */
+function containsDeep(root: Element, target: Element | null): boolean {
+  for (let node: Node | null = target; node; node = (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null) if (node === root) return true;
+  return false;
+}
+
+type Field = HTMLElement & { value?: string; touched?: boolean; validity?: { valid: boolean } };
+
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 async function settle(): Promise<void> {
@@ -85,6 +100,8 @@ describe(__VARIANT__, () => {
   it('input-focused', async () => {
     await mountFixture('form');
     byId('field').focus();
+    // the image must show the focused state: the real focus is on the field (or inside its shadow root)
+    expect(containsDeep(byId('field'), deepActive()), 'focus is on #field').toBe(true);
     await capture('input-focused');
   });
 
@@ -94,14 +111,23 @@ describe(__VARIANT__, () => {
     await userEvent.keyboard('a');
     await userEvent.keyboard('{Backspace}');
     byId('field').blur();
+    // the image must show the invalid state: touched, empty, and the platform/element validity says invalid
+    // (B has no visual mark for it, so the state is asserted, not inferred from the picture)
+    const field = byId('field') as Field;
+    expect(containsDeep(field, deepActive()), 'focus left #field').toBe(false);
+    expect(field.value, 'value is empty').toBe('');
+    expect(field.touched, 'field is touched').toBe(true);
+    expect(field.validity?.valid, 'required empty field is invalid').toBe(false);
     await capture('input-invalid');
   });
 
   it('tooltip-visible', async () => {
     await mountFixture('tooltip');
     byId('tooltip-before').focus();
+    expect(shown('[role="tooltip"]'), 'tooltip hidden before Tab').toBe(false);
     await userEvent.keyboard('{Tab}');
     await expect.poll(() => shown('[role="tooltip"]')).toBe(true);
+    expect(deepActive()?.id, 'focus is on the trigger').toBe('tooltip-trigger');
     await capture('tooltip-visible');
   });
 });

@@ -12,7 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveArtifacts } from '../consumers/artifacts.mjs';
 import { diffExternal } from '../consumers/closed-world.mjs';
@@ -102,14 +102,31 @@ function run(label, command, cwd, env = {}) {
   return output;
 }
 
-/** Packs the five spike packages (dependencies first) into a fresh tarball dir. */
+const SKIP = new Set(['node_modules', 'dist', '.build', '.vitest', 'target', '.git', '.tools', '.turbo', 'frontend', '.results', 'gen', '.angular']);
+
+/**
+ * Packs the five spike packages (dependencies first) into a fresh tarball dir FROM A TEMPORARY COPY of the
+ * workspace sources, made outside the repository and installed there with the committed lockfile. The
+ * packages' prepack scripts (tsc, ng-packagr) therefore write their dist/ into the copy, and the checkout,
+ * frozen spike directories included, is only ever read.
+ */
 function packAll(map) {
   rmSync(tarballsDir, { recursive: true, force: true });
   mkdirSync(tarballsDir, { recursive: true });
-  const order = ['spike-a-lit', 'spike-a-lit-react', 'spike-a-lit-angular', 'spike-b-react', 'spike-b-angular'];
-  for (const name of order) {
-    const ws = map.packages[name].workspace;
-    run(`pack ${name}`, `npm pack --silent --pack-destination ${JSON.stringify(tarballsDir)}`, join(repoRoot, ws));
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), 'badgerds-pack-')));
+  if (isInside(repoRoot, copy)) {
+    rmSync(copy, { recursive: true, force: true });
+    throw new Error('pack copy must be outside the workspace');
+  }
+  try {
+    cpSync(repoRoot, copy, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
+    run('install the copy (frozen)', 'corepack pnpm install --frozen-lockfile --ignore-scripts', copy);
+    const order = ['spike-a-lit', 'spike-a-lit-react', 'spike-a-lit-angular', 'spike-b-react', 'spike-b-angular'];
+    for (const name of order) {
+      run(`pack ${name}`, `npm pack --silent --pack-destination ${JSON.stringify(tarballsDir)}`, join(copy, map.packages[name].workspace));
+    }
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
   }
 }
 

@@ -16,7 +16,7 @@
 // Exit status: 0 only if every behavior check of every variant passed.
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -69,7 +69,14 @@ const PAGE_HELPERS = `
     while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
     return (a && a.id) || null;
   };
-  window.__smoke = { deepAll, shown, activeId };
+  const focusIn = (sel) =>
+    deepAll(sel).some((el) => {
+      let n = document.activeElement;
+      while (n && n.shadowRoot && n.shadowRoot.activeElement) n = n.shadowRoot.activeElement;
+      for (; n; n = n.assignedSlot || n.parentNode || n.host) if (n === el) return true;
+      return false;
+    });
+  window.__smoke = { deepAll, shown, activeId, focusIn };
 })();
 `;
 
@@ -82,6 +89,8 @@ async function mountFixture(page, mode, fixture) {
       container.style.cssText = 'position:fixed;inset:0;padding:24px;box-sizing:border-box;background:#1f1f1f';
       document.body.append(container);
       const mounted = await window.__badger.mount({ mode, fixture }, container);
+      // let the framework finish its first render and the browser paint before any key is sent
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       window.__smokeUnmount = async () => {
         await mounted.unmount();
         container.remove();
@@ -96,6 +105,34 @@ const activeId = (page) => page.evaluate(() => window.__smoke.activeId());
 const poll = (page, selector, wanted) =>
   page.waitForFunction(({ selector, wanted }) => window.__smoke.shown(selector) === wanted, { selector, wanted }, { timeout: 5000 });
 
+/** Immediate (no waiting) assertion on the state right now; a poll could hide a state that was already true. */
+async function expectNow(page, selector, wanted, label) {
+  const now = await page.evaluate((sel) => window.__smoke.shown(sel), selector);
+  if (now !== wanted) throw new Error(`${label}: expected ${wanted ? 'visible' : 'hidden'} now, found ${now ? 'visible' : 'hidden'}`);
+}
+
+/** Negative self-check: the helper must FAIL when the state is the opposite of the one asserted. */
+async function selfCheck(page) {
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.id = 'smoke-selfcheck';
+    d.setAttribute('role', 'tooltip');
+    d.textContent = 'x';
+    document.body.append(d);
+  });
+  try {
+    let failed = false;
+    try {
+      await expectNow(page, '[role="tooltip"]', false, 'self-check');
+    } catch {
+      failed = true;
+    }
+    if (!failed) throw new Error('self-check: expectNow(hidden) did not fail on an already visible tooltip');
+  } finally {
+    await page.evaluate(() => document.getElementById('smoke-selfcheck')?.remove());
+  }
+}
+
 async function shot(page, variant, state) {
   const dir = join(resultsDir, variant);
   mkdirSync(dir, { recursive: true });
@@ -106,6 +143,49 @@ async function shot(page, variant, state) {
   });
   await page.locator('#smoke-root').screenshot({ path: file, scale: 'css', animations: 'disabled', caret: 'hide' });
   return file;
+}
+
+// ---- DevTools port: bind and shutdown ----------------------------------------------------------
+
+/** LISTENING sockets on `port` according to netstat; ok only if there is at least one and all are loopback. */
+function listenBind(port) {
+  const out = capture('netstat', ['-ano', '-p', 'TCP'], repoRoot);
+  const lines = out
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(/\s+/))
+    .filter((c) => c[0] === 'TCP' && c[3] === 'LISTENING' && c[1].endsWith(`:${port}`))
+    .map((c) => c[1]);
+  const ok = lines.length > 0 && lines.every((a) => a.startsWith('127.0.0.1:') || a.startsWith('[::1]:'));
+  return { ok, lines };
+}
+
+/** Resolves true when a TCP connection to the loopback port is accepted, false when it is refused. */
+function accepts(port) {
+  return new Promise((res) => {
+    const sock = connect({ host: '127.0.0.1', port });
+    sock.once('connect', () => {
+      sock.destroy();
+      res(true);
+    });
+    sock.once('error', () => res(false));
+  });
+}
+
+/** Kills the host process tree, checks taskkill, then requires the debugging port to be released. */
+async function shutdown(child, port) {
+  const problems = [];
+  if (child.pid && child.exitCode === null) {
+    const r = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { encoding: 'utf8' });
+    if (r.status !== 0) problems.push(`taskkill status ${r.status}: ${(r.stdout + r.stderr).trim().split('\n')[0]}`);
+  }
+  const deadline = Date.now() + 15000;
+  let open = await accepts(port);
+  while (open && Date.now() < deadline) {
+    await sleep(250);
+    open = await accepts(port);
+  }
+  if (open) problems.push(`debugging port ${port} still accepts connections 15 s after taskkill`);
+  return problems;
 }
 
 // ---- one variant ----------------------------------------------------------------------------------
@@ -151,6 +231,8 @@ async function runVariant(variant) {
     }
     if (!version) throw new Error(`WebView2 DevTools port did not come up (host exit ${child.exitCode}); host log: ${hostLog.slice(0, 400)}`);
     runtime = version.Browser;
+    const bind = listenBind(port);
+    checks.push({ name: 'devtools port listens on loopback only', pass: bind.ok, detail: bind.lines.join(', ') || 'no LISTENING socket found' });
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     const context = browser.contexts()[0];
@@ -164,6 +246,13 @@ async function runVariant(variant) {
     page.on('pageerror', (e) => errors.push(String(e.message)));
     await page.waitForFunction(() => Boolean(window.__badger), null, { timeout: 15000 });
     await page.evaluate(PAGE_HELPERS);
+    await page.bringToFront();
+    // A page attached over CDP gets no focus emulation of its own: if another window is in the foreground the
+    // page loses OS focus and key events may be dropped. Emulate focus (the engine, events and layout are the real
+    // WebView2 ones) and require document.hasFocus() before any key is sent.
+    await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.waitForFunction(() => document.hasFocus(), null, { timeout: 5000 });
+    await check('self-check: the hidden-state assertion fails on a visible tooltip', () => selfCheck(page));
     const pageInfo = await page.evaluate(() => ({ url: location.href, ua: navigator.userAgent, dpr: window.devicePixelRatio, w: innerWidth, h: innerHeight }));
 
     // Dialog: open, focus enters, Esc closes, focus returns to the trigger
@@ -174,11 +263,18 @@ async function runVariant(variant) {
     await focusId(page, 'dialog-trigger');
     await page.keyboard.press('Enter');
     await check('dialog: Enter on the trigger opens it', () => poll(page, '[role="dialog"], dialog[open]', true));
+    await check('dialog: focus is inside the dialog', async () => {
+      if (!(await page.evaluate(() => window.__smoke.focusIn('[role="dialog"], dialog[open]')))) throw new Error('focus is not inside the dialog');
+    });
     await check('dialog: focus enters (first element)', async () => {
       const id = await activeId(page);
       if (id !== 'dialog-first') throw new Error(`active element is ${id}`);
     });
     shots['dialog-open'] = await shot(page, variant, 'dialog-open');
+    await check('dialog: still open with focus inside right before Esc', async () => {
+      await expectNow(page, '[role="dialog"], dialog[open]', true, 'dialog before Esc');
+      if (!(await page.evaluate(() => window.__smoke.focusIn('[role="dialog"], dialog[open]')))) throw new Error('focus is not inside the dialog before Esc');
+    });
     await page.keyboard.press('Escape');
     await check('dialog: Esc closes it', () => poll(page, '[role="dialog"], dialog[open]', false));
     await check('dialog: focus returns to the trigger', async () => {
@@ -203,6 +299,11 @@ async function runVariant(variant) {
     // Tooltip: keyboard focus
     await mountFixture(page, mode, 'tooltip');
     await focusId(page, 'tooltip-before');
+    await check('tooltip: hidden before Tab (focus on the previous button)', async () => {
+      await expectNow(page, '[role="tooltip"]', false, 'tooltip before Tab');
+      const id = await activeId(page);
+      if (id !== 'tooltip-before') throw new Error(`active element is ${id}`);
+    });
     await page.keyboard.press('Tab');
     await check('tooltip: appears on keyboard focus', async () => {
       await poll(page, '[role="tooltip"]', true);
@@ -223,7 +324,8 @@ async function runVariant(variant) {
     } catch {
       /* the host is killed below */
     }
-    if (child.pid && child.exitCode === null) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    const problems = await shutdown(child, port);
+    checks.push({ name: 'shutdown: host killed and debugging port released', pass: problems.length === 0, ...(problems.length ? { error: problems.join('; ') } : {}) });
   }
 }
 

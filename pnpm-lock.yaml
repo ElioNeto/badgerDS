@@ -374,6 +374,21 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
+  spike/visual:
+    devDependencies:
+      '@vitest/browser-playwright':
+        specifier: 5.1.2
+        version: 5.1.2(playwright@1.66.1)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))(vitest@5.1.2)
+      playwright:
+        specifier: 1.66.1
+        version: 1.66.1
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
 packages:
 
   '@ampproject/remapping@2.3.0':

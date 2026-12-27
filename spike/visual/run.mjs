@@ -1,11 +1,12 @@
 // Visual baseline runner.
 //
-//   node spike/visual/run.mjs [--update] [--variants a-react,...]   (inside the pinned Linux image / CI)
-//   node spike/visual/run.mjs [--update]                            (any other host: delegated to the image)
+//   node spike/visual/run.mjs [--update]   (any host, Linux included: delegated to the pinned image)
+//   VISUAL_IN_CONTAINER=1 node spike/visual/run.mjs [--update] [--variants a-react,...]
+//                                          (what in-container.sh runs inside the image; the variable only stops the recursion)
 //
-// The baseline is Linux-only (file names end in -chromium-linux.png). On a host that is not Linux the
-// run is delegated to the pinned Playwright image through update-baseline.mjs, so `pnpm test:visual`
-// always compares against the committed baseline in the same environment that generated it.
+// The baseline is Linux-only (file names end in -chromium-linux.png). Every run outside the pinned
+// Playwright image, a Linux host included, is delegated to it through update-baseline.mjs, so
+// `pnpm test:visual` always compares against the committed baseline in the environment that generated it.
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,7 @@ function main() {
   const variants = at >= 0 ? argv[at + 1].split(',') : Object.keys(VARIANTS);
   for (const v of variants) if (!VARIANTS[v]) throw new Error(`unknown variant ${v}`);
 
-  if (process.platform !== 'linux') {
+  if (process.env.VISUAL_IN_CONTAINER !== '1') {
     const args = [join(here, 'update-baseline.mjs'), update ? 'update' : 'verify'];
     return spawnSync(process.execPath, args, { cwd: repoRoot, stdio: 'inherit' }).status ?? 1;
   }
