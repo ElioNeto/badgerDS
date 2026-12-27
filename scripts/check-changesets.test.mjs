@@ -37,7 +37,11 @@ const canCreate = (type) => {
 const canLink = canCreate('file');
 const canJunction = canCreate('junction');
 
-/** A temporary workspace: packages/tokens (@scope/tokens), spike/a (spike-a), spike/b (spike-b). */
+/** A temporary workspace: packages/tokens (@scope/tokens), spike/a (spike-a), spike/b (spike-b).
+ * @param {{ changesets?: Record<string, string>; configText?: string | null; withDir?: boolean; yaml?: string }} [fixture]
+ *   changesets: file name to content (may be empty); configText null: no config.json; withDir false: no .changeset directory
+ * @returns {string} the root of the workspace
+ */
 function workspace({ changesets = { '0001-tokens.md': valid }, configText = JSON.stringify(config), withDir = true, yaml = workspaceYaml } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'check-changesets-'));
   dirs.push(root);
@@ -54,7 +58,9 @@ function workspace({ changesets = { '0001-tokens.md': valid }, configText = JSON
   return root;
 }
 
+/** @param {string} root */
 const check = (root) => checkChangesets(root, options);
+/** @param {string} text */
 const one = (text) => check(workspace({ changesets: { 'a.md': text } }));
 
 describe('check-changesets: changeset files', () => {
@@ -176,6 +182,7 @@ describe('check-changesets: workspace patterns', () => {
 });
 
 describe('check-changesets: symlinks', () => {
+  /** @param {string} target @param {string} path @param {'file' | 'junction'} type */
   const link = (target, path, type) => symlinkSync(target, path, type);
 
   it.skipIf(!canLink)('rejects a symlinked changeset file, config and manifest', () => {
