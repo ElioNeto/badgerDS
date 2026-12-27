@@ -10,7 +10,8 @@
 //   - custom extensions: `$extensions` must be absent or empty at EVERY node, `$root` included, and absent
 //     inside `$value` (objects and lists held by a value);
 //   - an alias to a token that has non-empty `$extensions` (reported at the alias, across files, along
-//     alias chains), a missing alias target and a circular alias, each naming the token: see assertProfileSet;
+//     alias chains), a missing alias target and a circular alias, each naming the token, following every edge including composite
+//     values (gradients, shadows): see assertProfileSet;
 //   - an array where a group or a token is expected (arrays are only valid inside `$value`);
 //   - a `$` property that is not one of $type, $value, $description, $deprecated, $extensions, $root
 //     (and $schema at the root);
@@ -77,37 +78,40 @@ export function assertProfile(document, label = 'tokens') {
 export function assertProfileSet(entries) {
   /** @type {Map<string, Record<string, unknown>>} */
   const index = new Map();
-  for (const { document } of entries) {
-    forEachToken(document, (path, node) => {
-      index.set(path.join('.'), node);
-      if (path[path.length - 1] === '$root') index.set(path.slice(0, -1).join('.'), node);
-    });
-  }
+  for (const { document } of entries) forEachToken(document, (path, node) => index.set(path.join('.'), node));
   const hasExtensions = (/** @type {Record<string, unknown> | undefined} */ node) => isObject(node?.$extensions) && Object.keys(node.$extensions).length > 0;
+  // Targets whose whole alias graph was explored without finding a cycle or an $extensions token.
+  /** @type {Set<string>} */
+  const cleared = new Set();
 
   for (const { label, document } of entries) {
     forEachToken(document, (path, node) => {
+      const start = where(path);
+      /**
+       * Walks every edge of the alias graph, composite values included (gradient stops, shadow members, ...).
+       * @param {string} target
+       * @param {string[]} stack tokens from the start to the current one
+       * @param {string} direct the alias written at the start token
+       */
+      const visit = (target, stack, direct) => {
+        const found = index.get(target);
+        if (!found || cleared.has(target)) return; // a missing target is reported at the token that writes it
+        if (stack.includes(target)) fail(label, path, `circular alias: ${[...stack, target].join(' -> ')}`);
+        if (hasExtensions(found)) {
+          const through = target === direct ? '' : `which resolves to "${target}", `;
+          fail(label, path, `aliases "${direct}", ${through}which has non-empty $extensions`);
+        }
+        for (const next of aliasesIn(found.$value)) visit(next, [...stack, target], direct);
+      };
       for (const alias of aliasesIn(node.$value)) {
         // Style Dictionary reports a broken alias without naming the token unless its log is verbose, so the
-        // gate names the token itself: a missing target and a cycle are rejected here.
-        if (!index.has(alias)) fail(label, path, `alias {${alias}} has no target token`);
-        const chain = [where(path)];
-        let target = alias;
-        for (;;) {
-          const found = index.get(target);
-          if (!found) break;
-          if (chain.includes(target)) fail(label, path, `circular alias: ${[...chain, target].join(' -> ')}`);
-          chain.push(target);
-          if (hasExtensions(found)) {
-            const through = target === alias ? '' : `which resolves to "${target}", `;
-            fail(label, path, `aliases "${alias}", ${through}which has non-empty $extensions`);
-          }
-          const next = typeof found.$value === 'string' && wholeAlias.test(found.$value) ? found.$value.slice(1, -1) : undefined;
-          if (next === undefined) break;
-          target = next;
-        }
+        // gate names the token itself. It resolves {group.$root} and fails on {group}, and so does the gate.
+        if (!index.has(alias)) fail(label, path, `alias {${alias}} has no target token${index.has(`${alias}.$root`) ? ` (a group is not a token: write {${alias}.$root})` : ''}`);
+        visit(alias, [start], alias);
       }
     });
+    // every token of this document was explored: none of them can lead to a problem
+    forEachToken(document, (path, node) => { if (!hasExtensions(node)) cleared.add(path.join('.')); });
   }
   for (const { label, document } of entries) assertProfile(document, label);
 }
@@ -118,7 +122,7 @@ export function assertProfileSet(entries) {
  * @param {unknown} document
  * @param {(path: string[], node: Record<string, unknown>) => void} callback
  */
-function forEachToken(document, callback) {
+export function forEachToken(document, callback) {
   /** @param {Record<string, unknown>} node @param {string[]} path */
   const visit = (node, path) => {
     if ('$value' in node && path.length > 0) callback(path, node);

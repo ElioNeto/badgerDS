@@ -5,9 +5,11 @@
 // (aliases to semantic). The CSS keeps the references between layers as var(--token), so a theme only has
 // to override the semantic layer.
 //
-// Themes: `themes` lists the scopes. The default theme (dark) emits all three layers: primitives and
-// component tokens in :root, semantic tokens in the theme selector. Any other theme emits ONLY its
-// semantic layer inside its own selector, from its own semantic file. Adding a light theme is one entry:
+// Themes: `themes` lists the scopes. The default theme (dark) emits primitives in :root and, in the theme
+// selector, the semantic and component layers (component aliases are var() references, so they follow the
+// theme in whichever scope they are declared). Any other theme is an override: it emits ONLY the semantic
+// tokens of its own semantic file plus the component aliases again, inside its own selector. Adding a light
+// theme is one entry:
 //   { name: 'light', selector: '[data-theme="light"]', colorScheme: 'light',
 //     files: { primitive: 'primitive.json', semantic: 'semantic.light.json' } }
 // plus that semantic file; nothing else changes. dist/tokens.json and dist/tokens.d.ts describe the
@@ -41,13 +43,10 @@ export const valueTransforms = (StyleDictionary.hooks.transformGroups.css ?? [])
 /** @param {string} path */
 export const toPosix = (path) => path.split(sep).join(posix.sep);
 
-/** The layer of a token, from the name of the file it was read from ("semantic.light.json" is "semantic"). @param {{ filePath?: string }} token */
-const layerOf = (token) => posix.basename(toPosix(token.filePath ?? '')).split('.')[0];
-
 StyleDictionary.registerFormat({
   name: 'badgerds/css-scopes',
   format: ({ dictionary, options }) => {
-    /** @type {{ layers: Layer[]; selector: string; colorScheme?: string }[]} */
+    /** @type {{ layers: string[]; selector: string; colorScheme?: string }[]} */
     const blocks = options.blocks;
     const formatProperty = createPropertyFormatter({
       dictionary,
@@ -57,9 +56,12 @@ StyleDictionary.registerFormat({
       // Comments are never emitted: $description stays in the source and the docs.
       formatting: { commentStyle: 'none' },
     });
+    /** @type {Record<string, string>} */
+    const layerByPath = options.layerByPath;
     return blocks
       .map((block) => {
-        const lines = dictionary.allTokens.filter((token) => block.layers.includes(/** @type {Layer} */ (layerOf(token)))).map(formatProperty);
+        // layer by layer, in the order the block lists them
+        const lines = block.layers.flatMap((layer) => dictionary.allTokens.filter((token) => layerByPath[token.path.join('.')] === layer).map(formatProperty));
         if (lines.length === 0) return '';
         const scheme = block.colorScheme ? [`  color-scheme: ${block.colorScheme};`] : [];
         return `${block.selector} {\n${[...scheme, ...lines].join('\n')}\n}`;
@@ -71,22 +73,23 @@ StyleDictionary.registerFormat({
 
 /**
  * The Style Dictionary configuration of one theme.
- * @param {{ files: string[]; blocks: { layers: Layer[]; selector: string; colorScheme?: string }[]; outputs?: boolean; buildPath: string }} options
- * `files`: absolute posix paths of the token files, in layer order. `outputs`: also configure the JSON and
+ * @param {{ tokens: import('style-dictionary/types').DesignTokens; layerByPath: Record<string, string>; blocks: { layers: string[]; selector: string; colorScheme?: string }[]; outputs?: boolean; buildPath: string }} options
+ * `tokens`: the validated, merged token tree, given in memory (Style Dictionary never reads the source paths).
+ * `layerByPath`: the layer of each token, by dotted path. `outputs`: also configure the JSON and
  * TypeScript platforms (the default theme only).
  */
-export function createConfig({ files, blocks, outputs = false, buildPath }) {
+export function createConfig({ tokens, layerByPath, blocks, outputs = false, buildPath }) {
   const base = { buildPath, log: { verbosity: /** @type {'silent'} */ ('silent') } };
   return {
     usesDtcg: true,
-    source: files,
+    tokens,
     // Silent: the build prints nothing. A broken alias is reported by the profile gate (profile.mjs), by token name.
     log: { verbosity: /** @type {'silent'} */ ('silent') },
     platforms: {
       css: {
         ...base,
         transforms: ['attribute/cti', 'name/kebab', ...valueTransforms],
-        files: [{ destination: 'tokens.css', format: 'badgerds/css-scopes', options: { blocks } }],
+        files: [{ destination: 'tokens.css', format: 'badgerds/css-scopes', options: { blocks, layerByPath } }],
       },
       ...(outputs
         ? {

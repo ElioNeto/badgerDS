@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
@@ -36,6 +37,36 @@ const rejection = (promise: Promise<unknown>): Promise<Error | undefined> =>
     () => undefined,
     (error: unknown) => error as Error,
   );
+
+/** The text of the block whose selector is exactly `selector`, or an empty string. */
+function scope(text: string, selector: string): string {
+  return text.split('\n\n').find((part) => part.startsWith(selector + ' {\n')) ?? '';
+}
+
+/**
+ * A browser-free cascade: the value of `name` for an element whose ancestors carry the given themes
+ * (outermost first). The root scope and then each theme scope apply in order; a var() is resolved on the
+ * element that declares it, with the values visible there, as CSS custom properties do.
+ */
+function computed(text: string, themes: string[], name: string): string {
+  const values: Record<string, string> = {};
+  const apply = (selector: string) => {
+    const resolved: Record<string, string> = {};
+    for (const line of scope(text, selector).split('\n')) {
+      const match = /^ {2}(--[\w-]+): (.+);$/.exec(line);
+      if (match) resolved[match[1]!] = match[2]!;
+    }
+    const visible = { ...values, ...resolved };
+    for (const [key, value] of Object.entries(resolved)) {
+      let current = value;
+      for (let guard = 0; guard < 20 && current.startsWith('var('); guard += 1) current = visible[current.slice(4, -1)] ?? current;
+      values[key] = current;
+    }
+  };
+  apply(':root');
+  for (const theme of themes) apply(theme === 'dark' ? ':root, [data-theme="dark"]' : '[data-theme="' + theme + '"]');
+  return values[name] ?? '(unset)';
+}
 
 describe('build', () => {
   it('build emits css, json and d.ts', () => {
@@ -121,6 +152,26 @@ describe('build', () => {
     }
   });
 
+  it('formats exactly the validated content: a source changed after validation is never emitted', async () => {
+    const src = fixtureSrc();
+    const dir = join(tempDir(), 'dist');
+    const hostile = '{"color":{"$type":"color","surface":{"base":{"$value":"{color.white}","$value":"{color.black}"}}}}';
+    let calls = 0;
+    await buildTokens({
+      srcDir: src,
+      outDir: dir,
+      // test seam: runs after the gate has validated and before Style Dictionary formats
+      afterValidation: () => {
+        calls += 1;
+        writeFileSync(join(src, 'semantic.json'), hostile);
+      },
+    });
+    expect(calls, 'the seam ran between validation and formatting').toBe(1);
+    for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
+      expect(readFileSync(join(dir, file)).equals(readFileSync(join(out, file))), `${file} equals the build of the validated content`).toBe(true);
+    }
+  });
+
   it('running state differs from accent', () => {
     expect(at('color.state.running')).not.toBe(at('color.accent.default'));
   });
@@ -147,7 +198,7 @@ describe('themes', () => {
       {},
       {
         'semantic.light': {
-          color: { $type: 'color', surface: { base: { $value: '{color.white}' } }, text: { primary: { $value: '{color.black}' } } },
+          color: { $type: 'color', surface: { base: { $value: '{color.white}' }, overlay: { $value: '{color.white}' } }, text: { primary: { $value: '{color.black}' } } },
         },
       },
     );
@@ -161,9 +212,17 @@ describe('themes', () => {
       ],
     });
     const themed = readFileSync(join(dir, 'tokens.css'), 'utf8');
-    expect(themed).toContain('[data-theme="light"] {\n  color-scheme: light;\n  --color-surface-base: var(--color-white);\n  --color-text-primary: var(--color-black);\n}');
-    // the component layer is emitted once, in the default scope, and keeps pointing at semantic variables
-    expect(themed.match(/--dialog-background:/g)).toHaveLength(1);
+    // the component layer is declared in every theme scope as a var() reference, so it follows the theme
+    expect(themed).toContain('[data-theme="light"] {\n  color-scheme: light;');
+    const light = scope(themed, '[data-theme="light"]');
+    expect(light).toContain('--dialog-background: var(--color-surface-overlay);');
+    expect(scope(themed, ':root, [data-theme="dark"]')).toContain('--dialog-background: var(--color-surface-overlay);');
+    expect(scope(themed, ':root')).not.toContain('--dialog-background');
+    // cascade: a container with the light scope that changes the semantic variable changes the component value
+    expect(computed(themed, ['light'], '--dialog-background')).toBe('#ffffff');
+    expect(computed(themed, ['dark'], '--dialog-background')).toBe('#2b2b2b');
+    // a dark container nested in a light one goes back to the dark values
+    expect(computed(themed, ['light', 'dark'], '--dialog-background')).toBe('#2b2b2b');
     // the published JSON stays the default (dark) theme
     const published = JSON.parse(readFileSync(join(dir, 'tokens.json'), 'utf8')) as { color: { surface: { base: string } } };
     expect(published.color.surface.base).toBe('#1f1f1f');
@@ -171,13 +230,21 @@ describe('themes', () => {
 });
 
 describe('dist manifest', () => {
-  it('lists every file with its sha256, sorted, and digests deterministically', () => {
-    const manifest = distManifest(out);
-    const lines = manifest.trimEnd().split('\n');
-    expect(lines.map((line) => line.split('  ')[1])).toEqual(['tokens.css', 'tokens.d.ts', 'tokens.json']);
-    for (const line of lines) expect(line).toMatch(/^[0-9a-f]{64} {2}tokens\.(css|d\.ts|json)$/);
-    expect(manifest).not.toContain('\r');
-    expect(distDigest(out)).toMatch(/^[0-9a-f]{64}$/);
-    expect(distDigest(out)).toBe(distDigest(out));
+  const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+  it('lists every file with the sha256 of its actual bytes, sorted', () => {
+    const lines = distManifest(out).trimEnd().split('\n');
+    expect(lines).toEqual(['tokens.css', 'tokens.d.ts', 'tokens.json'].map((name) => `${sha(join(out, name))}  ${name}`));
+    expect(distManifest(out)).not.toContain('\r');
+  });
+
+  it('the digest is the sha256 of the manifest, and changing one byte of one file changes it', () => {
+    const digest = distDigest(out);
+    expect(digest).toBe(createHash('sha256').update(distManifest(out)).digest('hex'));
+    const copy = join(tempDir(), 'dist');
+    cpSync(out, copy, { recursive: true });
+    expect(distDigest(copy)).toBe(digest);
+    writeFileSync(join(copy, 'tokens.json'), `${readFileSync(join(copy, 'tokens.json'), 'utf8')} `);
+    expect(distDigest(copy)).not.toBe(digest);
   });
 });

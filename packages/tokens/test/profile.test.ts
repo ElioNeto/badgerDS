@@ -170,9 +170,37 @@ describe('broken aliases are named by the gate (Style Dictionary does not name t
     expect(() => assertProfileSet([{ label: 'x.json', document: { a: { $type: 'dimension', $value: '{a}' } } }])).toThrow(/token "a": circular alias: a -> a/);
   });
 
-  it('an alias to the $root of a group resolves', () => {
-    const document = { g: { $root: px, size: px }, a: { $type: 'dimension', $value: '{g}' }, b: { $type: 'dimension', $value: '{g.$root}' } };
-    expect(() => assertProfileSet([{ label: 'x.json', document }])).not.toThrow();
+  // Style Dictionary 5.8.1 resolves {g.$root} but the 2025.10 schema does not allow "$" at the start of an alias
+  // segment, so that form stops at the schema; {g} passes the schema and fails in Style Dictionary without a name.
+  it('through the build: an alias to a group with $root is rejected naming the token, in both spellings', async () => {
+    const primitive = { ...readReal('primitive'), grp: { $type: 'dimension', $root: { $value: { value: 3, unit: 'px' } }, size: { $value: { value: 5, unit: 'px' } } } };
+    const viaGroup = fixtureSrc({ primitive, semantic: { ...readReal('semantic'), viaGroup: { $type: 'dimension', $value: '{grp}' } } });
+    const dir = outDir();
+    const error = await buildTokens({ srcDir: viaGroup, outDir: dir }).then(() => undefined, (e: unknown) => e as Error);
+    expect(error?.message).toContain('semantic.json: profile violation at token "viaGroup": alias {grp} has no target token (a group is not a token: write {grp.$root})');
+    expect(existsSync(dir)).toBe(false);
+    const viaRoot = fixtureSrc({ primitive, semantic: { ...readReal('semantic'), viaRoot: { $type: 'dimension', $value: '{grp.$root}' } } });
+    await expect(buildTokens({ srcDir: viaRoot, outDir: outDir() })).rejects.toThrow('semantic.json is not valid DTCG 2025.10:');
+  });
+
+  it('through the build: a cycle through composite values (gradient a -> b -> a) is rejected naming the token', async () => {
+    const stop = (alias: string, position: number) => [{ color: alias, position }];
+    const src = fixtureSrc({
+      semantic: { ...readReal('semantic'), ga: { $type: 'gradient', $value: stop('{gb}', 0) }, gb: { $type: 'gradient', $value: stop('{ga}', 1) } },
+    });
+    const dir = outDir();
+    const error = await buildTokens({ srcDir: src, outDir: dir }).then(() => undefined, (e: unknown) => e as Error);
+    expect(error?.message).toMatch(/semantic.json: profile violation at token "ga": circular alias: ga -> gb -> ga/);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('through the build: an alias chain inside a composite value reaches an $extensions token and is rejected at the alias', async () => {
+    const src = fixtureSrc({
+      primitive: { ...readReal('primitive'), ext: { $type: 'color', $value: { colorSpace: 'srgb', components: [0, 0, 0] }, $extensions: { 'com.example.tool': 1 } } },
+      semantic: { ...readReal('semantic'), gx: { $type: 'gradient', $value: [{ color: '{ext}', position: 0 }] }, gy: { $type: 'gradient', $value: [{ color: '{color.accent.default}', position: 0 }] } },
+    });
+    const error = await buildTokens({ srcDir: src, outDir: outDir() }).then(() => undefined, (e: unknown) => e as Error);
+    expect(error?.message).toContain('semantic.json: profile violation at token "gx": aliases "ext", which has non-empty $extensions');
   });
 });
 
