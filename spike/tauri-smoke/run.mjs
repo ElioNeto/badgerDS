@@ -105,17 +105,46 @@ const activeId = (page) => page.evaluate(() => window.__smoke.activeId());
 const poll = (page, selector, wanted) =>
   page.waitForFunction(({ selector, wanted }) => window.__smoke.shown(selector) === wanted, { selector, wanted }, { timeout: 5000 });
 
-/** Thrown only by expectNow when the state differs from the asserted one (not by CDP or helper errors). */
+/** Thrown only when a VALID boolean read differs from the asserted state. */
 class StateMismatch extends Error {}
+/** Thrown when the read is not a boolean (undefined, null, object...): the state is unknown, never a mismatch. */
+class BadRead extends Error {}
 
-/** Immediate (no waiting) assertion on the state right now; a poll could hide a state that was already true. */
-async function expectNow(page, selector, wanted, label) {
-  const now = await page.evaluate((sel) => window.__smoke.shown(sel), selector);
+/** Core of the immediate assertion: `read` resolves the visibility now; errors from it propagate unchanged. */
+async function assertShown(read, wanted, label) {
+  const now = await read();
+  if (typeof now !== 'boolean') throw new BadRead(label + ': the read returned ' + (now === undefined ? 'undefined' : JSON.stringify(now)) + ', not a boolean');
   if (now !== wanted) throw new StateMismatch(label + ': expected ' + (wanted ? 'visible' : 'hidden') + ' now, found ' + (now ? 'visible' : 'hidden'));
 }
 
-/** Negative self-check: expectNow must fail with StateMismatch, and only that, on a really visible tooltip. */
+/** Immediate (no waiting) assertion on the state right now; a poll could hide a state that was already true. */
+const expectNow = (page, selector, wanted, label) => assertShown(() => page.evaluate((sel) => window.__smoke.shown(sel), selector), wanted, label);
+
+/** In-memory unit checks of assertShown: each of the four reads must give exactly the expected outcome. */
+async function unitCheckAssert() {
+  const outcome = async (read, wanted) => {
+    try {
+      await assertShown(read, wanted, 'unit');
+      return 'passed';
+    } catch (e) {
+      return e instanceof StateMismatch ? 'mismatch' : e instanceof BadRead ? 'badread' : 'error:' + e.message;
+    }
+  };
+  const cases = [
+    ['true read, wanted hidden', await outcome(async () => true, false), 'mismatch'],
+    ['true read, wanted visible', await outcome(async () => true, true), 'passed'],
+    ['false read, wanted hidden', await outcome(async () => false, false), 'passed'],
+    ['false read, wanted visible', await outcome(async () => false, true), 'mismatch'],
+    ['undefined read', await outcome(async () => undefined, false), 'badread'],
+    ['CDP error', await outcome(async () => { throw new Error('cdp'); }, false), 'error:cdp'],
+  ];
+  const bad = cases.filter(([, got, want]) => got !== want).map(([n, got, want]) => n + ': got ' + got + ', want ' + want);
+  if (bad.length) throw new Error('assertShown unit checks failed: ' + bad.join('; '));
+}
+
+/** Negative self-check on the page: the injected tooltip (by id) is really visible and expectNow(hidden) gives a StateMismatch. */
 async function selfCheck(page) {
+  await unitCheckAssert();
   await page.evaluate(() => {
     const d = document.createElement('div');
     d.id = 'smoke-selfcheck';
@@ -124,20 +153,19 @@ async function selfCheck(page) {
     document.body.append(d);
   });
   try {
-    // 1. the injected element must really be visible, measured independently of expectNow
+    // the injected element must really be visible, measured independently of expectNow
     const visible = await page.evaluate(() => {
       const el = document.getElementById('smoke-selfcheck');
       return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     });
-    if (!visible) throw new Error('self-check: the injected tooltip is not visible, the check would prove nothing');
-    // 2. asserting "hidden" must fail with the visibility mismatch; any other outcome fails the self-check
+    if (visible !== true) throw new Error('self-check: the injected tooltip is not visible, the check would prove nothing');
     let outcome = 'passed';
     try {
-      await expectNow(page, '[role="tooltip"]', false, 'self-check');
+      await expectNow(page, '#smoke-selfcheck', false, 'self-check');
     } catch (e) {
       outcome = e instanceof StateMismatch ? 'mismatch' : 'other: ' + String(e?.message ?? e).split('\n')[0];
     }
-    if (outcome !== 'mismatch') throw new Error('self-check: expected a StateMismatch on a visible tooltip, got ' + outcome);
+    if (outcome !== 'mismatch') throw new Error('self-check: expected a StateMismatch on the visible injected tooltip, got ' + outcome);
   } finally {
     await page.evaluate(() => document.getElementById('smoke-selfcheck')?.remove());
   }
@@ -230,8 +258,10 @@ async function runVariant(variant) {
     try {
       const detail = await fn();
       checks.push({ name, pass: true, ...(detail ? { detail } : {}) });
+      return true;
     } catch (e) {
       checks.push({ name, pass: false, error: String(e?.message ?? e).split('\n')[0] });
+      return false;
     }
   };
 
@@ -295,19 +325,19 @@ async function runVariant(variant) {
     });
     await focusId(page, 'dialog-trigger');
     await page.keyboard.press('Enter');
-    await check('dialog: Enter on the trigger opens it', () => poll(page, '[role="dialog"], dialog[open]', true));
-    await check('dialog: focus is inside the dialog', async () => {
+    const dialogOpened = await check('dialog: Enter on the trigger opens it', () => poll(page, '[role="dialog"], dialog[open]', true));
+    const dialogFocus = await check('dialog: focus is inside the dialog', async () => {
       if (!(await page.evaluate(() => window.__smoke.focusIn('[role="dialog"], dialog[open]')))) throw new Error('focus is not inside the dialog');
     });
-    await check('dialog: focus enters (first element)', async () => {
+    const dialogFirst = await check('dialog: focus enters (first element)', async () => {
       const id = await activeId(page);
       if (id !== 'dialog-first') throw new Error(`active element is ${id}`);
     });
-    shots['dialog-open'] = await shot(page, variant, 'dialog-open');
-    await check('dialog: still open with focus inside right before Esc', async () => {
+    const dialogStill = await check('dialog: still open with focus inside right before Esc', async () => {
       await expectNow(page, '[role="dialog"], dialog[open]', true, 'dialog before Esc');
       if (!(await page.evaluate(() => window.__smoke.focusIn('[role="dialog"], dialog[open]')))) throw new Error('focus is not inside the dialog before Esc');
     });
+    if (dialogOpened && dialogFocus && dialogFirst && dialogStill) shots['dialog-open'] = await shot(page, variant, 'dialog-open');
     await page.keyboard.press('Escape');
     await check('dialog: Esc closes it', () => poll(page, '[role="dialog"], dialog[open]', false));
     await check('dialog: focus returns to the trigger', async () => {
@@ -319,10 +349,10 @@ async function runVariant(variant) {
     await mountFixture(page, mode, 'form');
     await focusId(page, 'field');
     await paint(page);
-    await check('input: focus is on the field before the focused capture', async () => {
+    const inputFocused = await check('input: focus is on the field before the focused capture', async () => {
       if (!(await page.evaluate(() => window.__smoke.focusIn('#field')))) throw new Error('focus is not on #field');
     });
-    shots['input-focused'] = await shot(page, variant, 'input-focused');
+    if (inputFocused) shots['input-focused'] = await shot(page, variant, 'input-focused');
     await check('input: receives text', async () => {
       await page.keyboard.type('hello');
       const value = await page.evaluate(() => document.getElementById('field').value);
@@ -332,7 +362,7 @@ async function runVariant(variant) {
     await page.keyboard.press('Backspace');
     await page.evaluate(() => document.getElementById('field').blur());
     await paint(page);
-    await check('input: invalid state before the invalid capture (empty, touched, invalid, focus left)', async () => {
+    const inputInvalid = await check('input: invalid state before the invalid capture (empty, touched, invalid, focus left)', async () => {
       const st = await page.evaluate(() => {
         const el = document.getElementById('field');
         return { value: el.value, touched: el.touched, valid: el.validity?.valid, focused: window.__smoke.focusIn('#field') };
@@ -342,23 +372,23 @@ async function runVariant(variant) {
       if (st.valid !== false) throw new Error('required empty field reports valid=' + st.valid);
       if (st.focused) throw new Error('focus is still on the field');
     });
-    shots['input-invalid'] = await shot(page, variant, 'input-invalid');
+    if (inputInvalid) shots['input-invalid'] = await shot(page, variant, 'input-invalid');
 
     // Tooltip: keyboard focus
     await mountFixture(page, mode, 'tooltip');
     await focusId(page, 'tooltip-before');
-    await check('tooltip: hidden before Tab (focus on the previous button)', async () => {
+    const tipHidden = await check('tooltip: hidden before Tab (focus on the previous button)', async () => {
       await expectNow(page, '[role="tooltip"]', false, 'tooltip before Tab');
       const id = await activeId(page);
       if (id !== 'tooltip-before') throw new Error(`active element is ${id}`);
     });
     await page.keyboard.press('Tab');
-    await check('tooltip: appears on keyboard focus', async () => {
+    const tipShown = await check('tooltip: appears on keyboard focus', async () => {
       await poll(page, '[role="tooltip"]', true);
       const id = await activeId(page);
       if (id !== 'tooltip-trigger') throw new Error(`active element is ${id}`);
     });
-    shots['tooltip-visible'] = await shot(page, variant, 'tooltip-visible');
+    if (tipHidden && tipShown) shots['tooltip-visible'] = await shot(page, variant, 'tooltip-visible');
 
     if (errors.length) checks.push({ name: 'page: no uncaught error', pass: false, error: errors[0] });
     else checks.push({ name: 'page: no uncaught error', pass: true });
