@@ -1,0 +1,17 @@
+{
+  "changelog": "@changesets/changelog-git",
+  "commit": false,
+  "access": "restricted",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "spike-a-lit",
+    "spike-a-lit-angular",
+    "spike-a-lit-react",
+    "spike-b-angular",
+    "spike-b-react",
+    "spike-dtcg-rehearsal",
+    "spike-visual"
+  ],
+  "privatePackages": { "version": true, "tag": false }
+}

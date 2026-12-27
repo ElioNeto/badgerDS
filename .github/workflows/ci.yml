@@ -42,6 +42,10 @@ name: ci
 #   artefato; tokens-compare roda sempre (always) e falha se uma perna da matriz nao teve sucesso, se falta
 #   um artefato ou se os dois manifestos diferirem em um byte.
 #   Nao veem: macOS; a correcao dos valores (contraste: Tarefa 14); consumo dos tokens por componentes.
+# changesets (scripts/check-changesets.mjs: gramatica de linha estrita, so node:, sem instalar dependencias, sem a CLI do changesets e sem historico git)
+#   Ve: .changeset/config.json e cada arquivo de changeset do objeto acima (sintaxe, nomes de pacote do workspace,
+#   pacotes ignorados, tipo de bump, resumo), igual em PR, merge group e push.
+#   Nao ve: se uma mudanca de pacote tem changeset (isso pede historico); nada e versionado nem publicado.
 # terms (terms.yml, workflow separado, so workflow_dispatch a partir de main sobre um SHA candidato)
 #   Nao e um check automatico de PR. A barreira antes do merge e o pre-push local mais uma
 #   execucao do terms.yml sobre o SHA candidato (PR, objeto de merge ou SHA promovido); check
@@ -185,6 +189,19 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run licenses
+
+  changesets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Plain Node, node: builtins only: no corepack, no install. Strict line grammar for .changeset/*.md and config.json. Read-only: never versions or publishes.
+      - run: node scripts/check-changesets.mjs
 
   tokens:
     strategy:
