@@ -110,10 +110,27 @@ class StateMismatch extends Error {}
 /** Thrown when the read is not a boolean (undefined, null, object...): the state is unknown, never a mismatch. */
 class BadRead extends Error {}
 
+/** Type of a value for diagnostics; the value itself is never serialized (BigInt and cycles would throw). */
+function describeType(v) {
+  try {
+    if (v === null) return 'null';
+    if (typeof v === 'object') return 'object ' + (v.constructor?.name ?? '(no constructor)');
+    return typeof v;
+  } catch {
+    return 'unreadable value';
+  }
+}
+
+/** Runs `capture`, then `recheck`; the state is asserted AFTER the (slow) capture, immediately before the next key. */
+async function captureThenRecheck(capture, recheck) {
+  await capture();
+  await recheck();
+}
+
 /** Core of the immediate assertion: `read` resolves the visibility now; errors from it propagate unchanged. */
 async function assertShown(read, wanted, label) {
   const now = await read();
-  if (typeof now !== 'boolean') throw new BadRead(label + ': the read returned ' + (now === undefined ? 'undefined' : JSON.stringify(now)) + ', not a boolean');
+  if (typeof now !== 'boolean') throw new BadRead(label + ': the read returned ' + describeType(now) + ', not a boolean');
   if (now !== wanted) throw new StateMismatch(label + ': expected ' + (wanted ? 'visible' : 'hidden') + ' now, found ' + (now ? 'visible' : 'hidden'));
 }
 
@@ -130,13 +147,44 @@ async function unitCheckAssert() {
       return e instanceof StateMismatch ? 'mismatch' : e instanceof BadRead ? 'badread' : 'error:' + e.message;
     }
   };
+  const sentinel = new Error('cdp');
+  // the error thrown by the read must reach the caller as the very same object
+  const outcomeIdentity = async (make, expected = sentinel) => {
+    const thrown = typeof make === 'function' ? make() : make;
+    try {
+      await assertShown(async () => {
+        throw thrown;
+      }, false, 'unit');
+      return 'passed';
+    } catch (e) {
+      return e === expected ? 'same' : 'different';
+    }
+  };
+  const recheckOutcome = async (capture, state) => {
+    try {
+      await captureThenRecheck(capture, () => assertShown(async () => state.open, true, 'unit'));
+      return 'passed';
+    } catch (e) {
+      return e instanceof StateMismatch ? 'mismatch' : 'error:' + e.message;
+    }
+  };
+  const closedDuringCapture = () => {
+    const state = { open: true };
+    return recheckOutcome(async () => { state.open = false; }, state);
+  };
+  const openAfterCapture = () => recheckOutcome(async () => {}, { open: true });
   const cases = [
     ['true read, wanted hidden', await outcome(async () => true, false), 'mismatch'],
     ['true read, wanted visible', await outcome(async () => true, true), 'passed'],
     ['false read, wanted hidden', await outcome(async () => false, false), 'passed'],
     ['false read, wanted visible', await outcome(async () => false, true), 'mismatch'],
     ['undefined read', await outcome(async () => undefined, false), 'badread'],
-    ['CDP error', await outcome(async () => { throw new Error('cdp'); }, false), 'error:cdp'],
+    ['BigInt read', await outcome(async () => 1n, false), 'badread'],
+    ['circular object read', await outcome(async () => { const o = {}; o.self = o; return o; }, false), 'badread'],
+    ['CDP error (same object, by identity)', await outcomeIdentity(sentinel), 'same'],
+    ['CDP error replaced by a new Error with the same message', await outcomeIdentity(() => new Error('cdp'), sentinel), 'different'],
+    ['dialog closing during the capture fails the recheck', await closedDuringCapture(), 'mismatch'],
+    ['dialog still open after the capture passes the recheck', await openAfterCapture(), 'passed'],
   ];
   const bad = cases.filter(([, got, want]) => got !== want).map(([n, got, want]) => n + ': got ' + got + ', want ' + want);
   if (bad.length) throw new Error('assertShown unit checks failed: ' + bad.join('; '));
@@ -333,12 +381,20 @@ async function runVariant(variant) {
       const id = await activeId(page);
       if (id !== 'dialog-first') throw new Error(`active element is ${id}`);
     });
-    const dialogStill = await check('dialog: still open with focus inside right before Esc', async () => {
+    const dialogGate = async () => {
       await expectNow(page, '[role="dialog"], dialog[open]', true, 'dialog before Esc');
       if (!(await page.evaluate(() => window.__smoke.focusIn('[role="dialog"], dialog[open]')))) throw new Error('focus is not inside the dialog before Esc');
+    };
+    const dialogStill = await check('dialog: still open with focus inside before the capture', dialogGate);
+    // the capture waits for fonts and frames: re-assert after it, right before Esc; on failure the key is NOT sent
+    let escReady = false;
+    await check('dialog: still open with focus inside after the capture, right before Esc', async () => {
+      await captureThenRecheck(async () => {
+        if (dialogOpened && dialogFocus && dialogFirst && dialogStill) shots['dialog-open'] = await shot(page, variant, 'dialog-open');
+      }, dialogGate);
+      escReady = true;
     });
-    if (dialogOpened && dialogFocus && dialogFirst && dialogStill) shots['dialog-open'] = await shot(page, variant, 'dialog-open');
-    await page.keyboard.press('Escape');
+    if (escReady) await page.keyboard.press('Escape');
     await check('dialog: Esc closes it', () => poll(page, '[role="dialog"], dialog[open]', false));
     await check('dialog: focus returns to the trigger', async () => {
       const id = await activeId(page);
