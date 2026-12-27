@@ -499,11 +499,25 @@ declarada vencedora aqui. O item 3 (só uma elegível, ela vence) só se aplica 
 elegível, o que exige evidência registrada de que ela passou; a falha isolada de uma variante não prova que a
 outra passou, e a outra continuaria sem evidência manual.
 
-Condição do item 6, conferida pelo mapa de entry points e fora de `decide`: pelo `spike/package-map.json`, a
-saída de A teria três pacotes publicáveis (`spike-a-lit`, `spike-a-lit-react`, `spike-a-lit-angular`) e a de B
-dois (`spike-b-react`, `spike-b-angular`), isto é, em qualquer das duas a entrega exigiria pacotes além de
-`@teamcode/badgerds`. O item 6 manda a decisão de volta ao autor também nesse caso; esta seção não resolve essa
-condição e não a trata como satisfeita nem como aplicada.
+Item 6 da regra, texto exato: "Se a saída exigir um ou mais pacotes além de `@teamcode/badgerds`, a decisão
+volta ao autor (conferido pelo mapa de entry points, fora de `decide`)." O gatilho depende da empacotagem que o
+autor adotar para a saída, e o spike demonstrou uma: pelo `spike/package-map.json`, A foi entregue em três
+pacotes (`spike-a-lit`, `spike-a-lit-react`, `spike-a-lit-angular`) e B em dois (`spike-b-react`,
+`spike-b-angular`). A leitura abaixo não vai além do texto do item:
+
+- Se o autor adotar a empacotagem demonstrada pelo spike (3 pacotes em A, 2 em B), a saída exige pacotes além de
+  `@teamcode/badgerds` e, pelo texto do item 6, a decisão volta ao autor, **inclusive quando exatamente uma
+  variante for elegível** (o item 3 diz "Só uma elegível: ela vence", e o item 6 não traz exceção para ele; uma
+  vitória pelo item 3 não é conclusiva nesse caso).
+- Se o autor adotar uma empacotagem com apenas `@teamcode/badgerds`, o item 6 não se aplica pelo seu texto e o
+  item 3 vale como está escrito, sujeito às demais condições (elegibilidade com evidência registrada, acima).
+  Esse caso não foi medido nem demonstrado pelo spike: os entry points medidos são os do consumidor, mas a
+  empacotagem de pacote único não foi construída, e esta seção não afirma que ela seja viável para A ou para B.
+
+**Ambiguidade para o autor.** O texto do item 6 não define quem escolhe a empacotagem da "saída" nem se é a
+demonstrada pelo spike ou uma que ainda não existe, e não diz se o item 6 prevalece sobre o item 3 quando só uma
+variante é elegível (ele diz apenas que "a decisão volta ao autor"). Esta seção não resolve essas
+questões: apresenta as duas leituras acima, e a escolha da empacotagem e do alcance do item 6 é do autor.
 
 ### Limites conhecidos de A (relatório não versionado)
 
