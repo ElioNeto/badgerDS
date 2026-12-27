@@ -421,10 +421,27 @@ Modelo de confiança do `guards.yml`:
   `$RUNNER_TEMP` com `umask 077` (segredo ausente ou vazio falha fechado) e apagada no fim. O
   scanner da base varre as mensagens, autores e diffs do intervalo e a árvore da cabeça, gravada
   como blobs soltos nomeados pelo próprio SHA (sem caminhos do pull request e sem seguir link
-  simbólico). A saída é só `PASS`/`FAIL` e a contagem, nunca o termo, o trecho ou o arquivo.
-- Risco que fica: a contagem e o resultado de `guard-terms` ficam visíveis a quem abre o pull
-  request, o que permite testar palavras candidatas contra a lista; o conteúdo dela nunca é
-  impresso.
+  simbólico). A saída do scanner é descartada no próprio passo: o log público mostra só `PASS` ou
+  `FAIL`, sem contagem, sem separação por fonte, sem termo, trecho ou arquivo, e nada é gravado no
+  resumo do job. O `terms.yml` manual segue a mesma regra, porque o repositório também é público.
+- O scanner (`scripts/scan-terms.mjs`) nunca segue link simbólico nem junction: um link é lido
+  como o próprio texto do alvo (`readlink`), nunca como o conteúdo do alvo, e arquivo especial
+  (FIFO, socket, dispositivo) nunca é aberto. Isso protege o `terms.yml`, que varre por caminho o
+  checkout do SHA candidato.
+- Limites com falha fechada e mensagem fixa (constantes `env:` do workflow): no máximo 2000
+  commits no intervalo (os três jobs), 20000 entradas na árvore da cabeça e 200 MiB somados dos
+  blobs distintos dessa árvore (`guard-terms`). Cada blob distinto é gravado uma única vez, e a
+  contagem e a soma são feitas antes de gravar qualquer arquivo.
+- Risco aceito pelo autor: o resultado de `guard-terms` é público, então pull requests repetidos
+  servem de oráculo para testar palavras candidatas contra a lista. A mitigação é que a resposta é
+  um bit por execução (`PASS` ou `FAIL`); o conteúdo da lista nunca é impresso. O plano Free não
+  oferece limite de frequência para esse caso.
+- Pull request redirecionado para `main` (base trocada depois de aberto) não dispara execução até
+  o próximo evento (`synchronize`, `reopened` ou `ready_for_review`); o check obrigatório fica
+  ausente e o merge fica bloqueado (falha fechada).
+- A merge queue **não** é usada neste repositório, então o `guards.yml` não precisa cobrir
+  `merge_group`. Se a fila for ligada no futuro, o `guards.yml` precisa ganhar cobertura de
+  `merge_group` antes.
 
 O `terms.yml` manual continua, para SHAs candidatos fora de pull request (objeto de merge, SHA
 promovido).
@@ -433,14 +450,41 @@ Bootstrap desta troca (ovo e galinha): `pull_request_target` executa a definiç�
 o `guards.yml` só passa a valer depois de entrar em `main`. O pull request que o introduz é julgado
 pelos jobs `identity` e `gitleaks` do `ci.yml`, que ficam inalterados nele. Se os checks
 obrigatórios fossem trocados antes do merge, esse pull request esperaria checks que ainda não
-podem rodar. Por isso a sequência é: (1) merge do pull request que cria o `guards.yml`; (2) num
-passo seguinte, troca dos checks obrigatórios `identity` e `gitleaks` por `guard-identity`,
-`guard-gitleaks` e `guard-terms`, e remoção dos jobs `identity` e `gitleaks` do evento de pull
-request do `ci.yml`; (3) exclusão do segredo `TERMS_LIST` do nível do repositório.
+podem rodar. Roteiro de transição, nesta ordem:
 
-`terms.yml` só roda a partir de `main` e carrega o scanner dessa revisão; hoje `main` não tem o
-workflow nem o scanner, então ele não pode ser o primeiro portão. Sequência de bootstrap (decisão
-provisória, o autor pode mudá-la):
+1. Merge do pull request que cria o `guards.yml`, com os checks obrigatórios antigos.
+2. **Imediatamente**, na mesma sessão, os três contextos `guard-identity`, `guard-gitleaks` e
+   `guard-terms` entram nos checks obrigatórios, **mantendo** `identity` e `gitleaks`. Nenhum outro
+   pull request é mergeado durante a transição.
+3. Pull request canário (mudança trivial só de documentação), observado no GitHub, com registro
+   nesta seção:
+   - para **duas** cabeças sucessivas, `guard-identity`, `guard-gitleaks` e `guard-terms` ficam
+     atrelados ao SHA da cabeça do pull request (registrar o `head_sha` de cada check run pela
+     API, o `app` e o workflow);
+   - um commit com autor que não é o noreply faz `guard-identity` falhar e bloqueia o merge;
+   - uma execução cancelada (push novo enquanto ela roda) deixa o check obrigatório pendente na
+     cabeça antiga e uma execução nova na cabeça nova;
+   - um pull request que edita arquivos de workflow continua julgado pela base.
+4. Só depois dessa evidência: remoção dos jobs `identity` e `gitleaks` do evento de pull request
+   do `ci.yml` e retirada dos contextos antigos da lista de checks obrigatórios.
+5. Exclusão do segredo `TERMS_LIST` do nível do repositório.
+
+### Autorização de mudanças nas guardas (limite, não controle técnico)
+
+Mudanças em `.github/workflows/**`, `scripts/check-identity.mjs`, `scripts/scan-terms.mjs`,
+`.identity-policy.json` e `scripts/gitleaks/**` só são autorizadas pelo dono do repositório. Com 0
+aprovações obrigatórias, isso não é imposto pelo GitHub: vale pela disciplina do dono, pelo canário
+da transição e pelo fato de que é a base (e não o pull request) que julga o pull request seguinte.
+Um agente nunca faz merge de pull request que altere esses arquivos sem uma mensagem explícita do
+dono autorizando aquele pull request. Isto é um limite registrado, não um controle técnico; o
+`.github/CODEOWNERS` repete a regra em comentário.
+
+Registro histórico (antes de 2026-12-27): `terms.yml` só roda a partir de `main` e carrega o
+scanner dessa revisão; naquele momento `main` não tinha o workflow nem o scanner, então ele não
+podia ser o primeiro portão. O que mudou desde então: `main` tem o `terms.yml` e o scanner, o
+repositório ficou público e a varredura de cada pull request passa a ser o `guard-terms`. A
+sequência de bootstrap abaixo é a que foi usada naquele momento (decisão provisória, o autor podia
+mudá-la):
 
 1. O repositório fica **privado** durante todo o bootstrap. Nada é público antes do passo 5.
 2. Primeiro portão, local, executado pelo autor: o `pre-push` (identidade, gitleaks com a cópia
