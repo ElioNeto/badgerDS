@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
+import { buildTokensForTest } from '../scripts/internal/test-hooks.mjs';
 import { computed, scope } from './cascade';
 import { cleanup, fixtureSrc, readReal, tempDir } from './fixtures';
 
@@ -20,9 +21,10 @@ const lightSemantic = {
 };
 
 const outDir = () => join(tempDir(), 'dist');
-const build = async (src: string, extra: Partial<Parameters<typeof buildTokens>[0]> = {}) => {
+const build = async (src: string, extra: { themes?: Themes; afterValidation?: () => void } = {}) => {
   const dir = outDir();
-  await buildTokens({ srcDir: src, outDir: dir, themes: themes(), ...extra });
+  const { afterValidation, ...rest } = extra;
+  await buildTokensForTest({ srcDir: src, outDir: dir, themes: themes(), ...rest }, { afterValidation });
   return { dir, css: readFileSync(join(dir, 'tokens.css'), 'utf8') };
 };
 const rejection = (promise: Promise<unknown>): Promise<Error | undefined> =>

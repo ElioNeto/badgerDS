@@ -3,8 +3,8 @@
 // and run it against fixtures, checking the REAL exit codes. If bash is not available the tests fail: a
 // missing shell must never turn them into a silent pass.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -20,23 +20,24 @@ const compare = workflow.jobs['tokens-compare']!;
 const matrix = workflow.jobs.tokens!;
 
 /**
- * A working bash, discovered without any fixed path: BASH_EXE, then every bash found on PATH (where.exe on
- * Windows, which -a elsewhere). A candidate must run a script that reads a file from its working directory
- * and has sha256sum, cut and diff. Throws (the tests fail) when none works: there is no silent skip.
+ * A working bash, discovered without any fixed path and without `which` or `where`: BASH_EXE, then every
+ * directory of PATH (enumerated here). A candidate must answer `--version` and run a script that reads a file
+ * from its working directory and has sha256sum, cut and diff. Throws (the tests fail) when none works: there
+ * is no silent skip.
  */
 function findBash(): string {
   const probeDir = tempDir('bash-probe-');
   writeFileSync(join(probeDir, 'probe.txt'), 'ok\n');
-  const listed = (): string[] => {
-    const finder = process.platform === 'win32' ? spawnSync('where.exe', ['bash'], { encoding: 'utf8' }) : spawnSync('which', ['-a', 'bash'], { encoding: 'utf8' });
-    return finder.status === 0 ? finder.stdout.split(/\r?\n/).filter((line) => line.trim() !== '') : [];
-  };
-  const candidates = [process.env.BASH_EXE, ...listed()].filter((candidate): candidate is string => Boolean(candidate));
+  const exts = process.platform === 'win32' ? ['bash.exe', 'bash'] : ['bash'];
+  const fromPath = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter((dir) => dir !== '').flatMap((dir) => exts.map((name) => join(dir, name)));
+  const candidates = [process.env.BASH_EXE, ...fromPath].filter((candidate): candidate is string => Boolean(candidate) && existsSync(candidate as string));
   for (const candidate of candidates) {
+    const version = spawnSync(candidate, ['--version'], { encoding: 'utf8' });
+    if (version.status !== 0 || !/bash/i.test(version.stdout)) continue;
     const probe = spawnSync(candidate, ['-c', 'cat probe.txt && command -v sha256sum cut diff >/dev/null'], { cwd: probeDir, encoding: 'utf8' });
     if (probe.status === 0 && probe.stdout.startsWith('ok')) return candidate;
   }
-  throw new Error('no working bash found (BASH_EXE, then PATH) with sha256sum, cut and diff: it is required to test the CI compare script');
+  throw new Error('no working bash found (BASH_EXE, then every directory of PATH) with sha256sum, cut and diff: it is required to test the CI compare script');
 }
 const bash = findBash();
 

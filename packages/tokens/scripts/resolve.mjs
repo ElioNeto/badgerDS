@@ -1,6 +1,11 @@
 // A small, independent resolver of an effective token tree: aliases, types and the expected text of every
 // value. It does not use Style Dictionary. The gate uses it to check types over the resolved graph of each
 // theme, and the output oracle (oracle.mjs) uses it as the reference the emitted files are compared with.
+//
+// Scope of this build (a deliberate limit): the types it can verify are color (sRGB only), dimension (px, rem),
+// duration, fontFamily, number, and untyped strings and numbers. Composite types (gradient, shadow, border,
+// typography, ...) and colors in other color spaces are rejected, naming the token, as unsupported by this build.
+// Failing is the point: a value that cannot be checked is never published.
 import { forEachToken } from './profile.mjs';
 
 const wholeAlias = /^\{[^{}]+\}$/;
@@ -29,9 +34,20 @@ export function withInheritedTypes(node, inherited) {
 const hex2 = (/** @type {number} */ channel) => Math.round(channel * 255).toString(16).padStart(2, '0');
 
 /**
- * The text a value must have in the outputs (the same text for css, json and d.ts).
- * Supported: color (srgb), dimension, duration, fontFamily, number, and untyped strings and numbers.
- * Anything else throws: the oracle fails closed rather than skipping what it cannot verify.
+ * Style Dictionary's fontFamily/css rule, for one family name: trimmed; an unquoted name gets its apostrophes
+ * escaped with a backslash; an unquoted name with whitespace is wrapped in single quotes.
+ * @param {string} name
+ */
+function familyName(name) {
+  let text = name.trim();
+  const quoted = (text.startsWith("'") && text.endsWith("'")) || (text.startsWith('"') && text.endsWith('"'));
+  if (!quoted) text = text.replace(/'/g, "\\'");
+  return /\s+/.test(text) && !quoted ? `'${text}'` : text;
+}
+
+/**
+ * The text a value must have in the outputs (the same text for css, json and d.ts; every value is a string).
+ * Throws, naming the token, for anything this build does not support or a value that does not fit its type.
  * @param {string | undefined} type
  * @param {unknown} value
  * @param {string} path
@@ -39,51 +55,57 @@ const hex2 = (/** @type {number} */ channel) => Math.round(channel * 255).toStri
  */
 export function formatValue(type, value, path) {
   const unsupported = (/** @type {string} */ why) => {
-    throw new Error(`token "${path}": ${why}; the output oracle cannot verify it, so the type is not supported`);
+    throw new Error(`token "${path}": ${why}`);
   };
-  if (isObject(value) || Array.isArray(value) ? type === undefined : false) return unsupported('an untyped composite value');
+  const misfit = (/** @type {string} */ why) => unsupported(`its value does not fit the type ${type ?? '(none)'}: ${why}`);
   switch (type) {
     case 'color': {
-      if (!isObject(value) || value.colorSpace !== 'srgb' || !Array.isArray(value.components) || value.components.length !== 3 || !value.components.every((c) => typeof c === 'number')) {
-        return unsupported('only srgb colors with three numeric components are supported');
-      }
-      const [r, g, b] = /** @type {number[]} */ (value.components);
+      if (!isObject(value)) return misfit('a color must be an object');
+      if (value.colorSpace !== 'srgb') return unsupported(`the color space ${JSON.stringify(value.colorSpace)} is unsupported by this build (only srgb)`);
+      const components = value.components;
+      if (!Array.isArray(components) || components.length !== 3 || !components.every((c) => typeof c === 'number' && c >= 0 && c <= 1)) return misfit('srgb needs three numeric components between 0 and 1');
       const alpha = value.alpha === undefined ? 1 : value.alpha;
-      if (typeof alpha !== 'number') return unsupported('the alpha is not a number');
+      if (typeof alpha !== 'number' || !(alpha >= 0 && alpha <= 1)) return misfit('the alpha must be a number between 0 and 1');
+      const [r, g, b] = /** @type {number[]} */ (components);
       if (alpha === 1) return `#${hex2(/** @type {number} */ (r))}${hex2(/** @type {number} */ (g))}${hex2(/** @type {number} */ (b))}`;
       return `rgba(${Math.round(/** @type {number} */ (r) * 255)}, ${Math.round(/** @type {number} */ (g) * 255)}, ${Math.round(/** @type {number} */ (b) * 255)}, ${alpha})`;
     }
     case 'dimension': {
-      if (!isObject(value) || typeof value.value !== 'number' || typeof value.unit !== 'string') return unsupported('a dimension must be { value, unit }');
+      if (!isObject(value) || typeof value.value !== 'number' || !Number.isFinite(value.value) || (value.unit !== 'px' && value.unit !== 'rem')) return misfit('a dimension must be { value: number, unit: "px" | "rem" }');
       return `${value.value}${value.unit}`;
     }
     case 'duration': {
-      if (!isObject(value) || typeof value.value !== 'number') return unsupported('a duration must be { value, unit }');
+      if (!isObject(value) || typeof value.value !== 'number' || !Number.isFinite(value.value)) return misfit('a duration must be { value: number, unit: "ms" | "s" }');
       if (value.unit === 'ms') return `${value.value / 1000}s`;
       if (value.unit === 's') return `${value.value}s`;
-      return unsupported('a duration unit must be ms or s');
+      return misfit('a duration unit must be ms or s');
     }
     case 'fontFamily': {
-      const names = typeof value === 'string' ? [value] : Array.isArray(value) && value.every((n) => typeof n === 'string') ? value : undefined;
-      if (!names) return unsupported('a fontFamily must be a string or a list of strings');
-      return names.map((name) => (/\s/.test(name) && !/^['"]/.test(name) ? `'${name}'` : name)).join(', ');
+      /** @type {string[] | undefined} */
+      let names;
+      if (typeof value === 'string') names = value.includes(',') ? value.split(',').map((part) => part.trim()) : [value];
+      else if (Array.isArray(value) && value.every((n) => typeof n === 'string')) names = value;
+      if (!names) return misfit('a fontFamily must be a string or a list of strings');
+      return names.map(familyName).join(', ');
     }
     case 'number':
-      return typeof value === 'number' ? String(value) : unsupported('a number token must hold a number');
+      return typeof value === 'number' && Number.isFinite(value) ? String(value) : misfit('a number token must hold a finite number');
     case undefined:
-      return typeof value === 'string' || typeof value === 'number' ? String(value) : unsupported('an untyped value must be a string or a number');
+      if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return String(value);
+      return unsupported('an untyped value must be a string or a number; composite values are unsupported by this build');
     default:
-      return unsupported(`the type "${type}" has no reference formatter`);
+      return unsupported(`the type "${type}" is unsupported by this build`);
   }
 }
 
 /**
  * Resolves every token of an effective tree (types already inherited, see withInheritedTypes): follows
  * aliases, checks that a declared type agrees with the type its alias target resolves to (an alias without a
- * type takes the type of its target), and computes the expected text of each value.
- * Throws naming the token. Linear: each token is resolved once.
+ * type takes the type of its target), checks the FINAL literal value against the resulting type, and computes
+ * the expected text of each value. Throws naming the token. Linear: each token is resolved once, with no
+ * limit on the length of an alias chain other than memory.
  * @param {Record<string, unknown>} tree a tree with inherited types materialized
- * @returns {Map<string, { type: string | undefined; value: string }>} by dotted path, in tree order
+ * @returns {Map<string, { type: string | undefined; value: string; alias: string | undefined; description: string | undefined }>} by dotted path, in tree order; `alias` is the dotted path of the token this one is a whole-value alias of
  */
 export function resolveTree(tree) {
   /** @type {Map<string, Record<string, unknown>>} */
@@ -91,11 +113,11 @@ export function resolveTree(tree) {
   forEachToken(tree, (path, node) => {
     tokens.set(path.join('.'), node);
   });
-  /** @type {Map<string, { type: string | undefined; value: string }>} */
+  /** @type {Map<string, { type: string | undefined; value: string; raw: unknown; alias: string | undefined; description: string | undefined }>} */
   const done = new Map();
   /** @type {Set<string>} */
   const active = new Set();
-  /** @param {string} path @returns {{ type: string | undefined; value: string }} */
+  /** @param {string} path @returns {{ type: string | undefined; value: string; raw: unknown; alias: string | undefined; description: string | undefined }} */
   const resolve = (path) => {
     const known = done.get(path);
     if (known) return known;
@@ -104,24 +126,29 @@ export function resolveTree(tree) {
     if (active.has(path)) throw new Error(`token "${path}": circular alias`);
     active.add(path);
     const declared = typeof node.$type === 'string' ? node.$type : undefined;
-    /** @type {{ type: string | undefined; value: string }} */
-    let result;
     const raw = node.$value;
+    /** @type {{ type: string | undefined; value: string; raw: unknown; alias: string | undefined; description: string | undefined }} */
+    let result;
     if (typeof raw === 'string' && wholeAlias.test(raw)) {
       const target = raw.slice(1, -1);
       const resolved = resolve(target);
       if (declared !== undefined && resolved.type !== undefined && declared !== resolved.type) {
         throw new Error(`token "${path}": declared type ${declared} but its alias ${raw} resolves to type ${resolved.type}`);
       }
-      result = { type: declared ?? resolved.type, value: resolved.value };
+      const type = declared ?? resolved.type;
+      // the final literal is checked against the type this token ends up with, also when the target has no type
+      result = { type, value: formatValue(type, resolved.raw, path), raw: resolved.raw, alias: target, description: typeof node.$description === 'string' ? node.$description : undefined };
     } else {
-      if (JSON.stringify(raw).includes('"{')) throw new Error(`token "${path}": an alias inside a composite value is not supported by the output oracle`);
-      result = { type: declared, value: formatValue(declared, raw, path) };
+      if (JSON.stringify(raw).includes('"{')) throw new Error(`token "${path}": an alias inside a composite value is unsupported by this build`);
+      result = { type: declared, value: formatValue(declared, raw, path), raw, alias: undefined, description: typeof node.$description === 'string' ? node.$description : undefined };
     }
     active.delete(path);
     done.set(path, result);
     return result;
   };
   for (const path of tokens.keys()) resolve(path);
-  return new Map([...tokens.keys()].map((path) => [path, /** @type {{ type: string | undefined; value: string }} */ (done.get(path))]));
+  return new Map([...tokens.keys()].map((path) => {
+    const { type, value, alias, description } = /** @type {{ type: string | undefined; value: string; alias: string | undefined; description: string | undefined }} */ (done.get(path));
+    return [path, { type, value, alias, description }];
+  }));
 }

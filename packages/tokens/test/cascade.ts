@@ -39,7 +39,10 @@ export function computed(css: string, chain: (string | null)[], name: string): s
     const resolved: Record<string, string> = {};
     for (const [key, value] of Object.entries(own)) {
       let current = value;
-      for (let guard = 0; guard < 20 && current.startsWith('var('); guard += 1) current = visible[current.slice(4, -1)] ?? current;
+      for (const seen = new Set<string>(); current.startsWith('var(') && !seen.has(current); ) {
+        seen.add(current);
+        current = visible[current.slice(4, -1)] ?? '(unset)';
+      }
       resolved[key] = current;
     }
     inherited = { ...inherited, ...resolved };

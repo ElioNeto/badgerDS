@@ -3,6 +3,7 @@ import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
+import { buildTokensForTest } from '../scripts/internal/test-hooks.mjs';
 import { distDigest, distManifest } from '../scripts/manifest.mjs';
 import { cleanup, fixtureSrc, readReal, realSrcDir, tempDir } from './fixtures';
 
@@ -127,15 +128,16 @@ describe('build', () => {
     const dir = join(tempDir(), 'dist');
     const hostile = '{"color":{"$type":"color","surface":{"base":{"$value":"{color.white}","$value":"{color.black}"}}}}';
     let calls = 0;
-    await buildTokens({
-      srcDir: src,
-      outDir: dir,
-      // test seam: runs after the gate has validated and before Style Dictionary formats
-      afterValidation: () => {
-        calls += 1;
-        writeFileSync(join(src, 'semantic.json'), hostile);
+    await buildTokensForTest(
+      { srcDir: src, outDir: dir },
+      {
+        // runs after the gate has validated and before Style Dictionary formats
+        afterValidation: () => {
+          calls += 1;
+          writeFileSync(join(src, 'semantic.json'), hostile);
+        },
       },
-    });
+    );
     expect(calls, 'the seam ran between validation and formatting').toBe(1);
     for (const file of ['tokens.css', 'tokens.json', 'tokens.d.ts']) {
       expect(readFileSync(join(dir, file)).equals(readFileSync(join(out, file))), `${file} equals the build of the validated content`).toBe(true);
