@@ -210,13 +210,149 @@ GitHub, sem citar o e-mail; a fonte do valor é a observação da API.
 
 ## Evidências externas
 
-Pendente (Tarefa 11, nada configurado no GitHub pela Tarefa 2): o repositório está em conta pessoal,
-sem workflow obrigatório de organização. O `terms.yml` roda só por `workflow_dispatch` a partir de
-`main`, sobre um SHA candidato (o scanner vem de `main`; o SHA é lido como dado). A barreira antes
-do merge é, portanto, o `pre-push` local (lista em `TERMS_FILE`, fora do repositório) mais uma
-execução do `terms.yml` sobre o SHA candidato. A Tarefa 11 deve criar o segredo `TERMS_LIST`,
-avaliar ruleset ou check obrigatório conforme o plano do GitHub e, se indisponível, manter o
-repositório privado.
+Registro da Tarefa 11, com data de cada observação. Só evidência sanitizada: nenhum termo, token,
+dado pessoal ou caminho local. As observações do GitHub foram feitas pelo controlador em
+2026-12-27 e são registradas como observadas; o que for escolha de projeto, e não medição, vem
+dito como tal. O `terms.yml` roda só por `workflow_dispatch` a partir de `main`, sobre um SHA
+candidato (o scanner vem de `main`; o SHA é lido como dado).
+
+### Plano do GitHub e proteção de `main` (2026-12-27)
+
+- A conta está no plano GitHub Free.
+- Com o repositório **privado**, a API de proteção de branch e de rulesets respondeu
+  `403 Upgrade to GitHub Pro or make this repository public to enable this feature`. O GitHub
+  Actions no repositório privado não iniciou jobs: "recent account payments have failed or your
+  spending limit needs to be increased". No repositório público, os jobs rodam.
+- O repositório `badgerDS` passou a ser um repositório novo, sem o histórico antigo (ver abaixo),
+  e ficou público. Proteção aplicada a `main`: pull request obrigatório com **0 aprovações**
+  (o autor não aprova o próprio pull request, então as aprovações ficam em 0 enquanto houver um
+  único mantenedor; este raciocínio é escolha de projeto, não medição), **12 checks obrigatórios**
+  (`lint`, `typecheck`, `test`, `visual`, `audit`, `osv`, `licenses`, `gitleaks`, `identity`,
+  `tokens` em ubuntu-24.04 e em windows-2025, e `tokens-compare`), `enforce_admins` ligado,
+  force push e exclusão bloqueados. O SonarCloud (integração da conta, fora do `ci.yml`) não é
+  obrigatório.
+- A proteção foi aplicada a pedido do autor em 2026-12-27.
+
+### Histórico antigo (item 2 das condições obrigatórias, 2026-12-27)
+
+- O SHA do primeiro rascunho do design continuava alcançável por SHA no repositório privado
+  antigo, e a varredura de termos privados do autor achou 2 linhas correspondentes nele (nenhum
+  termo impresso). Por isso o remoto novo foi criado só com o histórico atual, limpo. O
+  repositório antigo foi renomeado para `badgerDS-old` e segue privado.
+- Verificação: a consulta **autenticada** do SHA antigo no repositório novo devolveu 422
+  `No commit found`, com controle positivo (SHA atual de `main`) respondendo 200. A consulta
+  **anônima** (sem token) deu 422 para o SHA antigo e 200 para o atual.
+- O repositório novo foi criado privado, recebeu `main` pelo guarda `pre-push` local (63 commits,
+  identidade conforme, gitleaks com 60 commits varridos sem vazamento, termos PASS com contagem 0)
+  e só depois foi aberto ao público.
+- Das quatro partes exigidas pelo item 2: (b) cumprida pela consulta com controle positivo acima;
+  (a) o inventário é o SHA do rascunho citado, sem outros SHAs antigos conhecidos registrados aqui;
+  (c) e (d) (nenhuma ref, PR, issue ou cache de página retém o histórico antigo; consulta repetida
+  depois da abertura) **não têm evidência neste registro**. As consultas acima foram feitas com o
+  repositório ainda privado; a repetição pós-abertura continua **pendente**.
+
+### Termos (suporte ao item 3, 2026-12-27)
+
+O segredo `TERMS_LIST` foi criado a partir da lista local do autor (nunca impressa). O
+`workflow_dispatch` do `terms.yml` em `main` sobre o SHA completo
+`2042a0b0c5ebfd6adb8d45879cd1428471cb1203` concluiu com sucesso (execução 52161214166, workflow
+`terms`). Isto cobre a varredura de termos sobre esse SHA; as varreduras sobre o digest do tarball
+npm e do build do Storybook (item 3) ainda não existem.
+
+### Barreira de promoção (item 1, Tarefa 11 passo 4, 2026-12-27)
+
+Feita com dois repositórios **descartáveis**, de conteúdo 100% sintético,
+`ElioNeto/zz-bds-t11-private` (privado) e `ElioNeto/zz-bds-t11-public` (público, mesma proteção
+de `main` acima: pull request obrigatório, 0 aprovações, `enforce_admins`, sem force push).
+
+- (a) `git push --no-verify` de um commit novo direto a `main` do repositório público, pelo dono
+  autenticado, foi **recusado**: `GH006: Protected branch update failed for refs/heads/main ...
+  Changes must be made through a pull request` (`protected branch hook declined`). `main`
+  público não mudou.
+- (b) Promoção do mesmo SHA: o commit `c8df305…` foi enviado a um branch do repositório privado
+  (ingresso) e, depois, o mesmo objeto a um branch e a uma tag leve do repositório público.
+  `git ls-remote` mostrou o SHA idêntico nas três refs.
+- (c) Promoção para `main` protegido por pull request com "Rebase and merge" produziu um commit
+  **novo** (`972406e…` em vez de `c8df305…`). O hash da **árvore** é idêntico nos dois
+  (`87dd6fa1c190d0b4c0fed179d05e1846b015624d`); e-mails de autor e committer são o noreply
+  (nome de exibição do committer: "Elio Neto").
+
+**Achado.** Sob proteção que exige pull request, o princípio de promoção do SHA exato do item 1
+vale para branches e tags públicos (verificado em (b)), mas **não para `main`**, que recebe um
+commit novo com a mesma árvore. A evidência para `main` precisa, portanto, atrelar a varredura ao
+hash da **árvore** (e ao SHA da cabeça do PR que foi varrida), ou o projeto precisa de outro
+mecanismo (por exemplo, um ruleset com ator de bypass para a identidade do workflow de release;
+**não testado**).
+
+**Decisão para o autor** (não escolhida aqui): (1) aceitar a árvore como identidade da evidência
+em `main`, atrelando varredura, digests e registro à árvore e à cabeça do PR; ou (2) investigar o
+ruleset com ator de bypass para o workflow de release, o que exige teste próprio. Até a escolha,
+o item 1 fica cumprido só para branches e tags.
+
+**Limpeza pendente (autor):** apagar nas configurações do GitHub os dois repositórios descartáveis,
+`ElioNeto/zz-bds-t11-private` e `ElioNeto/zz-bds-t11-public`. O token usado na verificação não tem
+o escopo `delete_repo`, então os repositórios ainda existem.
+
+### Primeiro publish no npm e proveniência (passo 2, pesquisa em 2026-12-27)
+
+Fontes lidas em 2026-12-27, todas da documentação oficial (npm e GitHub). Onde o texto não diz,
+está escrito que não diz.
+
+- **Pacote inexistente e trusted publishing (OIDC).** A página
+  <https://docs.npmjs.com/trusted-publishers/> não afirma se o publisher pode ser configurado antes
+  de o pacote existir (ambíguo); os passos começam por abrir as configurações do pacote no site do
+  npm, o que sugere que o pacote já exista. A página do comando
+  <https://docs.npmjs.com/cli/v11/commands/npm-trust> é explícita: "The package you're configuring
+  must already exist on the npm registry". Logo, **não há evidência documental de que se configure
+  trusted publisher para pacote que ainda não existe**; o primeiro publish precisa de outra
+  credencial. A mesma página exige 2FA no nível da conta para os comandos `trust` e diz que tokens
+  granulares com bypass de 2FA não são suportados nesses comandos. Uma configuração nova de
+  trusted publisher precisa concluir o primeiro publish bem-sucedido em até 2 dias, ou expira.
+- **Credencial do primeiro publish.** O registro de mudanças do GitHub de 2026-10-02,
+  <https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/>,
+  diz que se pode criar pacote novo com `npm stage publish` "using a local session or a granular
+  access token, including a stage-only token"; a primeira versão entra na fila e "requires a
+  maintainer to promote it". Depois da criação, é possível configurar trusted publishing. Também
+  vale o caminho anterior (publish manual da primeira versão, depois `npm trust`), sem página que
+  o descreva como procedimento. **Em qualquer das vias é necessária uma credencial inicial
+  (sessão local do autor ou token granular): parar e pedir a decisão do autor (token granular
+  efêmero).** Nada foi publicado nem configurado.
+- **Proveniência da primeira versão com fonte pública.**
+  <https://docs.npmjs.com/generating-provenance-statements> exige: `repository` do `package.json`
+  público e igual (com diferenciação de maiúsculas) ao local de publicação; provedor de CI em nuvem
+  com runner hospedado na nuvem (GitHub Actions e GitLab CI/CD); permissão `id-token: write`;
+  `--provenance` no publish (ou `publishConfig`, `NPM_CONFIG_PROVENANCE` ou `.npmrc`); npm CLI 9.5.0
+  ou superior. Com trusted publishing a proveniência é gerada sem a flag, desde que o repositório
+  e o pacote sejam públicos: "For packages in private repositories, provenance will not be
+  generated even though you're using trusted publishing" (<https://docs.npmjs.com/trusted-publishers/>,
+  que também exige npm CLI 11.5.1 ou superior, Node 22.14.0 ou superior e runner hospedado na
+  nuvem; runner próprio não é suportado). Não foi encontrado texto que diga se a primeira versão,
+  publicada com token e não por OIDC, recebe proveniência: com token, a atestação depende de
+  `--provenance` rodando no GitHub Actions público e `id-token: write`; isso é leitura das
+  exigências acima, não afirmação da documentação sobre o primeiro publish.
+- **Pacote com escopo.** <https://docs.npmjs.com/creating-and-publishing-scoped-public-packages>:
+  "By default, scoped packages are published with private visibility" e, para torná-lo público,
+  `npm publish --access public`; logo o primeiro publish de pacote com escopo precisa de
+  `--access public` (a página não usa a palavra "primeiro"). A página exige conta de usuário no npm
+  e, para escopo de organização, criar a organização; não diz expressamente que a organização deve
+  existir antes de `npm init --scope`. A titularidade do escopo, portanto, tem de ser do autor
+  antes do publish.
+
+### Pendências registradas (2026-12-27)
+
+- **Titularidade do escopo npm** (passo 1: `npm login` e `npm org ls teamcode` com o usuário do
+  próprio autor): pendente, porque o autor precisa antes recuperar a conta do npm (reset do 2FA).
+  Sem ela, o escopo não está provado e o item de permissão de criar o pacote segue aberto.
+- **Primeiro publish e credencial inicial:** pendente da decisão do autor sobre token granular
+  efêmero (ver pesquisa acima).
+- **Passada com leitor de tela (NVDA):** o autor declarou em 2026-12-27 que não a fará. Efeito na
+  regra pré-registrada: evidência manual ausente conta como falha, então o desfecho oficial de
+  `decide()` continua `author` / `none-eligible` até o autor decidir outra coisa.
+- **Consulta repetida do histórico antigo depois da abertura** (item 2, parte d) e evidência (c):
+  pendentes, ver acima.
+- **Limpeza dos dois repositórios descartáveis:** pendente, ver acima.
+- **Varredura nos artefatos exatos** (item 3: digest do tarball npm e do build do Storybook):
+  ainda não aplicável, nada foi empacotado nem publicado.
 
 ## Bootstrap das guardas de CI
 
