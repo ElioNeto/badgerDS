@@ -1,0 +1,14 @@
+name: probe-types
+
+# Temporary probe (removed in the next change): isolates what makes a pull_request_target
+# workflow fail at startup in this repository. It runs only an echo.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+jobs:
+  probe-types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo ok
