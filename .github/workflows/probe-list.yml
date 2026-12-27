@@ -1,0 +1,13 @@
+name: probe-list
+
+# Temporary probe (removed in the next change): isolates what makes a pull_request_target
+# workflow fail at startup in this repository. It runs only an echo.
+
+on: # list form
+  - pull_request_target
+jobs:
+  probe-list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo ok
