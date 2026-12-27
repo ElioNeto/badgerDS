@@ -18,8 +18,10 @@ const simulations: Simulation[] = ['protanopia', 'deuteranopia', 'tritanopia'];
 const states = ['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched'];
 
 /**
- * Pairs below the threshold, PENDING AUTHOR DECISION (ADR-0002, section "Exceções"): `a|b|simulation` -> ΔE00.
- * Nothing here is an accepted exception. The test fails if a listed value changes (more than 0.01), if a pair
+ * Pairs below the threshold, ACCEPTED BY THE AUTHOR as documented exceptions on 2026-12-27 (ADR-0002, sections
+ * "Exceções" and "Decisão do autor"): `a|b|simulation` -> ΔE00. Conditions: each state keeps its own icon id and
+ * label id (WCAG 1.4.1), F2 must prove them rendered (distinct glyph, visible label, check under simulated
+ * protanopia/deuteranopia/tritanopia), and the glyph names are still placeholders. The test fails if a listed value changes (more than 0.01), if a pair
  * not listed falls below the threshold, or if a listed pair reaches the threshold (stale entry).
  */
 const knownBelowThreshold: Record<string, number> = {
