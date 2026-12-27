@@ -84,6 +84,57 @@
       }
     }
   },
+  "agent-state": {
+    "running": {
+      "icon": {
+        "$value": "spinner",
+        "$description": "Ids, not values: the icon is a glyph id and the label a message id. Each state has its own, so color is never the only signal."
+      },
+      "label": {
+        "$value": "agent.state.running.label"
+      }
+    },
+    "awaiting-approval": {
+      "icon": {
+        "$value": "hourglass"
+      },
+      "label": {
+        "$value": "agent.state.awaiting-approval.label"
+      }
+    },
+    "denied": {
+      "icon": {
+        "$value": "octagon-x"
+      },
+      "label": {
+        "$value": "agent.state.denied.label"
+      }
+    },
+    "limit-reached": {
+      "icon": {
+        "$value": "gauge"
+      },
+      "label": {
+        "$value": "agent.state.limit-reached.label"
+      }
+    },
+    "done": {
+      "icon": {
+        "$value": "check-circle"
+      },
+      "label": {
+        "$value": "agent.state.done.label"
+      }
+    },
+    "account-switched": {
+      "icon": {
+        "$value": "arrow-left-right"
+      },
+      "label": {
+        "$value": "agent.state.account-switched.label"
+      }
+    }
+  },
   "space": {
     "$type": "dimension",
     "inset": {

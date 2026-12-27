@@ -1,0 +1,229 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { buildTokens } from '../scripts/build.mjs';
+import { minimums, renderContrastTable, ringOnStateFills, unresolvedTokens } from '../scripts/contrast-table.mjs';
+import { contrastRatio } from '../src/contrast';
+import pairs from '../src/contrast-pairs.json';
+import { readReal, realSrcDir } from './fixtures';
+
+type Nested = { [key: string]: Nested | string };
+type Pair = { fg: string; bg: string; kind: 'text' | 'ui' | 'focus' };
+
+const here = dirname(fileURLToPath(import.meta.url));
+const packageDir = join(here, '..');
+const distDir = join(packageDir, 'dist');
+
+const surfaces = ['base', 'subtle', 'raised', 'overlay', 'highest'].map((s) => `color.surface.${s}`);
+const states = ['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched'];
+
+let tokens: Nested;
+let css: string;
+
+beforeAll(async () => {
+  // The published tokens: the test builds them first, then reads dist/tokens.json and dist/tokens.css.
+  await buildTokens({ srcDir: realSrcDir, outDir: distDir });
+  tokens = JSON.parse(readFileSync(join(distDir, 'tokens.json'), 'utf8')) as Nested;
+  css = readFileSync(join(distDir, 'tokens.css'), 'utf8');
+});
+
+const at = (path: string): string => {
+  let node: Nested | string = tokens;
+  for (const key of path.split('.')) {
+    if (typeof node === 'string' || !(key in node)) throw new Error(`token ${path} not found in dist/tokens.json`);
+    node = node[key]!;
+  }
+  if (typeof node !== 'string') throw new Error(`token ${path} is a group, not a value`);
+  return node;
+};
+
+const ratio = (fg: string, bg: string): number => contrastRatio(at(fg), at(bg));
+const declared = pairs as Pair[];
+
+describe('contrast pairs: declaration', () => {
+  it('the minimums are the WCAG ones and are not loosened', () => {
+    expect(minimums).toEqual({ text: 4.5, ui: 3, focus: 3 });
+  });
+
+  it('every declared pair has token names and a known kind', () => {
+    expect(declared.length).toBeGreaterThan(0);
+    for (const pair of declared) {
+      expect(Object.keys(pair).sort(), JSON.stringify(pair)).toEqual(['bg', 'fg', 'kind']);
+      expect(['text', 'ui', 'focus'], JSON.stringify(pair)).toContain(pair.kind);
+      expect(pair.fg).toMatch(/^[a-z][a-z0-9.-]*$/);
+      expect(pair.bg).toMatch(/^[a-z][a-z0-9.-]*$/);
+    }
+  });
+
+  it('the declared matrix covers every text, control and state color on all five surfaces', () => {
+    const has = (fg: string, bg: string, kind: string) => declared.some((p) => p.fg === fg && p.bg === bg && p.kind === kind);
+    for (const surface of surfaces) {
+      for (const fg of ['color.text.primary', 'color.text.secondary', 'input.text', ...states.map((s) => `color.state.${s}`)]) {
+        expect(has(fg, surface, 'text'), `${fg} on ${surface}`).toBe(true);
+      }
+      for (const fg of ['color.border.control', 'input.border']) expect(has(fg, surface, 'ui'), `${fg} on ${surface}`).toBe(true);
+      for (const fg of ['focus.ring.on-surface', 'focus.ring.on-state']) expect(has(fg, surface, 'focus'), `${fg} on ${surface}`).toBe(true);
+    }
+  });
+});
+
+describe('contrast pairs: published tokens', () => {
+  it('every pair token exists in the published dist tokens', () => {
+    expect(unresolvedTokens(declared, tokens)).toEqual([]);
+    for (const pair of declared) {
+      expect(() => at(pair.fg), pair.fg).not.toThrow();
+      expect(() => at(pair.bg), pair.bg).not.toThrow();
+    }
+  });
+
+  it('a pair whose token is missing from the dist fails', () => {
+    const missing = { fg: 'color.text.nope', bg: 'color.surface.base', kind: 'text' as const };
+    expect(unresolvedTokens([missing], tokens)).toEqual(['color.text.nope']);
+    // a token omitted from the dist makes the pairs that use it unresolved
+    const without = JSON.parse(JSON.stringify(tokens)) as { color: { border: Record<string, string> } };
+    delete without.color.border.control;
+    expect(unresolvedTokens(declared, without as Nested)).toContain('color.border.control');
+    // a group is not a value either
+    expect(unresolvedTokens([{ fg: 'color.surface', bg: 'color.surface.base', kind: 'text' }], tokens)).toEqual(['color.surface']);
+  });
+
+  it('every declared pair meets its minimum', () => {
+    const failures = declared
+      .map((pair) => ({ ...pair, ratio: ratio(pair.fg, pair.bg), min: minimums[pair.kind] }))
+      .filter((row) => !(row.ratio >= row.min))
+      .map((row) => `${row.fg} on ${row.bg} (${row.kind}): ${row.ratio.toFixed(4)} < ${row.min}`);
+    expect(failures).toEqual([]);
+  });
+
+  it('the smallest margins are the ones the plan expected', () => {
+    const text = declared.filter((p) => p.kind === 'text' && p.fg.startsWith('color.state.'));
+    const lowest = text.map((p) => ({ p, r: ratio(p.fg, p.bg) })).sort((a, b) => a.r - b.r)[0]!;
+    expect(lowest.p).toMatchObject({ fg: 'color.state.denied', bg: 'color.surface.highest' });
+    expect(lowest.r).toBeGreaterThan(4.77);
+    expect(lowest.r).toBeLessThan(4.78);
+    // control border: 4.17 / 4.08 / 3.93 / 3.59 / 3.34 on the five surfaces
+    expect(surfaces.map((s) => ratio('color.border.control', s).toFixed(2))).toEqual(['4.17', '4.08', '3.93', '3.59', '3.34']);
+  });
+});
+
+describe('contrast pairs: negative cases and rules', () => {
+  it('negative case accent-on-303030 text stays below 4.5', () => {
+    const value = ratio('color.accent.default', 'color.surface.highest');
+    expect(value).toBeCloseTo(4.3997, 3);
+    expect(value).toBeLessThan(minimums.text);
+    // and the matrix does not declare it as text
+    expect(declared.some((p) => p.fg === 'color.accent.default' && p.bg === 'color.surface.highest' && p.kind === 'text')).toBe(false);
+    // as text, the checker would flag it
+    const flagged = [{ fg: 'color.accent.default', bg: 'color.surface.highest', kind: 'text' as const }].filter((p) => !(ratio(p.fg, p.bg) >= minimums[p.kind]));
+    expect(flagged).toHaveLength(1);
+  });
+
+  it('divider token is never used as a control border', () => {
+    const divider = at('color.border.divider');
+    expect(divider).not.toBe(at('color.border.control'));
+    // no ui or focus pair uses the divider
+    expect(declared.filter((p) => p.fg === 'color.border.divider' || p.bg === 'color.border.divider')).toEqual([]);
+    // control tokens resolve to the control border, by reference in the published css
+    expect(at('input.border')).toBe(at('color.border.control'));
+    expect(css).toContain('--input-border: var(--color-border-control);');
+    expect(css).not.toMatch(/--input-border: var\(--color-border-divider\)/);
+    // the divider composition is 1.35 to 1.37 on the five surfaces: far below the 3:1 of a control limit
+    const values = surfaces.map((s) => ratio('color.border.divider', s));
+    for (const value of values) {
+      expect(value.toFixed(2) >= '1.35' && value.toFixed(2) <= '1.37', value.toString()).toBe(true);
+      expect(value).toBeLessThan(minimums.ui);
+    }
+    // dialog.border is the only component border that uses it: a divider, not a control limit
+    expect(css).toContain('--dialog-border: var(--color-border-divider);');
+  });
+
+  it('primary button uses on-accent text, not white', () => {
+    expect(at('button.primary.text')).toBe(at('color.text.on-accent'));
+    expect(at('button.primary.text')).not.toBe(at('color.text.primary'));
+    expect(at('button.primary.text')).not.toBe('#ffffff');
+    expect(at('button.primary.background')).toBe(at('color.accent.default'));
+    expect(css).toContain('--button-primary-text: var(--color-text-on-accent);');
+    expect(ratio('button.primary.text', 'button.primary.background')).toBeGreaterThanOrEqual(minimums.text);
+    // white on the accent is 2.9998: it fails the 4.5 minimum for text
+    expect(contrastRatio('#ffffff', at('color.accent.default'))).toBeLessThan(minimums.ui + 1e-3);
+    expect(contrastRatio('#ffffff', at('color.accent.default'))).toBeLessThan(minimums.text);
+  });
+
+  it('accent text is declared only on the darkest surfaces', () => {
+    const accentText = declared.filter((p) => p.fg === 'color.accent.default' && p.kind === 'text');
+    expect(accentText.length).toBeGreaterThan(0);
+    const luminance = (name: string): number => {
+      const hex = at(name);
+      const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      return 0.2126 * lin(channels[0]!) + 0.7152 * lin(channels[1]!) + 0.0722 * lin(channels[2]!);
+    };
+    const highest = Math.max(...surfaces.map(luminance));
+    for (const pair of accentText) {
+      expect(surfaces, pair.bg).toContain(pair.bg);
+      expect(luminance(pair.bg), `${pair.bg} is not among the darkest surfaces`).toBeLessThan(highest);
+    }
+    expect(accentText.map((p) => p.bg)).not.toContain('color.surface.highest');
+    // and no other foreground of the matrix is accent-colored text on a surface it fails
+    for (const pair of accentText) expect(ratio(pair.fg, pair.bg)).toBeGreaterThanOrEqual(minimums.text);
+  });
+
+  it('focus ring reaches 3:1 against its declared adjacent background in every context', () => {
+    const semantic = readReal('semantic') as { focus: { ring: Record<string, { $description: string }> } };
+    const adjacent = (ring: string): string[] => {
+      const text = semantic.focus.ring[ring]!.$description;
+      const match = /Measured against: (.+?)\.(?:\s|$)/.exec(text);
+      if (!match) throw new Error(`focus.ring.${ring} does not declare its adjacent background`);
+      return match[1]!.split(',').map((s) => s.trim());
+    };
+    for (const ring of ['on-surface', 'on-state']) {
+      const backgrounds = adjacent(ring);
+      expect(backgrounds.length).toBeGreaterThan(0);
+      // the declared adjacent backgrounds are exactly the focus pairs of the matrix (every context is covered)
+      expect(declared.filter((p) => p.fg === `focus.ring.${ring}`).map((p) => p.bg)).toEqual(backgrounds);
+      for (const background of backgrounds) {
+        expect(ratio(`focus.ring.${ring}`, background), `focus.ring.${ring} on ${background}`).toBeGreaterThanOrEqual(minimums.focus);
+      }
+    }
+    // on-surface is the accent, on-state is not (the accent would hide on a state fill)
+    expect(at('focus.ring.on-surface')).toBe(at('color.accent.default'));
+    expect(at('focus.ring.on-state')).not.toBe(at('color.accent.default'));
+    // the ring is 2px wide (Task 13 structure)
+    expect(at('focus.width')).toBe('2px');
+  });
+
+  it('prints the ring-versus-state-fill ratios as information, not as a pass/fail', () => {
+    const rows = ringOnStateFills(tokens);
+    expect(rows).toHaveLength(2 * states.length + states.length); // accent, white, black x six fills
+    for (const row of rows) expect(Number.isFinite(row.ratio)).toBe(true);
+    const names = [...new Set(rows.map((r) => r.ring))];
+    const lines = names.map((ring) => `${ring.padEnd(22)} ${rows.filter((r) => r.ring === ring).map((r) => r.ratio.toFixed(2)).join(' / ')}`);
+    console.info(`ring versus state fill (information, not asserted; fills ${states.join(', ')}):\n${lines.join('\n')}`);
+  });
+
+  it('every agent state has a distinct icon id and label id', () => {
+    const icons = states.map((s) => at(`agent-state.${s}.icon`));
+    const labels = states.map((s) => at(`agent-state.${s}.label`));
+    expect(new Set(icons).size).toBe(states.length);
+    expect(new Set(labels).size).toBe(states.length);
+    // an icon id is never reused as a label id, so color is never the only signal and neither is a shared glyph
+    expect(new Set([...icons, ...labels]).size).toBe(2 * states.length);
+    // "denied" and "limit reached" are distinct states with their own icon and label
+    expect(at('agent-state.denied.icon')).not.toBe(at('agent-state.limit-reached.icon'));
+    expect(at('agent-state.denied.label')).not.toBe(at('agent-state.limit-reached.label'));
+    // every state with a color has a declaration and vice versa
+    expect(Object.keys((tokens['agent-state'] as Nested) ?? {}).sort()).toEqual([...states].sort());
+    for (const state of states) expect(() => at(`color.state.${state}`)).not.toThrow();
+  });
+});
+
+describe('contrast table', () => {
+  it('the committed docs/contrast-table.md is the table generated from the pairs and the published tokens', () => {
+    const committed = readFileSync(join(packageDir, 'docs', 'contrast-table.md'), 'utf8');
+    expect(committed).toBe(renderContrastTable(tokens, declared));
+    expect(committed).not.toContain('\r');
+    expect(committed.endsWith('\n') && !committed.endsWith('\n\n')).toBe(true);
+  });
+});
+
+const lin = (c: number): number => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));

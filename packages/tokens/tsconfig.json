@@ -9,6 +9,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "scripts/**/*.mjs", "style-dictionary.config.mjs", "test/**/*.ts"]
