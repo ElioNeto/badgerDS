@@ -298,6 +298,51 @@ describe('literal-color lint', () => {
     });
   });
 
+  describe('integration review: every binding pattern shadows, directives keep the attribute context, exact type value', () => {
+    const found = (source: string, kind: 'css' | 'html' | 'tsx' = 'tsx') => findLiteralColors(source, kind).map((f) => `${f.line}:${f.match}`);
+    const outer = "const el = document.createElement('style');\n";
+
+    it('for-of, for-in, destructured parameters, variable patterns and catch clauses shadow an outer style element', () => {
+      const shadowed = [
+        'for (const el of items) { el.textContent = "Compact mode"; }',
+        'for (const el in items) { el.textContent = "Compact mode"; }',
+        'function f({ el }) { el.textContent = "Compact mode"; }',
+        'function f({ a: { el } }: Props) { el.textContent = "Compact mode"; }',
+        'const g = ([first, el]) => { el.textContent = "Compact mode"; };',
+        'function f(props) { const { el } = props; el.textContent = "Compact mode"; }',
+        'function f(props) { const [el] = props; el.textContent = "Compact mode"; }',
+        'try { run(); } catch (el) { el.textContent = "Compact mode"; }',
+        'function f({ el = fallback }) { el.textContent = "Compact mode"; }',
+      ];
+      for (const body of shadowed) expect(found(`${outer}${body}`), body).toEqual([]);
+      // the outer real style element still errors on invalid CSS, and an unrelated pattern does not hide it
+      expect(found(`${outer}function f({ other }) { other.textContent = 'x'; }\nel.textContent = 'a { b';`)[0]).toMatch(/^3:unparsable css/);
+      expect(found(`${outer}for (const item of items) { el.textContent = 'a { b'; }`)[0]).toMatch(/^2:unparsable css/);
+    });
+
+    it('a replace/replaceSync argument that cannot be CSS (no { and no :) is never a finding, even on a union with string', () => {
+      expect(found("function f(s: CSSStyleSheet | string) { return s.replace('.css', '.min.css'); }")).toEqual([]);
+      expect(found("function f(s: CSSStyleSheet | string) { s.replace('.a { color: red }'); }")).toEqual(['1:red']);
+      expect(found("function f(s: CSSStyleSheet) { s.replaceSync('not css {'); }")[0]).toMatch(/unparsable css/);
+    });
+
+    it('a directive call around a binding value inherits the attribute context', () => {
+      expect(found("export const t = html`<a href=${ifDefined(url ?? '#abcdef')}>Go</a>`;")).toEqual([]);
+      expect(found("export const t = html`<img src=${ifDefined('#abcdef')} srcset=${live('#abcdef')} />`;")).toEqual([]);
+      expect(found("export const t = html`<form action=${guard([a], () => '#abcdef')}></form>`;")).toEqual([]);
+      expect(found("export const t = html`<path fill=${ifDefined(c ?? '#abcdef')} />`;")).toEqual(['1:#abcdef']);
+      expect(found("export const t = html`<path fill=${when(a, () => 'red', () => 'blue')} />`;")).toEqual(['1:red', '1:blue']);
+      expect(found("export const t = html`<path fill=${ifDefined(c)} />`;")).toEqual([]);
+    });
+
+    it('the type value is not trimmed: only color (any ASCII case) makes a native color input', () => {
+      expect(found('export const a = <input type=" color " value="#ff0000" />;')).toEqual([]);
+      expect(found('export const a = <input type="COLOR" value="#ff0000" />;')).toEqual(['1:#ff0000']);
+      expect(found('<input type=" color " value="#ff0000">', 'html')).toEqual([]);
+      expect(found('<input type="Color" value="#ff0000">', 'html')).toEqual(['1:#ff0000']);
+    });
+  });
+
   // Deterministic property-style test (fixed seed): known-good constructs never flag; a literal color put into
   // any style context always flags.
   describe('generative (seed 20261227)', () => {

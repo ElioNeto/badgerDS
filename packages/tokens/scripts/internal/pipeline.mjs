@@ -20,7 +20,7 @@
 //   - a token named like an Object.prototype member (toString, ...) cannot be kept by Style Dictionary;
 //   - the default theme is a fixed concept: the selector rule accepts any default theme name, but `dark` is the
 //     default of this package, and nothing else is tested or supported as one.
-import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import StyleDictionary from 'style-dictionary';
 import { createConfig, defaultThemes, layers, registerHooks, toPosix, valueTransforms } from '../../style-dictionary.config.mjs';
@@ -82,6 +82,30 @@ function assertCleanOutDir(target) {
   if (stale.length > 0) {
     throw new Error(`buildTokens: outDir "${target}" contains files that are not build outputs: ${stale.join(', ')} (only ${OUTPUT_FILES.join(', ')} may be there); remove them or build into an empty directory`);
   }
+  // An entry with an output name must be ABSENT or a regular file: lstat, so a symlink or junction is seen as one
+  // and not followed. A directory or a link there would make the last write fail after the others succeeded
+  // (a partial output), or write through the link, so it is refused before anything is written.
+  /** @type {string[]} */
+  const wrong = [];
+  for (const name of entries.sort()) {
+    const info = lstatSync(join(target, name));
+    if (info.isSymbolicLink()) wrong.push(`${name} (a symbolic link or junction)`);
+    else if (!info.isFile()) wrong.push(`${name} (${info.isDirectory() ? 'a directory' : 'not a regular file'})`);
+  }
+  if (wrong.length > 0) {
+    throw new Error(`buildTokens: outDir "${target}" holds entries with an output name that are not a regular file: ${wrong.join(', ')}; remove them or build into an empty directory`);
+  }
+}
+
+/**
+ * The directory must hold nothing beyond the output names. Checked again just before the first write and right
+ * after the last one: a sidecar (an editor swap file, a watcher) that appears while the build runs fails the
+ * build, closed and naming the file, instead of being published or hashed.
+ * @param {string} target
+ */
+function assertOnlyOutputs(target) {
+  const extra = readdirSync(target).filter((name) => !OUTPUT_FILES.includes(name)).sort();
+  if (extra.length > 0) throw new Error(`buildTokens: outDir "${target}" contains files that are not build outputs: ${extra.join(', ')} (they appeared while the build ran); remove them`);
 }
 
 /**
@@ -280,5 +304,7 @@ export async function runBuild({ srcDir, outDir, themes = defaultThemes }, hooks
 
   // Only the fixed output names are written.
   mkdirSync(target, { recursive: true });
+  assertOnlyOutputs(target);
   for (const name of OUTPUT_FILES) writeFileSync(join(target, name), /** @type {string} */ (files[name]));
+  assertOnlyOutputs(target);
 }

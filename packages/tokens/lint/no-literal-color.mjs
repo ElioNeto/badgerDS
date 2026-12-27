@@ -15,19 +15,29 @@
 //   - Colors built at run time (string concatenation, values from variables) are not seen. Template
 //     interpolations are read when static (a string or number literal, the branches of a conditional, the
 //     literal returns of an arrow function); anything else is an opaque placeholder.
-//   - A stylesheet is recognized by CONSTRUCT, never by an identifier name, and bindings are tracked in the SAME FILE
-//     only, one level (`const x = new CSSStyleSheet()`, `const e = document.createElement('style')`,
-//     `...querySelector('style')`): a sheet or style element that arrives through a parameter, an import or a
-//     reassignment is not known. `.textContent/.innerHTML/.innerText = ...` on an unknown receiver is read only
-//     when the text parses as CSS with a rule and a color declaration (never a parse error for prose).
+//   - A stylesheet or style element is recognized by CONSTRUCT or TYPE, never by an identifier name, in the SAME FILE
+//     only: `const x = new CSSStyleSheet()`, `const e = document.createElement('style')`, `...querySelector('style')`
+//     (exactly the `style` type selector), and a parameter or variable ANNOTATED `CSSStyleSheet` or
+//     `HTMLStyleElement` (also in a union such as `CSSStyleSheet | null`), resolved in the lexical scope of the use.
+//     One that arrives through an import, a reassignment, a property or an un-annotated parameter is not known.
+//     `.textContent/.innerHTML/.innerText = ...` is a strict stylesheet only on a known style element; on any other
+//     receiver it is read only when the text parses as CSS with a rule and a color declaration (never a parse error
+//     for prose). `replace/replaceSync` are read only when the argument can be CSS (it has a `{` or a `:`).
+//   - A `CSSStyleSheet | string` parameter narrowed by `typeof` to string still counts as a stylesheet in the narrowed
+//     branch (no flow analysis): `s.replace('.css', '.min.css')` is safe (no `{` or `:`), but a string argument that
+//     looks like CSS would be read. Workaround: annotate the narrowed variable (`const name: string = s`).
 //   - Markup in `html`/`svg` tagged templates is read with the tolerant HTML reader (attribute bindings such as
 //     `.fill=${x}` are opaque); a function named html that is called, not used as a tag, is not read.
-//   - A native color input is recognized by a static `type="color"` on the intrinsic lowercase `input` element only.
-//   - Receivers are resolved in the lexical scope of the use (parameters and declarations of the enclosing
-//     functions and blocks, nearest wins; a type annotation `CSSStyleSheet` or `HTMLStyleElement`, also in a union,
-//     counts). "unparsable css" is a finding only where the construct is definitive: a whole .css file, a `<style>`
-//     block, `replaceSync`/`replace` on a resolved CSSStyleSheet and `textContent`/`innerHTML` of a resolved style
-//     element. Everywhere else a parse failure is silent, and invalid inline declarations are dropped like a browser.
+//   - A native color input is recognized by a static `type` equal to `color` (any ASCII case, no trimming: `" color "`
+//     is not) on the intrinsic lowercase `input` element only.
+//   - Receivers are resolved in the lexical scope of the use: parameters (also destructured), variables (also
+//     destructured), `for (const x of/in/;;)` and `catch (x)` bindings, nearest wins, so a closer binding shadows an
+//     outer style element even when its type is unknown. "unparsable css" is a finding only where the construct is
+//     definitive: a whole .css file, a `<style>` block, `replaceSync`/`replace` on a resolved CSSStyleSheet and
+//     `textContent`/`innerHTML`/`innerText` of a resolved style element. Everywhere else a parse failure is silent,
+//     and invalid inline declarations are dropped like a browser.
+//   - A directive or helper around a Lit binding value (`ifDefined(url ?? '#abc')`, `when(a, () => 'red', ...)`) is
+//     transparent: the literals among its arguments are read in the context of the attribute they are bound to.
 //   - Template reconstruction (Lit html/svg, css): static interpolations are spliced into the text, so binding data
 //     that looks like markup or CSS syntax (`aria-label=${'Score > target'}` followed by `fill='red'`, or
 //     `<code>${'<path fill=...>'}</code>`) can be misread as syntax. Parked: a known limit of the reconstruction.
@@ -523,6 +533,10 @@ function staticTexts(expression) {
         };
         ts.forEachChild(node.body, returns);
       } else visit(node.body);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      // a directive or helper around a value (ifDefined(x ?? '#abc'), when(a, () => 'red', ...)): the literal values
+      // among its arguments are the options, and the context (attribute, property) is the enclosing one
+      for (const argument of node.arguments) visit(argument);
     } else if (ts.isTemplateExpression(node)) out.push(...templateVariants(node));
     else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node) || ts.isJsxExpression(node)) visit(node.expression);
     else if (ts.isConditionalExpression(node)) {
@@ -613,12 +627,17 @@ function isStandaloneStyleCandidate(node, text) {
   // a string that IS a URI (data:image/png;base64,..., https://...) is not style; a data: URL INSIDE declarations is
   // only masked as the url() value, by the value reader
   if (/^\s*(?:data|https?|file|blob|mailto|tel|javascript):/i.test(text)) return false;
+  // anywhere inside a value bound in a tagged template, also inside a directive call or a function
+  for (let up = node.parent; up; up = up.parent) {
+    if (ts.isTemplateSpan(up) && ts.isTemplateExpression(up.parent) && ts.isTaggedTemplateExpression(up.parent.parent)) return false;
+  }
   /** @type {ts.Node} */
   let current = node;
   for (let parent = node.parent; parent; current = parent, parent = parent.parent) {
     if (ts.isJsxAttribute(parent)) return false;
-    // a value bound in a tagged template (Lit html`<a href=${'#abc'}>`) keeps its attribute context: it is read, if
-    // at all, through the template's own markup or CSS reader, never as a free-standing string
+    // a value bound anywhere in a tagged template (Lit html`<a href=${ifDefined(url ?? '#abc')}>`, also inside a
+    // directive call or a function) keeps its attribute context: it is read, if at all, through the template's own
+    // markup or CSS reader, never as a free-standing string
     if (ts.isTemplateSpan(parent) && ts.isTemplateExpression(parent.parent) && ts.isTaggedTemplateExpression(parent.parent.parent)) return false;
     if (ts.isCallExpression(parent) && parent.arguments.includes(/** @type {ts.Expression} */ (current))) {
       const callee = parent.expression;
@@ -687,20 +706,33 @@ function analyzeScript(text, base, jsx) {
   };
   /** @param {ts.Node | undefined} type @param {string} name @returns {boolean} */
   const typeIs = (type, name) => (!type ? false : ts.isTypeReferenceNode(type) ? ts.isIdentifier(type.typeName) && type.typeName.text === name : ts.isUnionTypeNode(type) ? type.types.some((member) => typeIs(member, name)) : ts.isParenthesizedTypeNode(type) ? typeIs(type.type, name) : false);
-  /** The declaration (parameter or variable) of `name` visible from `from`, nearest scope first. @param {ts.Node} from @param {string} name @returns {ts.ParameterDeclaration | ts.VariableDeclaration | undefined} */
+  /** Whether a binding name (an identifier, or an object/array pattern, nested) binds `wanted`. @param {ts.BindingName} name @param {string} wanted @returns {boolean} */
+  const bindsName = (name, wanted) => (ts.isIdentifier(name) ? name.text === wanted : name.elements.some((element) => !ts.isOmittedExpression(element) && bindsName(element.name, wanted)));
+  /**
+   * The declaration of `name` visible from `from`, nearest scope first. Every binding pattern counts, so that a
+   * closer binding shadows an outer one: parameters (also destructured), `const`/`let`/`var` (also destructured),
+   * `for (const x of/in/;;)` initializers, and `catch (x)`.
+   * @param {ts.Node} from @param {string} name @returns {ts.ParameterDeclaration | ts.VariableDeclaration | undefined}
+   */
   const findDeclaration = (from, name) => {
+    /** @param {readonly ts.VariableDeclaration[]} declarations */
+    const among = (declarations) => declarations.find((d) => bindsName(d.name, name));
     for (let scope = from.parent; scope; scope = scope.parent) {
       if (ts.isFunctionLike(scope)) {
-        const parameter = scope.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === name);
+        const parameter = scope.parameters.find((p) => bindsName(p.name, name));
         if (parameter) return parameter;
       }
       if (ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)) {
         for (const statement of scope.statements) {
-          if (!ts.isVariableStatement(statement)) continue;
-          const declaration = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
+          const declaration = ts.isVariableStatement(statement) ? among(statement.declarationList.declarations) : undefined;
           if (declaration) return declaration;
         }
       }
+      if ((ts.isForOfStatement(scope) || ts.isForInStatement(scope) || ts.isForStatement(scope)) && scope.initializer && ts.isVariableDeclarationList(scope.initializer)) {
+        const declaration = among(scope.initializer.declarations);
+        if (declaration) return declaration;
+      }
+      if (ts.isCatchClause(scope) && scope.variableDeclaration && bindsName(scope.variableDeclaration.name, name)) return scope.variableDeclaration;
     }
     return undefined;
   };
@@ -711,7 +743,8 @@ function analyzeScript(text, base, jsx) {
     if (isStyleElementExpression(value)) return 'style';
     if (!value || !ts.isIdentifier(value)) return undefined;
     const declaration = findDeclaration(value, value.text);
-    if (!declaration) return undefined;
+    // a destructured, for-of or catch binding shadows but has no known type
+    if (!declaration || !ts.isIdentifier(declaration.name)) return undefined;
     if (typeIs(declaration.type, 'CSSStyleSheet')) return 'sheet';
     if (typeIs(declaration.type, 'HTMLStyleElement')) return 'style';
     const initializer = ts.isVariableDeclaration(declaration) ? unwrap(declaration.initializer) : undefined;
@@ -747,7 +780,7 @@ function analyzeScript(text, base, jsx) {
       if (attribute === 'value' || attribute === 'default-value') {
         // a native color input: <input type="color" value="#ff0000" /> (type is a static string)
         const element = ts.isJsxAttributes(node.parent) ? node.parent.parent : undefined;
-        const isColorInput = !!element && (ts.isJsxOpeningElement(element) || ts.isJsxSelfClosingElement(element)) && ts.isIdentifier(element.tagName) && element.tagName.text === 'input' && ts.isJsxAttributes(node.parent) && node.parent.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'type' && staticTexts(p.initializer).some((t) => t.text.trim().toLowerCase() === 'color'));
+        const isColorInput = !!element && (ts.isJsxOpeningElement(element) || ts.isJsxSelfClosingElement(element)) && ts.isIdentifier(element.tagName) && element.tagName.text === 'input' && ts.isJsxAttributes(node.parent) && node.parent.properties.some((p) => ts.isJsxAttribute(p) && ts.isIdentifier(p.name) && p.name.text === 'type' && staticTexts(p.initializer).some((t) => /^color$/i.test(t.text)));
         if (isColorInput) for (const item of staticTexts(node.initializer)) colorValue(item);
       }
     } else if (ts.isPropertyAssignment(node)) {
@@ -779,7 +812,8 @@ function analyzeScript(text, base, jsx) {
         const key = first ? keyName(first) : null;
         if (key !== null) forProperty(jsProperty(key), second);
       } else if ((method === 'replaceSync' || method === 'replace') && receiverKind(node.expression.expression) === 'sheet') {
-        for (const item of staticTexts(first)) sheet(item);
+        // an argument that cannot be CSS (no { and no :) is a file name or a plain string, never a stylesheet
+        for (const item of staticTexts(first)) if (/[{:]/.test(item.text)) sheet(item);
       }
     }
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
@@ -852,7 +886,7 @@ function analyzeHtml(html) {
         attributes.push({ name, value: html.slice(valueStart, valueEnd), valueStart });
       }
       // a native color input: <input type="color" value="#ff0000">
-      const colorInput = tag === 'input' && attributes.some((a) => a.name === 'type' && a.value.trim().toLowerCase() === 'color');
+      const colorInput = tag === 'input' && attributes.some((a) => a.name === 'type' && /^color$/i.test(a.value));
       for (const { name, value, valueStart } of attributes) {
         const property = jsProperty(name);
         if (name === 'style') found.push(...analyzeCss(value, valueStart, true));

@@ -38,7 +38,7 @@ name: ci
 #   dos quatro listados. Nao entra no `pnpm test` local: roda so aqui e por `pnpm test:visual` (que delega ao conteiner).
 # tokens, tokens-compare (build de packages/tokens em ubuntu-24.04 e windows-2025, comparacao do digest de dist/)
 #   Veem: o build do pacote de tokens a partir do objeto acima, nos dois sistemas, e o sha256 do manifesto de
-#   dist/ (sha256 de cada arquivo, ordenado por caminho, fins de linha LF). Cada leg envia o manifesto como
+#   dist/ (sha256 de cada arquivo de saida, so os nomes de OUTPUT_FILES e nao uma varredura do diretorio, ordenado por nome, fins de linha LF). Cada leg envia o manifesto como
 #   artefato; tokens-compare roda sempre (always) e falha se uma perna da matriz nao teve sucesso, se falta
 #   um artefato ou se os dois manifestos diferirem em um byte.
 #   Nao veem: macOS; a correcao dos valores (contraste: Tarefa 14); consumo dos tokens por componentes.
