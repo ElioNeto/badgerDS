@@ -499,25 +499,36 @@ declarada vencedora aqui. O item 3 (só uma elegível, ela vence) só se aplica 
 elegível, o que exige evidência registrada de que ela passou; a falha isolada de uma variante não prova que a
 outra passou, e a outra continuaria sem evidência manual.
 
-Item 6 da regra, texto exato: "Se a saída exigir um ou mais pacotes além de `@teamcode/badgerds`, a decisão
-volta ao autor (conferido pelo mapa de entry points, fora de `decide`)." O gatilho depende da empacotagem que o
-autor adotar para a saída, e o spike demonstrou uma: pelo `spike/package-map.json`, A foi entregue em três
-pacotes (`spike-a-lit`, `spike-a-lit-react`, `spike-a-lit-angular`) e B em dois (`spike-b-react`,
-`spike-b-angular`). A leitura abaixo não vai além do texto do item:
+Item 6 da regra, texto exato da seção "Regras pré-registradas" (reproduzido com a quebra de linha e a
+indentação da fonte):
 
-- Se o autor adotar a empacotagem demonstrada pelo spike (3 pacotes em A, 2 em B), a saída exige pacotes além de
-  `@teamcode/badgerds` e, pelo texto do item 6, a decisão volta ao autor, **inclusive quando exatamente uma
-  variante for elegível** (o item 3 diz "Só uma elegível: ela vence", e o item 6 não traz exceção para ele; uma
-  vitória pelo item 3 não é conclusiva nesse caso).
-- Se o autor adotar uma empacotagem com apenas `@teamcode/badgerds`, o item 6 não se aplica pelo seu texto e o
-  item 3 vale como está escrito, sujeito às demais condições (elegibilidade com evidência registrada, acima).
-  Esse caso não foi medido nem demonstrado pelo spike: os entry points medidos são os do consumidor, mas a
-  empacotagem de pacote único não foi construída, e esta seção não afirma que ela seja viável para A ou para B.
+```text
+6. Se a saída exigir um ou mais pacotes além de `@teamcode/badgerds`, a decisão volta ao autor
+   (conferido pelo mapa de entry points, fora de `decide`).
+```
+
+O gatilho do item 6 depende da empacotagem que o autor adotar para a saída. O spike demonstrou uma: pelo
+`spike/package-map.json`, A foi entregue em três pacotes (`spike-a-lit`, `spike-a-lit-react`,
+`spike-a-lit-angular`) e B em dois (`spike-b-react`, `spike-b-angular`). A leitura abaixo não vai além do texto
+do item e separa o gatilho, a precedência e o caso de pacote único.
+
+1. **Gatilho (fato do texto da regra).** Se o autor adotar a empacotagem demonstrada pelo spike (3 pacotes em
+   A, 2 em B), a saída exige pacotes além de `@teamcode/badgerds` e o item 6 é acionado. Se adotar uma
+   empacotagem diferente, o gatilho depende de ela exigir ou não pacotes além de `@teamcode/badgerds`.
+2. **Precedência (em aberto).** Quando só uma variante é elegível (item 3: "Só uma elegível: ela vence") e o
+   item 6 também é acionado, o texto da regra não diz qual dos dois prevalece: o item 6 diz apenas que "a
+   decisão volta ao autor". Esta seção não estabelece nenhum dos dois desfechos; a precedência é decisão do
+   autor.
+3. **Só `@teamcode/badgerds`.** Se o autor adotar uma empacotagem com apenas `@teamcode/badgerds`, o item 6 não
+   se aplica pelo seu texto e o item 3 vale como está escrito, sujeito às demais condições (elegibilidade com
+   evidência registrada, acima). Esse caso não foi medido nem demonstrado pelo spike: os entry points medidos
+   são os do consumidor, mas a empacotagem de pacote único não foi construída, e esta seção não afirma que ela
+   seja viável para A ou para B.
 
 **Ambiguidade para o autor.** O texto do item 6 não define quem escolhe a empacotagem da "saída" nem se é a
-demonstrada pelo spike ou uma que ainda não existe, e não diz se o item 6 prevalece sobre o item 3 quando só uma
-variante é elegível (ele diz apenas que "a decisão volta ao autor"). Esta seção não resolve essas
-questões: apresenta as duas leituras acima, e a escolha da empacotagem e do alcance do item 6 é do autor.
+demonstrada pelo spike ou uma que ainda não existe, e não diz se o item 6 prevalece sobre o item 3 quando só
+uma variante é elegível. Esta seção não resolve essas questões: a escolha da empacotagem e a precedência entre
+os itens 3 e 6 são do autor.
 
 ### Limites conhecidos de A (relatório não versionado)
 
