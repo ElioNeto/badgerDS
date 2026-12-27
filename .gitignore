@@ -5,3 +5,6 @@ coverage/
 dist/
 *.tsbuildinfo
 spike/.tarballs/
+spike/visual/.build/
+target/
+spike/visual/.vitest/
