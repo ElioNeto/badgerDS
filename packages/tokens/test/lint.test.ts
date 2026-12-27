@@ -104,7 +104,7 @@ describe('literal-color lint', () => {
       expect(found("export const a = css`color: ${ok ? 'red' : 'blue'};`;", 'tsx')).toEqual(['1:red', '1:blue']);
       expect(found('export const a = css`\n  ${mixin}\n  color: red;\n`;', 'tsx')).toEqual(['3:red']);
       expect(found("styleEl.textContent = '.a { color: red; }';", 'tsx')).toEqual(['1:red']);
-      expect(found("sheet.replaceSync('.a { COLOR: #fff }');", 'tsx')).toEqual(['1:#fff']);
+      expect(found("const sheet = new CSSStyleSheet();\nsheet.replaceSync('.a { COLOR: #fff }');", 'tsx')).toEqual(['2:#fff']);
       expect(found("style.innerHTML = `.a { background: rgb(0 0 0); }`;", 'tsx')).toEqual(['1:rgb(0 0 0)']);
       expect(found("export const a = css`\n  ${[\n    'x',\n    'y',\n  ].join('')}\n  color: red;\n`;", 'tsx')).toEqual(['6:red']);
     });
@@ -163,12 +163,77 @@ describe('literal-color lint', () => {
       // the walker passes segments, so a real file named `tokens\\button.css` (POSIX) is linted on every platform
       const root = tempDir('lint-paths-');
       mkdirSync(join(root, 'packages', 'tokens', 'src'), { recursive: true });
-      try {
-        writeFileSync(join(root, 'packages', 'tokens', 'src', 'tokens\\button.css'), '.a { color: red; }\n');
-      } catch {
-        return; // Windows cannot create a file with a backslash in its name
-      }
+      if (process.platform === 'win32') return; // Windows cannot create a file name with a backslash
+      writeFileSync(join(root, 'packages', 'tokens', 'src', 'tokens\\button.css'), '.a { color: red; }\n');
       expect(lintTree(root, ['packages']).map((f) => f.match)).toEqual(['red']);
+    });
+  });
+
+  describe('round 4: real-component code', () => {
+    const found = (source: string, kind: 'css' | 'html' | 'tsx' = 'tsx') => findLiteralColors(source, kind).map((f) => `${f.line}:${f.match}`);
+
+    it('a stylesheet is decided by the construct, not by a name: bound CSSStyleSheet / style element, or a parseable stylesheet with a color declaration', () => {
+      // not stylesheets, whatever the identifier says
+      expect(found("export const a = stylesheetUrl.replace('.css', '.min.css');")).toEqual([]);
+      expect(found("styleLabel.textContent = 'Compact mode';")).toEqual([]);
+      expect(found("const sheet = 'x'; sheet.replace('a', 'b'); const css = 'y'; css.replace('.css', '');")).toEqual([]);
+      expect(found("label.textContent = '.a { margin: 0 }';")).toEqual([]);
+      expect(found("label.textContent = 'Color: Red is great';")).toEqual([]);
+      // stylesheets by construct
+      expect(found("const theme = new CSSStyleSheet();\ntheme.replaceSync('.card { color: red }');")).toEqual(['2:red']);
+      expect(found("new CSSStyleSheet().replaceSync('.card { color: red }');")).toEqual(['1:red']);
+      expect(found("let t = new CSSStyleSheet({ media: 'print' });\nt.replace('.card { background: #fff }');")).toEqual(['2:#fff']);
+      expect(found("const el = document.createElement('style');\nel.textContent = '.a { color: #fff }';")).toEqual(['2:#fff']);
+      expect(found("document.head.querySelector('style').textContent = '.a { color: red }';")).toEqual(['1:red']);
+      expect(found("const el = document.createElement('style');\nel.textContent = 'not css {';")[0]).toMatch(/^1:unparsable css|^2:unparsable css/);
+      // a parseable stylesheet with a color declaration is read even when the receiver is unknown
+      expect(found("label.textContent = '.a { color: red }';")).toEqual(['1:red']);
+      expect(found("sheet.innerHTML = `.a { background: rgb(0 0 0); }`;")).toEqual(['1:rgb(0 0 0)']);
+    });
+
+    it('a data URI is masked only as the url() value: the rest of the declarations is still read', () => {
+      expect(found("const s = 'background: url(data:image/png;base64,AAAA); color: red';")).toEqual(['1:red']);
+      expect(found("const s = 'background: url(data:image/png;base64,AA==#abc); color: tomato';")).toEqual(['1:tomato']);
+      expect(found("const s = 'data:image/svg+xml;utf8,<svg fill=\"red\"/>';")).toEqual([]);
+      expect(found("const s = 'see data:image/png;base64,AAA=#abcdef';")).toEqual([]);
+    });
+
+    it('a native color input is checked: value and defaultValue when type is the static string color', () => {
+      expect(found('export const a = <input type="color" value="#ff0000" />;')).toEqual(['1:#ff0000']);
+      expect(found('export const a = <input type="color" defaultValue="#00ff00" />;')).toEqual(['1:#00ff00']);
+      expect(found("export const a = <input type={'color'} value={'#ff0000'} />;")).toEqual(['1:#ff0000']);
+      expect(found('<input type="color" value="#ff0000">', 'html')).toEqual(['1:#ff0000']);
+      expect(found('export const a = <input type="text" value="#ff0000" />;')).toEqual([]);
+      expect(found('export const a = <input value="#ff0000" />;')).toEqual([]);
+      expect(found('export const a = <input type="color" value={c} />;')).toEqual([]);
+      expect(found('<input type="text" value="#ff0000">', 'html')).toEqual([]);
+      expect(found('export const a = <a href="#abcdef" src="#abcdef" srcSet="#abcdef" action="#abcdef" poster="#abcdef" />;')).toEqual([]);
+    });
+
+    it('template interpolations: literal returns of arrow functions, static numbers and strings; opaque otherwise', () => {
+      expect(found("export const B = styled.button`\n  color: ${(p) => (p.active ? 'red' : 'blue')};\n`;")).toEqual(['2:red', '2:blue']);
+      expect(found("export const B = styled.button`\n  color: ${(p) => { if (p.a) return 'tomato'; return 'navy'; }};\n`;")).toEqual(['2:tomato', '2:navy']);
+      expect(found('export const c = css`color: rgb(${255} ${0} ${0});`;')).toEqual(['1:rgb(255 0 0)']);
+      expect(found('export const c = css`color: rgb(${r} ${g} ${b});`;')).toEqual([]);
+      expect(found('export const c = css`color: ${(p) => p.color};`;')).toEqual([]);
+    });
+
+    it('Lit html and svg tagged templates are read as markup, with static interpolations; other functions called html are not', () => {
+      expect(found("export const t = html`<svg><path fill='red' /></svg>`;")).toEqual(['1:red']);
+      expect(found('export const t = svg`<path stroke="#fff" stop-color="tomato" flood-color="navy" />`;')).toEqual(['1:#fff', '1:tomato', '1:navy']);
+      expect(found('export const t = html`<p style="color:red">x</p><style>.a { color: #fff }</style>`;')).toEqual(['1:red', '1:#fff']);
+      expect(found("export const t = html`<input type='color' value='#ff0000'>`;")).toEqual(['1:#ff0000']);
+      expect(found("export const t = html`<path fill=${'red'} />`;")).toEqual(['1:red']);
+      expect(found('export const t = html`<path fill=${c} />`;')).toEqual([]);
+      expect(found("export const t = html`<path fill='currentColor' title='fill: red' />`;")).toEqual([]);
+      expect(found('export const t = html`<p>Alert color: red</p>`;')).toEqual([]);
+      expect(found("export const t = html('<path fill=\"red\" />');")).toEqual([]);
+    });
+
+    it('the source line is right when literal text has Unicode escapes (offsets are raw source offsets)', () => {
+      expect(found("export const a = css`content: '\\u00e9\\u00e8\\u00e9';\n  color: red;\n`;")).toEqual(['2:red']);
+      expect(found("export const a = css`content: '\\u{1F600}\\x41';\n  color: red;\n`;")).toEqual(['2:red']);
+      expect(found("export const a = css`content: ${'x'}\\u00e9\\u00e8\\u00e9;\n  color: red;\n`;")).toEqual(['2:red']);
     });
   });
 
