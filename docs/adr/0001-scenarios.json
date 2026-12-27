@@ -1,0 +1,94 @@
+{
+  "A": {
+    "react-controlled": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "react-uncontrolled": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "angular-reactive": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "angular-template": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    }
+  },
+  "B": {
+    "react-controlled": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "react-uncontrolled": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "angular-reactive": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    },
+    "angular-template": {
+      "value": true,
+      "validation": true,
+      "submit": true,
+      "reset": true,
+      "disabled": true,
+      "touched": true,
+      "dialog-focus": true,
+      "dialog-return-focus": true,
+      "tooltip-keyboard": true
+    }
+  }
+}

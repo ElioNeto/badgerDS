@@ -1,0 +1,320 @@
+{
+  "schema": 1,
+  "measuredSha": "f2b7cd9f2e3098464e5c88509f0a54648d1d20ba",
+  "inputs": {
+    "measurements": "docs/adr/0001-measurements.json",
+    "scenarios": "docs/adr/0001-scenarios.json"
+  },
+  "rows": [
+    {
+      "id": 1,
+      "label": "official: manual evidence absent (WebView2 smoke and screen reader not done)",
+      "official": true,
+      "decision": {
+        "outcome": "author",
+        "reason": "none-eligible",
+        "table": {
+          "variation": 0,
+          "A": {
+            "eligible": false,
+            "weight": 60930,
+            "lines": 600,
+            "files": 19
+          },
+          "B": {
+            "eligible": false,
+            "weight": 12755,
+            "lines": 1078,
+            "files": 26
+          },
+          "entryPoints": {
+            "react:.": {
+              "A": {
+                "weight": 8846,
+                "lines": 171,
+                "files": 6,
+                "variation": 0
+              },
+              "B": {
+                "weight": 2027,
+                "lines": 278,
+                "files": 8,
+                "variation": 0
+              }
+            },
+            "react:./input": {
+              "A": {
+                "weight": 7292,
+                "lines": 103,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1085,
+                "lines": 130,
+                "files": 3,
+                "variation": 0
+              }
+            },
+            "react:./dialog": {
+              "A": {
+                "weight": 7187,
+                "lines": 65,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1306,
+                "lines": 148,
+                "files": 4,
+                "variation": 0
+              }
+            },
+            "react:./tooltip": {
+              "A": {
+                "weight": 6715,
+                "lines": 61,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1008,
+                "lines": 96,
+                "files": 2,
+                "variation": 0
+              }
+            },
+            "angular:.": {
+              "A": {
+                "weight": 9272,
+                "lines": 113,
+                "files": 4,
+                "variation": 0
+              },
+              "B": {
+                "weight": 3146,
+                "lines": 228,
+                "files": 5,
+                "variation": 0
+              }
+            },
+            "angular:./input": {
+              "A": {
+                "weight": 7559,
+                "lines": 64,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1512,
+                "lines": 76,
+                "files": 1,
+                "variation": 0
+              }
+            },
+            "angular:./dialog": {
+              "A": {
+                "weight": 7286,
+                "lines": 12,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1383,
+                "lines": 63,
+                "files": 2,
+                "variation": 0
+              }
+            },
+            "angular:./tooltip": {
+              "A": {
+                "weight": 6773,
+                "lines": 11,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1288,
+                "lines": 59,
+                "files": 1,
+                "variation": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "label": "HYPOTHETICAL, NOT OFFICIAL, NOT A RESULT: webview2Smoke and screenReaderDialog assumed true for A and B",
+      "official": false,
+      "manual": {
+        "A": {
+          "webview2Smoke": true,
+          "screenReaderDialog": true
+        },
+        "B": {
+          "webview2Smoke": true,
+          "screenReaderDialog": true
+        }
+      },
+      "decision": {
+        "outcome": "author",
+        "reason": "lighter-adaptation-heavier-weight",
+        "table": {
+          "variation": 0,
+          "A": {
+            "eligible": true,
+            "weight": 60930,
+            "lines": 600,
+            "files": 19
+          },
+          "B": {
+            "eligible": true,
+            "weight": 12755,
+            "lines": 1078,
+            "files": 26
+          },
+          "entryPoints": {
+            "react:.": {
+              "A": {
+                "weight": 8846,
+                "lines": 171,
+                "files": 6,
+                "variation": 0
+              },
+              "B": {
+                "weight": 2027,
+                "lines": 278,
+                "files": 8,
+                "variation": 0
+              }
+            },
+            "react:./input": {
+              "A": {
+                "weight": 7292,
+                "lines": 103,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1085,
+                "lines": 130,
+                "files": 3,
+                "variation": 0
+              }
+            },
+            "react:./dialog": {
+              "A": {
+                "weight": 7187,
+                "lines": 65,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1306,
+                "lines": 148,
+                "files": 4,
+                "variation": 0
+              }
+            },
+            "react:./tooltip": {
+              "A": {
+                "weight": 6715,
+                "lines": 61,
+                "files": 2,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1008,
+                "lines": 96,
+                "files": 2,
+                "variation": 0
+              }
+            },
+            "angular:.": {
+              "A": {
+                "weight": 9272,
+                "lines": 113,
+                "files": 4,
+                "variation": 0
+              },
+              "B": {
+                "weight": 3146,
+                "lines": 228,
+                "files": 5,
+                "variation": 0
+              }
+            },
+            "angular:./input": {
+              "A": {
+                "weight": 7559,
+                "lines": 64,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1512,
+                "lines": 76,
+                "files": 1,
+                "variation": 0
+              }
+            },
+            "angular:./dialog": {
+              "A": {
+                "weight": 7286,
+                "lines": 12,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1383,
+                "lines": 63,
+                "files": 2,
+                "variation": 0
+              }
+            },
+            "angular:./tooltip": {
+              "A": {
+                "weight": 6773,
+                "lines": 11,
+                "files": 1,
+                "variation": 0
+              },
+              "B": {
+                "weight": 1288,
+                "lines": 59,
+                "files": 1,
+                "variation": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "label": "SUPPLEMENTARY SENSITIVITY, NOT part of the rule: the formula of rule item 4 applied to the aggregates with weight deduplicated across entry points (docs/adr/0001-sensitivity.json); manual evidence assumed true as in row 2",
+      "official": false,
+      "aggregate": {
+        "A": {
+          "weight": 22362,
+          "lines": 600,
+          "files": 19
+        },
+        "B": {
+          "weight": 8245,
+          "lines": 1078,
+          "files": 26
+        }
+      },
+      "variation": 0,
+      "lowerAdaptation": "A",
+      "relativeExcessOfAWeightOverB": 1.7122,
+      "ruleOutcome": {
+        "outcome": "author",
+        "reason": "lighter-adaptation-heavier-weight"
+      }
+    }
+  ]
+}
