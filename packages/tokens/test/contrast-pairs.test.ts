@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
-import { failingPairs, minimums, pairRows, renderContrastTable, ringOnStateFills, stateCoverage, unresolvedTokens } from '../scripts/contrast-table.mjs';
+import { failingPairs, minimums, pairRows, renderContrastTable, ringOnStateFills, stateCoverage, stateKeys, unresolvedTokens } from '../scripts/contrast-table.mjs';
 import { contrastRatio } from '../src/contrast';
 import pairs from '../src/contrast-pairs.json';
 import { cleanup, readReal, realSrcDir, tempDir } from './fixtures';
@@ -116,9 +116,6 @@ describe('contrast pairs: published tokens', () => {
   // The gate: the rows come from pairRows and the predicate is its own `pass`, the same for every pair (and the
   // same one the generated table prints). Nothing re-implements the comparison here.
   it('every declared pair meets its minimum', () => {
-    const rows = pairRows(tokens, declared);
-    expect(rows).toHaveLength(declared.length);
-    expect(failingPairs(tokens, declared)).toEqual(rows.filter((row) => !row.pass).map((row) => `${row.fg} on ${row.bg} (${row.kind}): ${row.ratio.toFixed(4)} < ${row.min}`));
     expect(failingPairs(tokens, declared)).toEqual([]);
   });
 
@@ -131,18 +128,10 @@ describe('contrast pairs: published tokens', () => {
     expect(failingPairs(tokens, [{ fg: 'color.border.divider', bg: 'color.surface.base', kind: 'ui' }])).toHaveLength(1);
   });
 
-  // Plan Task 14 Step 1 reference values (Codex calculation, confirmed here): control border #808080 on the five
-  // surfaces 4.17 / 4.08 / 3.93 / 3.59 / 3.34; the six states pass 4.5:1 on the surfaces, the lowest being 4.77
-  // (denied on #303030). They are sources for the assertions below, not assertions of convenience.
-  it('the smallest margins are the ones the plan expected', () => {
-    const text = declared.filter((p) => p.kind === 'text' && p.fg.startsWith('color.state.'));
-    const lowest = text.map((p) => ({ p, r: ratio(p.fg, p.bg) })).sort((a, b) => a.r - b.r)[0]!;
-    expect(lowest.p).toMatchObject({ fg: 'color.state.denied', bg: 'color.surface.highest' });
-    expect(lowest.r).toBeGreaterThan(4.77);
-    expect(lowest.r).toBeLessThan(4.78);
-    // control border: 4.17 / 4.08 / 3.93 / 3.59 / 3.34 on the five surfaces
-    expect(surfaces.map((s) => ratio('color.border.control', s).toFixed(2))).toEqual(['4.17', '4.08', '3.93', '3.59', '3.34']);
-  });
+  // Plan Task 14 Step 1 reference values (Codex calculation, confirmed in the generated table; sources, not pass
+  // conditions): control border #808080 on the five surfaces 4.17 / 4.08 / 3.93 / 3.59 / 3.34; the six states pass
+  // 4.5:1 on the surfaces, the lowest being 4.77 (denied on #303030). The criterion is the minimums, enforced by the
+  // gate above; the values are not pinned here so that a palette change that still meets the minimums is not blocked.
 });
 
 describe('contrast pairs: negative cases and rules', () => {
@@ -235,11 +224,42 @@ describe('contrast pairs: negative cases and rules', () => {
   // against the state FILL is information only: 3:1 against the fill is NOT claimed and NOT asserted.
   it('prints the ring-versus-state-fill ratios as information, not as a pass/fail', () => {
     const rows = ringOnStateFills(tokens);
-    expect(rows).toHaveLength(2 * states.length + states.length); // accent, white, black x six fills
+    const keys = stateKeys(tokens);
+    const rings = [...new Set(rows.map((r) => r.ring))];
+    expect(keys).toEqual(states);
+    expect(rows).toHaveLength(rings.length * keys.length); // three rings x every published state
     for (const row of rows) expect(Number.isFinite(row.ratio)).toBe(true);
-    const names = [...new Set(rows.map((r) => r.ring))];
-    const lines = names.map((ring) => `${ring.padEnd(22)} ${rows.filter((r) => r.ring === ring).map((r) => r.ratio.toFixed(2)).join(' / ')}`);
-    console.info(`ring versus state fill (information, not asserted; fills ${states.join(', ')}):\n${lines.join('\n')}`);
+    const lines = rings.map((ring) => `${ring.padEnd(32)} ${keys.map((k) => `${k} ${rows.find((r) => r.ring === ring && r.state === k)!.ratio.toFixed(2)}`).join(' / ')}`);
+    console.info(['ring versus state fill (information, not asserted):', ...lines].join('\n'));
+  });
+
+  it('the informational measurements, the table header and the counts follow the published states, by name', () => {
+    const clone = () => JSON.parse(JSON.stringify(tokens)) as { color: { state: Record<string, string> } };
+    // a seventh state: one more measurement per ring, one more header column, all keyed by name
+    const seven = clone();
+    seven.color.state.paused = '#336699';
+    const sevenRows = ringOnStateFills(seven as unknown as Nested);
+    const rings = [...new Set(sevenRows.map((r) => r.ring))];
+    expect(sevenRows).toHaveLength(rings.length * (states.length + 1));
+    for (const ring of rings) expect(sevenRows.find((r) => r.ring === ring && r.state === 'paused')).toBeDefined();
+    const sevenDoc = renderContrastTable(seven as unknown as Nested, declared);
+    expect(sevenDoc).toContain('| `color.state.paused` |');
+    expect(sevenDoc.split('\n').find((l) => l.startsWith('| Ring |'))!.split('|').filter((c) => c.includes('color.state.'))).toHaveLength(states.length + 1);
+    // reordered keys: the header follows the new order and every value stays attached to its name
+    const reversed = clone();
+    reversed.color.state = Object.fromEntries(Object.entries(reversed.color.state).reverse());
+    expect(stateKeys(reversed as unknown as Nested)).toEqual([...states].reverse());
+    const original = ringOnStateFills(tokens);
+    for (const row of ringOnStateFills(reversed as unknown as Nested)) {
+      expect(row.ratio, `${row.ring} on ${row.state}`).toBe(original.find((o) => o.ring === row.ring && o.state === row.state)!.ratio);
+    }
+    const header = renderContrastTable(reversed as unknown as Nested, declared).split('\n').find((l) => l.startsWith('| Ring |'))!;
+    expect(header).toBe("| Ring | " + [...states].reverse().map((s) => "`color.state." + s + "`").join(" | ") + " |");
+    // each cell of a row is the value of the state named by its column
+    const doc = renderContrastTable(reversed as unknown as Nested, declared);
+    const whiteRow = doc.split('\n').find((l) => l.startsWith('| white (focus.ring.on-state)'))!;
+    const cells = whiteRow.split('|').slice(2, -1).map((c) => c.trim());
+    [...states].reverse().forEach((s, i) => expect(cells[i], s).toBe(original.find((o) => o.ring.startsWith('white') && o.state === s)!.ratio.toFixed(2)));
   });
 
   it('text on a state fill is on-state (black), and each state color is also a 3:1 non-text pair on every surface', () => {

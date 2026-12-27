@@ -15,8 +15,12 @@ import { buildTokens } from './build.mjs';
 /** Minimum ratio per kind. Never lowered to make a pair pass. */
 export const minimums = /** @type {const} */ ({ text: 4.5, ui: 3, focus: 3 });
 
-/** The agent state names, as in color.state.* and agent-state.*. */
-export const stateNames = /** @type {const} */ (['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched']);
+/** The state names: the keys of color.state in the PUBLISHED tokens, in their published order. The one sequence behind every per-state output. @param {Nested} tokens @returns {string[]} */
+export function stateKeys(tokens) {
+  const color = /** @type {Nested | undefined} */ (tokens.color);
+  const state = color?.state;
+  return state !== undefined && typeof state !== 'string' ? Object.keys(state) : [];
+}
 
 /** The value of a token (a string leaf) or undefined for a missing token or a group. @param {Nested} tokens @param {string} name */
 export function lookup(tokens, name) {
@@ -87,7 +91,8 @@ export function stateCoverage(tokens, pairs) {
 /**
  * Information only, never a pass/fail: the ratio of each candidate focus ring color against each state fill.
  * @param {Nested} tokens
- * @returns {{ ring: string; fill: string; ratio: number }[]}
+ * One row per ring and per published state, keyed by the state name (never by position).
+ * @returns {{ ring: string; state: string; fill: string; ratio: number }[]}
  */
 export function ringOnStateFills(tokens) {
   /** @type {[string, string][]} */
@@ -97,7 +102,7 @@ export function ringOnStateFills(tokens) {
     ['black (color.black)', value(tokens, 'color.black')],
   ];
   return rings.flatMap(([ring, color]) =>
-    stateNames.map((state) => ({ ring, fill: `color.state.${state}`, ratio: contrastRatio(color, value(tokens, `color.state.${state}`)) })),
+    stateKeys(tokens).map((state) => ({ ring, state, fill: `color.state.${state}`, ratio: contrastRatio(color, value(tokens, `color.state.${state}`)) })),
   );
 }
 
@@ -122,6 +127,7 @@ function negativeCases(tokens) {
 export function renderContrastTable(tokens, pairs) {
   const rows = pairRows(tokens, pairs);
   const fills = ringOnStateFills(tokens);
+  const stateOrder = stateKeys(tokens);
   const lines = [
     '# Contrast table',
     '',
@@ -144,9 +150,9 @@ export function renderContrastTable(tokens, pairs) {
     '',
     '**Rule (author decision, F1).** `focus.ring.on-state` stays white and is measured against the adjacent surface through the 2px focus offset, not against the state fill. The on-state ring is NEVER inset and NEVER clippable: the gap must always expose the adjacent surface. Task 15 verifies this in a browser. The ratios below are information only: 3:1 against the state fill is not claimed and not tested.',
     '',
-    `| Ring | ${stateNames.map((s) => code(`color.state.${s}`)).join(' | ')} |`,
-    `| --- | ${stateNames.map(() => '---').join(' | ')} |`,
-    ...[...new Set(fills.map((r) => r.ring))].map((ring) => `| ${ring} | ${fills.filter((r) => r.ring === ring).map((r) => two(r.ratio)).join(' | ')} |`),
+    `| Ring | ${stateOrder.map((s) => code(`color.state.${s}`)).join(' | ')} |`,
+    `| --- | ${stateOrder.map(() => '---').join(' | ')} |`,
+    ...[...new Set(fills.map((r) => r.ring))].map((ring) => `| ${ring} | ${stateOrder.map((s) => two(fills.find((r) => r.ring === ring && r.state === s)?.ratio ?? Number.NaN)).join(' | ')} |`),
     '',
     '## Known gaps (for F2 and Task 15)',
     '',
