@@ -89,7 +89,10 @@ export async function probeRing(page, selector, { width, offset }) {
   const gapDistances = range(1, offset);
   const ringDistances = range(offset + 1, offset + width);
   const outsideDistance = offset + width + 3;
-  const all = [...gapDistances.flatMap(around), ...ringDistances.flatMap(around), ...around(outsideDistance), /** @type {[number, number]} */ ([midX, midY])];
+  // The fill is sampled 3px inside the top-left corner, NOT at the center: the center holds the control's text, whose
+  // anti-aliasing is font and platform dependent (Linux headless Chromium renders the glyph a few levels darker than
+  // Windows there), while a corner of the box is a flat fill on every platform.
+  const all = [...gapDistances.flatMap(around), ...ringDistances.flatMap(around), ...around(outsideDistance), /** @type {[number, number]} */ ([margin + 3, margin + 3])];
   const pixels = await pixelsOf(page, png, all);
   const gapCount = gapDistances.length * 4;
   const ringCount = ringDistances.length * 4;
@@ -103,7 +106,7 @@ export async function probeRing(page, selector, { width, offset }) {
 
 /**
  * Whether a probe shows the ring the way the design requires: every gap pixel is the adjacent surface, every
- * ring pixel is the ring color, the control is its fill. A clipped ring fails the ring test; an inset ring
+ * ring pixel is the ring color, the control is its fill (sampled in a corner, away from its text). A clipped ring fails the ring test; an inset ring
  * (drawn over the control) fails the gap test.
  * @param {Awaited<ReturnType<typeof probeRing>>} probe
  * @param {{ surface: [number, number, number]; ring: [number, number, number]; fill: [number, number, number] }} expected

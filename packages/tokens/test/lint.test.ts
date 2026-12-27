@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
@@ -415,7 +415,12 @@ describe('literal-color lint', () => {
     for (const path of ['packages/ui/src/dist/Button.css', 'packages/ui/src/test/Button.tsx', 'packages/ui/src/tokens/Button.tsx', 'packages/x/src/tokens/colors.css', 'packages/x/dist/out.css', 'packages/tokens/src/tokens/../../../ui/src/Button.css', 'packages/tokens/dist/../src/css/a11y.css', 'packages/tokens/src/tokens-extra/x.css', 'packages/tokens/distribution/x.css', 'packages/tokens/testing/x.css', 'packages/tokens/lint/fixtures-extra/x.css', 'packages/tokens/browser-fixture/x.css', '/packages/tokens/dist/x.css', 'C:/packages/tokens/dist/x.css', 'packages//tokens/dist/x.css']) {
       expect(isAllowedPath(path), path).toBe(false);
     }
-    for (const path of ['./packages/tokens/dist/tokens.css', 'packages\\tokens\\src\\tokens\\x.json', 'packages/tokens/test/forced-colors.test.ts']) expect(isAllowedPath(path), path).toBe(true);
+    for (const path of ['./packages/tokens/dist/tokens.css', 'packages/tokens/test/forced-colors.test.ts']) expect(isAllowedPath(path), path).toBe(true);
+    // a backslash is a separator only in the Windows reading (explicit here), never in the POSIX one
+    expect(isAllowedPath('packages\\tokens\\src\\tokens\\x.json', { windows: true })).toBe(true);
+    expect(isAllowedPath('packages\\tokens\\src\\tokens\\x.json', { windows: false })).toBe(false);
+    // and the default follows the platform
+    expect(isAllowedPath('packages\\tokens\\src\\tokens\\x.json')).toBe(sep === '\\');
   });
 
   it('the generated css is full of literals, which is why dist is allowed', async () => {    // and the generated css is full of literals, which is why it is allowed
