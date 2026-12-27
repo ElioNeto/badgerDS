@@ -2,8 +2,10 @@
 // Nunca devolve nem imprime o termo ou o trecho: so passou/falhou e contagem.
 // count = numero de linhas com ao menos um termo (comparacao sem diferenca de caixa).
 // Qualquer erro de leitura (caminho ausente, ilegivel) faz a varredura FALHAR.
+// Nunca segue link simbolico (nem junction do Windows): o link e lido como o proprio texto do alvo
+// (readlink), nunca o conteudo do alvo. Arquivo especial (FIFO, socket, dispositivo) nunca e aberto.
 import { execFile } from 'node:child_process';
-import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -48,14 +50,43 @@ export function termsFileInside(termsFile, dirs) {
   });
 }
 
-function* walk(path) {
-  let st;
+// Abertura so de leitura, sem seguir link no ultimo componente e sem bloquear (FIFO) onde o sistema
+// oferece as flags; o arquivo aberto ainda e conferido como regular (troca entre lstat e open).
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/** @returns {Buffer} conteudo de um arquivo regular; ReadFailure em qualquer outra coisa */
+function readRegular(file) {
+  let fd;
   try {
-    st = statSync(path);
+    fd = openSync(file, OPEN_FLAGS);
   } catch {
     throw new ReadFailure();
   }
-  if (st.isDirectory()) {
+  try {
+    if (!fstatSync(fd).isFile()) throw new ReadFailure();
+    return readFileSync(fd);
+  } catch {
+    throw new ReadFailure();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Percorre sem seguir links: devolve arquivos regulares e links (como link); ignora arquivos especiais.
+ * @param {string} path
+ * @returns {Generator<{kind: 'file' | 'link', path: string}>}
+ */
+function* walk(path) {
+  let st;
+  try {
+    st = lstatSync(path);
+  } catch {
+    throw new ReadFailure();
+  }
+  if (st.isSymbolicLink()) {
+    yield { kind: 'link', path };
+  } else if (st.isDirectory()) {
     let names;
     try {
       names = readdirSync(path);
@@ -66,8 +97,9 @@ function* walk(path) {
       if (!SKIP_DIRS.has(name)) yield* walk(join(path, name));
     }
   } else if (st.isFile()) {
-    yield path;
+    yield { kind: 'file', path };
   }
+  // FIFO, socket, dispositivo: nunca abertos
 }
 
 function countLines(text, terms) {
@@ -90,13 +122,18 @@ export async function scan(paths, termsFile) {
   let count = 0;
   try {
     for (const p of paths) {
-      for (const file of walk(p)) {
-        let buf;
-        try {
-          buf = readFileSync(file);
-        } catch {
-          throw new ReadFailure();
+      for (const entry of walk(p)) {
+        if (entry.kind === 'link') {
+          let target;
+          try {
+            target = readlinkSync(entry.path);
+          } catch {
+            throw new ReadFailure();
+          }
+          count += countLines(target, terms);
+          continue;
         }
+        const buf = readRegular(entry.path);
         if (buf.includes(0)) continue; // binario
         count += countLines(buf.toString('utf8'), terms);
       }

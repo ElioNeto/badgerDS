@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -144,5 +144,85 @@ describe('scan-terms, terms list location by path segment', () => {
     });
     expect(p.status).toBe(0);
     expect(p.stdout).toMatch(/PASS/);
+  });
+});
+
+describe('scan-terms never follows links nor opens special files', () => {
+  // Links de arquivo exigem privilegio no Windows sem modo desenvolvedor; junction (link de diretorio) nao.
+  const canSymlink = (() => {
+    const d = tmp();
+    try {
+      writeFileSync(join(d, 't'), 'x');
+      symlinkSync(join(d, 't'), join(d, 'l'), 'file');
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  /** Lista sintetica fora da arvore varrida e uma arvore com um arquivo limpo. */
+  function tree() {
+    const d = tmp();
+    const terms = join(d, 'terms.txt');
+    writeFileSync(terms, `${TERM}\n`);
+    const outside = join(d, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'secret.txt'), `${TERM}\n`);
+    const root = join(d, 'tree');
+    mkdirSync(root);
+    writeFileSync(join(root, 'a.txt'), 'clean\n');
+    return { d, terms, outside, root };
+  }
+
+  /** Remove o link antes da limpeza recursiva (junction no Windows sai com rmdir). */
+  function unlinkLink(link) {
+    try {
+      unlinkSync(link);
+    } catch {
+      rmdirSync(link);
+    }
+  }
+
+  it.skipIf(!canSymlink)('reads a link to the terms list as its link text, not the list', async () => {
+    const { terms, root } = tree();
+    symlinkSync(terms, join(root, 'link'), 'file');
+    expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
+  });
+
+  it.skipIf(!canSymlink)('reads a link to an outside file as its link text', async () => {
+    const { terms, outside, root } = tree();
+    symlinkSync(join(outside, 'secret.txt'), join(root, 'link'), 'file');
+    expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
+  });
+
+  it.skipIf(!canSymlink)('counts a term written in the link text itself', async () => {
+    const { terms, root } = tree();
+    symlinkSync(`../${TERM}`, join(root, 'link'), 'file');
+    expect(await scan([root], terms)).toEqual({ pass: false, count: 1 });
+  });
+
+  it.skipIf(!canSymlink)('accepts a dangling link (reads only the link text)', async () => {
+    const { terms, root } = tree();
+    symlinkSync(join(root, 'does-not-exist'), join(root, 'link'), 'file');
+    expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
+  });
+
+  it('does not descend into a directory link (junction on Windows) to an outside directory', async () => {
+    const { terms, outside, root } = tree();
+    const link = join(root, 'dirlink');
+    symlinkSync(outside, link, 'junction');
+    try {
+      expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
+    } finally {
+      unlinkLink(link);
+    }
+    expect(readFileSync(join(outside, 'secret.txt'), 'utf8')).toBe(`${TERM}\n`);
+  });
+
+  it.skipIf(process.platform === 'win32')('never opens a FIFO (the scan does not block)', async () => {
+    const { terms, root } = tree();
+    const r = spawnSync('mkfifo', [join(root, 'fifo')]);
+    expect(r.status).toBe(0);
+    expect(await scan([root], terms)).toEqual({ pass: true, count: 0 });
   });
 });

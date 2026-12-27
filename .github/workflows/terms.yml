@@ -10,7 +10,9 @@ name: terms
 #   - A lista vem do segredo TERMS_LIST, segredo do environment terms (restrito ao branch main,
 #     nao mais segredo do repositorio inteiro), e e gravada em $RUNNER_TEMP, fora dos dois
 #     checkouts. Segredo ausente ou vazio faz o job falhar.
-#   - A saida e so passou/falhou e contagem; nunca o termo, o trecho ou o arquivo.
+#   - O repositorio e publico: a saida do scanner e descartada e o log mostra so PASS ou FAIL
+#     (sem contagem; nunca o termo, o trecho ou o arquivo). A lista e apagada no fim (always).
+#   - O scanner nao segue link simbolico nem abre arquivo especial do checkout avaliado.
 #
 # Cobertura: arvore e historico de commits ate o SHA candidato (conteudo do PR, objeto de merge ou
 # SHA promovido, conforme o SHA informado). Nao cobre: binarios; termos fora da lista; SHA nao
@@ -89,9 +91,18 @@ jobs:
           TARGET_SHA: ${{ inputs.target_sha }}
         run: |
           set -euo pipefail
-          node trusted/scripts/scan-terms.mjs \
+          # A saida do scanner e descartada: o log publico recebe so PASS ou FAIL.
+          if node trusted/scripts/scan-terms.mjs \
             --terms-file "$RUNNER_TEMP/terms.txt" \
             --outside-of "$GITHUB_WORKSPACE" \
             --path data \
             --range "$TARGET_SHA" \
-            --cwd data
+            --cwd data > /dev/null 2>&1; then
+            echo PASS
+          else
+            echo FAIL
+            exit 1
+          fi
+      - name: Remove the terms list
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/terms.txt"

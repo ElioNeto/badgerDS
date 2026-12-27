@@ -19,8 +19,12 @@ name: guards
 #     hexadecimais) antes de qualquer uso.
 #   - permissions: {} no topo e contents: read em cada job; sem id-token, sem escrita, sem cache.
 #   - guard-terms usa o environment terms (restrito a main; no pull_request_target o ref e a base).
-#     A lista vai para $RUNNER_TEMP com umask 077 e e apagada no fim; o scanner imprime so
-#     PASS/FAIL e contagem, nunca o termo, o trecho ou o arquivo.
+#     A lista vai para $RUNNER_TEMP com umask 077 e e apagada no fim. A saida do scanner e
+#     descartada: o log publico mostra so PASS ou FAIL (sem contagem, sem termo, trecho ou arquivo).
+#   - Limites (falha fechada com mensagem fixa): MAX_COMMITS commits no intervalo, MAX_TREE_ENTRIES
+#     entradas na arvore da cabeca, MAX_BLOB_BYTES bytes somados dos blobs distintos dessa arvore.
+#   - Merge queue nao e usada: este workflow nao cobre merge_group. Se a fila for ligada, ele
+#     precisa ganhar essa cobertura antes.
 #
 # Intervalo avaliado: merge-base(base, cabeca do PR)..cabeca do PR (o SHA do evento).
 #
@@ -31,8 +35,11 @@ name: guards
 # (docs/adr/0001-delivery-architecture.md, secao Bootstrap das guardas de CI). Se a base do PR nao
 # tiver as guardas, o job falha fechado ("trusted base has no guard; bootstrap required").
 #
-# Risco que fica: o resultado de guard-terms (PASS/FAIL e contagem) e visivel a quem abre o PR, o
-# que permite testar palavras candidatas contra a lista; o conteudo da lista nunca e impresso.
+# Risco aceito pelo autor: o resultado de guard-terms e publico, entao PRs repetidos servem de
+# oraculo para testar palavras candidatas contra a lista. Mitigacao: a resposta e um bit por
+# execucao (PASS ou FAIL, sem contagem). O plano Free nao oferece limite de frequencia para isso.
+# Outro residual: PR redirecionado para main (base trocada) nao dispara execucao ate o proximo
+# evento; o check obrigatorio fica ausente e o merge fica bloqueado (falha fechada).
 
 on:
   pull_request_target:
@@ -48,6 +55,9 @@ concurrency:
 env:
   GITLEAKS_VERSION: 8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  MAX_COMMITS: 2000
+  MAX_TREE_ENTRIES: 20000
+  MAX_BLOB_BYTES: 209715200
 
 jobs:
   guard-identity:
@@ -106,6 +116,14 @@ jobs:
           fi
           if ! merge_base="$(git -C "$data" merge-base "$BASE_SHA" "$HEAD_SHA")"; then
             echo "FAIL: the pull request has no common ancestor with the base"
+            exit 1
+          fi
+          case "$MAX_COMMITS" in
+            '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
+          esac
+          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          if [ "$commits" -gt "$MAX_COMMITS" ]; then
+            echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
             exit 1
           fi
           {
@@ -179,6 +197,14 @@ jobs:
           fi
           if ! merge_base="$(git -C "$data" merge-base "$BASE_SHA" "$HEAD_SHA")"; then
             echo "FAIL: the pull request has no common ancestor with the base"
+            exit 1
+          fi
+          case "$MAX_COMMITS" in
+            '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
+          esac
+          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          if [ "$commits" -gt "$MAX_COMMITS" ]; then
+            echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
             exit 1
           fi
           {
@@ -263,6 +289,14 @@ jobs:
             echo "FAIL: the pull request has no common ancestor with the base"
             exit 1
           fi
+          case "$MAX_COMMITS" in
+            '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
+          esac
+          commits="$(git -C "$data" rev-list --count "${merge_base}..${HEAD_SHA}")"
+          if [ "$commits" -gt "$MAX_COMMITS" ]; then
+            echo "FAIL: pull request exceeds the limit of $MAX_COMMITS commits"
+            exit 1
+          fi
           {
             echo "DATA_GIT=$data"
             echo "PR_HEAD_SHA=$HEAD_SHA"
@@ -272,19 +306,37 @@ jobs:
       - name: Write the head tree as loose blobs (data only)
         run: |
           set -euo pipefail
-          # Cada blob da arvore da cabeca vira um arquivo nomeado pelo proprio SHA: sem caminhos do PR,
-          # sem links simbolicos (um link vira arquivo com o texto do alvo), sem .gitattributes aplicado.
+          # Cada blob distinto da arvore da cabeca vira um arquivo nomeado pelo proprio SHA: sem caminhos
+          # do PR, sem links simbolicos (um link vira arquivo com o texto do alvo), sem .gitattributes.
+          # Conta e soma antes de escrever; acima dos limites, falha fechada.
+          for n in "$MAX_TREE_ENTRIES" "$MAX_BLOB_BYTES"; do
+            case "$n" in
+              '' | *[!0-9]*) echo "FAIL: invalid limit"; exit 1 ;;
+            esac
+          done
           tree="$RUNNER_TEMP/pr-tree"
+          all="$RUNNER_TEMP/pr-tree.all"
+          list="$RUNNER_TEMP/pr-tree.list"
+          git -C "$DATA_GIT" ls-tree -r --full-tree --format='%(objecttype) %(objectname) %(objectsize)' "$PR_HEAD_SHA" > "$all"
+          entries="$(wc -l < "$all")"
+          if [ "$entries" -gt "$MAX_TREE_ENTRIES" ]; then
+            echo "FAIL: pull request tree exceeds the limit of $MAX_TREE_ENTRIES entries"
+            exit 1
+          fi
+          if grep '^blob ' "$all" | grep -Evq '^blob [0-9a-f]{40} [0-9]+$'; then
+            echo "FAIL: unexpected tree entry"
+            exit 1
+          fi
+          { grep '^blob ' "$all" || true; } | sort -u > "$list"
+          bytes="$(awk '{ s += $3 } END { printf "%.0f", s }' "$list")"
+          if [ "$bytes" -gt "$MAX_BLOB_BYTES" ]; then
+            echo "FAIL: pull request tree exceeds the limit of $MAX_BLOB_BYTES blob bytes"
+            exit 1
+          fi
           mkdir "$tree"
-          git -C "$DATA_GIT" ls-tree -r --full-tree --format='%(objecttype) %(objectname)' "$PR_HEAD_SHA" > "$RUNNER_TEMP/pr-tree.list"
-          while read -r type sha; do
-            [ "$type" = blob ] || continue
-            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
-              echo "FAIL: unexpected tree entry"
-              exit 1
-            fi
+          while read -r _type sha _size; do
             git -C "$DATA_GIT" cat-file blob "$sha" > "$tree/$sha"
-          done < "$RUNNER_TEMP/pr-tree.list"
+          done < "$list"
           echo "PR_TREE=$tree" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -307,14 +359,20 @@ jobs:
       - name: Scan the pull request commits and head tree (data only, scanner from trusted/)
         run: |
           set -euo pipefail
-          node trusted/scripts/scan-terms.mjs \
+          # A saida do scanner e descartada: o log publico recebe so PASS ou FAIL.
+          if node trusted/scripts/scan-terms.mjs \
             --terms-file "$RUNNER_TEMP/terms.txt" \
             --outside-of "$GITHUB_WORKSPACE" \
             --outside-of "$PR_TREE" \
             --outside-of "$DATA_GIT" \
             --path "$PR_TREE" \
             --range "$RANGE" \
-            --cwd "$DATA_GIT"
+            --cwd "$DATA_GIT" > /dev/null 2>&1; then
+            echo PASS
+          else
+            echo FAIL
+            exit 1
+          fi
       - name: Remove the terms list
         if: ${{ always() }}
         run: rm -f "$RUNNER_TEMP/terms.txt"
