@@ -35,7 +35,7 @@ async function mount(framework: string, kind: 'tabs' | 'menu', inputs: Record<st
   const initial = kind === 'tabs' ? { label: 'Sections', tabs, ...inputs } : { label: 'Actions', items, ...inputs };
   for (const [name, value] of Object.entries(initial)) ref.setInput(name, value);
   if (ref.instance instanceof BdsTabs) ref.instance.changed.subscribe(value => events.push(value));
-  else ref.instance.select.subscribe(value => events.push(value));
+  else ref.instance.selected.subscribe(value => events.push(value));
   app.attachView(ref.hostView);
   const settle = async () => { app.tick(); await app.whenStable(); };
   await settle();

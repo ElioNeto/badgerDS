@@ -53,7 +53,7 @@ export function Menu({ label, items, onSelect }: Readonly<MenuProps>) {
           event.preventDefault(); show(event.key === 'ArrowDown' ? 0 : items.length - 1);
         }
       }}>{label}</button></span>
-    {open && <div id={id} role="menu" aria-label={label} className="bds-menu__items" onKeyDown={keyDown}>
+    {open && <div id={id} role="menu" tabIndex={-1} aria-label={label} className="bds-menu__items" onKeyDown={keyDown}>
       {items.map((item, index) => <button type="button" role="menuitem" key={item.value}
         className="bds-menu__item bds-focus" tabIndex={index === active ? 0 : -1}
         aria-disabled={item.disabled || undefined} onFocus={() => setActive(index)} onClick={() => choose(item)}>{item.label}</button>)}

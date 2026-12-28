@@ -8,7 +8,7 @@ export const contract: ComponentContract = {
     { name: 'label', type: 'string', required: true, description: 'Accessible name and trigger label.' },
     { name: 'items', type: 'MenuItem[]', required: true, description: 'Menu actions in navigation order.' },
   ],
-  events: [{ name: 'select', payload: 'string', description: 'Value of the activated enabled item.' }],
+  events: [{ name: 'select', payload: 'string', description: 'Value of the activated enabled item. React uses onSelect; Angular uses selected.' }],
   states: [
     { name: 'closed', description: 'The menu is closed.' },
     { name: 'open', description: 'The menu is open and an item has focus.' },

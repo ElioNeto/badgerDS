@@ -11,7 +11,7 @@ let nextId = 0;
       aria-haspopup="menu" [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? id : null"
       (click)="open() ? close(false) : show(0)" (keydown)="triggerKey($event)">{{ label() }}</button></span>
     @if (open()) {
-      <div [id]="id" role="menu" [attr.aria-label]="label()" class="bds-menu__items" (keydown)="keyDown($event)">
+      <div [id]="id" role="menu" tabindex="-1" [attr.aria-label]="label()" class="bds-menu__items" (keydown)="keyDown($event)">
         @for (item of items(); track item.value; let index = $index) {
           <button type="button" role="menuitem" class="bds-menu__item bds-focus" [attr.tabindex]="index === active() ? 0 : -1"
             [attr.aria-disabled]="item.disabled ? 'true' : null" (focus)="active.set(index)" (click)="choose(item)">{{ item.label }}</button>
@@ -23,7 +23,7 @@ let nextId = 0;
 export class BdsMenu {
   readonly label = input.required<string>();
   readonly items = input.required<readonly MenuItem[]>();
-  readonly select = output<string>();
+  readonly selected = output<string>();
   protected readonly id = `${inject(APP_ID)}-menu-${nextId++}`;
   protected readonly open = signal(false);
   protected readonly active = signal(0);
@@ -36,7 +36,7 @@ export class BdsMenu {
   }
   protected show(index: number): void { this.open.set(true); this.focus(index); }
   protected close(restore: boolean): void { this.open.set(false); if (restore) this.trigger()?.nativeElement.focus(); }
-  protected choose(item: MenuItem): void { if (!item.disabled) { this.select.emit(item.value); this.close(true); } }
+  protected choose(item: MenuItem): void { if (!item.disabled) { this.selected.emit(item.value); this.close(true); } }
   protected leave(event: FocusEvent): void { if (!this.root()?.nativeElement.contains(event.relatedTarget as Node | null)) this.close(false); }
   protected triggerKey(event: KeyboardEvent): void {
     if (this.items().length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
