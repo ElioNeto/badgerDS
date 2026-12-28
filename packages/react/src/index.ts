@@ -10,3 +10,5 @@ export * from './state-badge/index.js';
 export * from './switch/index.js';
 export * from './tabs/index.js';
 export * from './menu/index.js';
+export * from './tooltip/index.js';
+export * from './dialog/index.js';

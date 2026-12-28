@@ -1,1 +1,1 @@
-export { BdsMenu, BdsTabs } from '@teamcode/badgerds-angular';
+export { BdsMenu, BdsTabs, BdsDialog, BdsTooltip } from '@teamcode/badgerds-angular';

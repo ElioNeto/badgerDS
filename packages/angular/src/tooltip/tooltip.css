@@ -1,0 +1,15 @@
+.bds-tooltip { position: relative; display: inline-block; }
+.bds-tooltip__bubble {
+  position: absolute;
+  z-index: 1;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-primary);
+  background: var(--color-surface-overlay);
+  border: var(--stroke-1) solid var(--input-border);
+  white-space: nowrap;
+}
+.bds-tooltip__bubble[hidden] { display: none; }
+.bds-tooltip[data-placement="top"] .bds-tooltip__bubble { inset-block-end: 100%; inset-inline-start: 0; }
+.bds-tooltip[data-placement="bottom"] .bds-tooltip__bubble { inset-block-start: 100%; inset-inline-start: 0; }
+.bds-tooltip[data-placement="left"] .bds-tooltip__bubble { inset-inline-end: 100%; inset-block-start: 0; }
+.bds-tooltip[data-placement="right"] .bds-tooltip__bubble { inset-inline-start: 100%; inset-block-start: 0; }
