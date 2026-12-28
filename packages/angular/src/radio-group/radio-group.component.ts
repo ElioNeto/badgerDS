@@ -21,6 +21,10 @@ import {
 import { NG_VALIDATORS, NG_VALUE_ACCESSOR, RequiredValidator, type AbstractControl, type ControlValueAccessor, type ValidationErrors, type Validator } from '@angular/forms';
 
 let groups = 0;
+function nextGroupName(): string {
+  groups += 1;
+  return `bds-radio-group-${groups}`;
+}
 
 /**
  * A native fieldset with role="radiogroup", named by its legend, that holds `<bds-radio>` children. The radios share one
@@ -65,7 +69,7 @@ export class BdsRadioGroup implements ControlValueAccessor, Validator {
     const model = this.formValue();
     return model === undefined ? this.value() : model;
   });
-  private readonly fallbackName = `bds-radio-group-${(groups += 1)}`;
+  private readonly fallbackName = nextGroupName();
   /** The native name the radios share. */
   readonly groupName = computed(() => this.name() || this.fallbackName);
   private readonly formDisabled = signal(false);

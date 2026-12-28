@@ -32,7 +32,7 @@ Component({
   `,
 })(AngularRequiredField);
 
-function ReactRequiredField({ field }: { field: Field }) {
+function ReactRequiredField({ field }: Readonly<{ field: Field }>) {
   const [valid, setValid] = useState(false);
   const [touched, setTouched] = useState(false);
   const onBlur = () => setTouched(true);
@@ -59,7 +59,7 @@ function ReactRequiredField({ field }: { field: Field }) {
   );
 }
 
-export function RequiredFieldExample({ field }: { field: Field }) {
+export function RequiredFieldExample({ field }: Readonly<{ field: Field }>) {
   return (
     <>
       <p>The field is required. Use Tab to leave it, or reset the form to start again.</p>

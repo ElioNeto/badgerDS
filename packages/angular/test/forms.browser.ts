@@ -83,14 +83,14 @@ for (const [name, formAdapter] of [['checkbox', checkboxFormAdapter], ['switch',
   });
 });
 
-describe('plain HTML form reset without Angular forms directives', () => {
-  function nativeForm(container: HTMLElement) {
-    const form = document.body.appendChild(document.createElement('form'));
-    form.append(container);
-    cleanups.push(() => form.remove());
-    return form;
-  }
+function nativeForm(container: HTMLElement) {
+  const form = document.body.appendChild(document.createElement('form'));
+  form.append(container);
+  cleanups.push(() => form.remove());
+  return form;
+}
 
+describe('plain HTML form reset without Angular forms directives', () => {
   for (const [name, makeAdapter] of [['checkbox', checkboxAdapter], ['switch', switchAdapter]] as const) {
     for (const checked of [true, false]) {
       it(`resets the ${name} to ${checked} and the next toggle still works`, async () => {

@@ -22,7 +22,10 @@ function render<P extends object>(component: ComponentType<P>, props: P) {
   const form = document.body.appendChild(document.createElement('form'));
   const root = createRoot(form);
   flushSync(() => root.render(createElement(component, props)));
-  cleanups.push(() => (flushSync(() => root.unmount()), form.remove()));
+  cleanups.push(() => {
+    flushSync(() => root.unmount());
+    form.remove();
+  });
   return {
     form,
     rerender: (next: P) => flushSync(() => root.render(createElement(component, next))),
@@ -59,7 +62,7 @@ for (const [name, Control] of [['checkbox', Checkbox], ['switch', Switch]] as co
     expect(input.validity.valid).toBe(true);
   });
 
-  it('calls onBlur when focus leaves the box, which a form library reads as touched', async () => {
+  it('calls onBlur when focus leaves the box, which a form library reads as touched', () => {
     const onBlur = vi.fn();
     const { form } = render(Control, { label: 'Option', onBlur });
     form.querySelector('input')!.focus();
@@ -67,6 +70,13 @@ for (const [name, Control] of [['checkbox', Checkbox], ['switch', Switch]] as co
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
 });
+
+function EditableRadioGroup({ second }: { second: string }) {
+  return createElement(RadioGroup, { label: 'Choice', name: 'choice', required: true },
+    createElement(Radio, { label: 'First', value: 'a' }),
+    createElement(Radio, { label: 'Second', value: second }),
+  );
+}
 
 describe('radio group in React forms', () => {
   const options = [
@@ -102,13 +112,7 @@ describe('radio group in React forms', () => {
   });
 
   it('keeps the browser selection when a selected radio changes its value in place', async () => {
-    function Group({ second }: { second: string }) {
-      return createElement(RadioGroup, { label: 'Choice', name: 'choice', required: true },
-        createElement(Radio, { label: 'First', value: 'a' }),
-        createElement(Radio, { label: 'Second', value: second }),
-      );
-    }
-    const { form, rerender } = render(Group, { second: 'b' });
+    const { form, rerender } = render(EditableRadioGroup, { second: 'b' });
     const radio = form.querySelector<HTMLInputElement>('input[value="b"]')!;
     expect(form.checkValidity()).toBe(false);
     await userEvent.click(radio);

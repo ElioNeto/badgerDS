@@ -64,7 +64,8 @@ function fixtureType(spec: AngularFormSpec, contract: ComponentContract, mode: A
     }
   }
   // One selector per compiled fixture: Angular derives the component id from the selector and the template.
-  Component({ selector: `bds-test-form-${(fixtures += 1)}`, imports: [mode === 'reactive' ? ReactiveFormsModule : FormsModule, ...spec.imports], template })(FormFixture);
+  fixtures += 1;
+  Component({ selector: `bds-test-form-${fixtures}`, imports: [mode === 'reactive' ? ReactiveFormsModule : FormsModule, ...spec.imports], template })(FormFixture);
   return FormFixture;
 }
 

@@ -35,7 +35,7 @@ Component({
   template: `<bds-radio-group [label]="label" [value]="value" [disabled]="disabled">@for (o of options; track o.value) {<bds-radio [value]="o.value" [label]="o.label" [disabled]="!!o.disabled" />}</bds-radio-group>`,
 })(AngularGroup);
 
-function Pair({ options, value, ...props }: GroupStory) {
+function Pair({ options, value, ...props }: Readonly<GroupStory>) {
   return (
     <div style={{ display: 'flex', alignItems: 'start', gap: 'var(--space-5)' }}>
       <div style={group}>

@@ -24,7 +24,7 @@ export interface CheckboxProps {
 }
 
 /** A native checkbox with its label. Click (box or label) and Space toggle it (APG Checkbox pattern). */
-export function Checkbox({ label, checked, defaultChecked, indeterminate = false, disabled, required, name, onChanged, onBlur }: CheckboxProps) {
+export function Checkbox({ label, checked, defaultChecked, indeterminate = false, disabled, required, name, onChanged, onBlur }: Readonly<CheckboxProps>) {
   const input = useRef<HTMLInputElement>(null);
   // `indeterminate` is a DOM property with no attribute: set it when the prop changes (the user's toggle clears it).
   useLayoutEffect(() => {

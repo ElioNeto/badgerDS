@@ -24,7 +24,7 @@ export interface ButtonProps {
 }
 
 /** A native button inside `.bds-focus-room`. Click, Enter and Space activate it (APG Button pattern). */
-export function Button({ label, variant = 'primary', size = 'md', disabled = false, loading = false, type = 'button', onClick }: ButtonProps) {
+export function Button({ label, variant = 'primary', size = 'md', disabled = false, loading = false, type = 'button', onClick }: Readonly<ButtonProps>) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const roomRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {

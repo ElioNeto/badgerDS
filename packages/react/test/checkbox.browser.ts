@@ -36,7 +36,10 @@ function around(element: Element) {
   after.textContent = 'After';
   element.before(before);
   element.after(after);
-  cleanups.push(() => (before.remove(), after.remove()));
+  cleanups.push(() => {
+    before.remove();
+    after.remove();
+  });
   return { before, after };
 }
 
@@ -113,7 +116,9 @@ describe('checkbox accessibility', () => {
 
   it('shows the check glyph when checked and the indeterminate glyph when mixed, never both', async () => {
     const visibleGlyphs = (label: Element) =>
-      [...label.querySelectorAll('svg')].filter((svg) => getComputedStyle(svg).visibility === 'visible').map((svg) => svg.closest('[data-glyph]')!.getAttribute('data-glyph'));
+      [...label.querySelectorAll('svg')]
+        .filter((svg) => getComputedStyle(svg).visibility === 'visible')
+        .map((svg) => svg.closest<HTMLElement>('[data-glyph]')!.dataset.glyph);
     expect(visibleGlyphs((await mountCheckbox({ label: 'A' })).label)).toEqual([]);
     expect(visibleGlyphs((await mountCheckbox({ label: 'B', checked: true })).label)).toEqual(['check']);
     expect(visibleGlyphs((await mountCheckbox({ label: 'C', checked: true, indeterminate: true })).label)).toEqual(['indeterminate']);

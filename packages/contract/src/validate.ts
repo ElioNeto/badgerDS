@@ -1,5 +1,5 @@
 // Structural checks of a component contract, run over every file in src/components/ by test/contract.test.ts.
-import type { ComponentContract, Scenario } from './types';
+import type { ComponentContract, Scenario, Step } from './types';
 
 function duplicates(names: string[]): string[] {
   return [...new Set(names.filter((name, i) => names.indexOf(name) !== i))];
@@ -34,15 +34,22 @@ export function validateContract(contract: ComponentContract): string[] {
   for (const state of states) {
     if (!all.some((s) => s.states.includes(state))) problems.push(`state "${state}" has no scenario`);
   }
-  const checkScenario = (scenario: Scenario, at: string, form: boolean) => {
+  const checkInputs = (scenario: Scenario, at: string) => {
     for (const state of scenario.states) if (!states.has(state)) problems.push(`${at}: unknown state "${state}"`);
     for (const prop of required) if (!(prop in scenario.props)) problems.push(`${at}: missing required prop "${prop}"`);
     for (const prop of Object.keys(scenario.props)) if (!props.has(prop)) problems.push(`${at}: unknown prop "${prop}"`);
-    scenario.steps.forEach((step, i) => {
-      if (!form && (step.kind === 'submit' || step.kind === 'reset')) problems.push(`${at}: step ${i} "${step.kind}" belongs to a form scenario`);
-      if ('target' in step && step.target !== undefined && !parts.has(step.target)) problems.push(`${at}: step ${i} targets unknown part "${step.target}"`);
-      if (step.kind === 'setProps') for (const prop of Object.keys(step.props)) if (!props.has(prop)) problems.push(`${at}: step ${i} sets unknown prop "${prop}"`);
-    });
+  };
+  const checkStep = (step: Step, at: string, form: boolean) => {
+    if (!form && (step.kind === 'submit' || step.kind === 'reset')) problems.push(`${at} "${step.kind}" belongs to a form scenario`);
+    if ('target' in step && step.target !== undefined && !parts.has(step.target)) problems.push(`${at} targets unknown part "${step.target}"`);
+    if (step.kind !== 'setProps') return;
+    for (const prop of Object.keys(step.props)) {
+      if (!props.has(prop)) problems.push(`${at} sets unknown prop "${prop}"`);
+    }
+  };
+  const checkScenario = (scenario: Scenario, at: string, form: boolean) => {
+    checkInputs(scenario, at);
+    scenario.steps.forEach((step, i) => checkStep(step, `${at}: step ${i}`, form));
     for (const part of Object.keys(scenario.expect.aria ?? {})) if (!parts.has(part)) problems.push(`${at}: expects unknown part "${part}"`);
     for (const event of scenario.expect.events ?? []) if (!events.has(event.name)) problems.push(`${at}: expects unknown event "${event.name}"`);
     if (!form && scenario.expect.form) problems.push(`${at}: expects "form" outside a form scenario`);

@@ -21,7 +21,7 @@ export interface SwitchProps {
 }
 
 /** A native checkbox with role="switch" and its label. Click (track or label) and Space toggle it (APG Switch pattern). */
-export function Switch({ label, checked, defaultChecked, disabled, required, name, onChanged, onBlur }: SwitchProps) {
+export function Switch({ label, checked, defaultChecked, disabled, required, name, onChanged, onBlur }: Readonly<SwitchProps>) {
   return (
     <label className="bds-switch">
       <span className="bds-focus-room bds-switch__box">

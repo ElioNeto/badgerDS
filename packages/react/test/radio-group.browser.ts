@@ -41,7 +41,10 @@ function around(element: Element) {
   after.textContent = 'After';
   element.before(before);
   element.after(after);
-  cleanups.push(() => (before.remove(), after.remove()));
+  cleanups.push(() => {
+    before.remove();
+    after.remove();
+  });
   return { before, after };
 }
 

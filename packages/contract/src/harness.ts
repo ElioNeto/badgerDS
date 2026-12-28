@@ -28,31 +28,42 @@ function assertJson(value: unknown, path: string): asserts value is JsonValue {
   throw new TypeError(`${path} is not JSON: ${typeof value === 'object' ? 'not a plain object' : typeof value}`);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function assertAria(aria: unknown): void {
+  if (!isRecord(aria)) throw new TypeError('observation.aria must be an object');
+  for (const [part, attrs] of Object.entries(aria)) {
+    if (!isRecord(attrs)) throw new TypeError(`observation.aria.${part} must be an object`);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value !== null && typeof value !== 'string') throw new TypeError(`observation.aria.${part}.${name} must be a string or null`);
+    }
+  }
+}
+
+function assertForm(form: unknown): void {
+  if (!isRecord(form)) throw new TypeError('observation.form must be an object');
+  if (typeof form.touched !== 'boolean') throw new TypeError('observation.form.touched must be a boolean');
+  if (typeof form.valid !== 'boolean') throw new TypeError('observation.form.valid must be a boolean');
+  const entries = form.submitted;
+  if (entries === null) return;
+  const isPair = (entry: unknown) => Array.isArray(entry) && entry.length === 2 && entry.every((item) => typeof item === 'string');
+  if (!Array.isArray(entries) || !entries.every(isPair)) throw new TypeError('observation.form.submitted must be null or a list of [name, value] strings');
+}
+
 /** Validates the shape of an observation and returns a deep copy, so the adapter cannot change it later. */
 function snapshot(observation: Observation): Observation {
   assertJson(observation, 'observation');
   const { focus, aria, events } = observation as Partial<Observation>;
   if (!('value' in observation)) throw new TypeError('observation.value is missing');
   if (focus !== null && typeof focus !== 'string') throw new TypeError('observation.focus must be a part name or null');
-  if (typeof aria !== 'object' || aria === null || Array.isArray(aria)) throw new TypeError('observation.aria must be an object');
-  for (const [part, attrs] of Object.entries(aria)) {
-    if (typeof attrs !== 'object' || attrs === null || Array.isArray(attrs)) throw new TypeError(`observation.aria.${part} must be an object`);
-    for (const [name, v] of Object.entries(attrs)) if (v !== null && typeof v !== 'string') throw new TypeError(`observation.aria.${part}.${name} must be a string or null`);
-  }
+  assertAria(aria);
   if (!Array.isArray(events)) throw new TypeError('observation.events must be an array');
   events.forEach((e, i) => {
     if (typeof e?.name !== 'string' || !('detail' in e)) throw new TypeError(`observation.events[${i}] must be { name, detail }`);
   });
-  if ('form' in observation) {
-    const { form } = observation;
-    if (typeof form !== 'object' || form === null || Array.isArray(form)) throw new TypeError('observation.form must be an object');
-    if (typeof form.touched !== 'boolean') throw new TypeError('observation.form.touched must be a boolean');
-    if (typeof form.valid !== 'boolean') throw new TypeError('observation.form.valid must be a boolean');
-    const entries = form.submitted;
-    if (entries !== null && !(Array.isArray(entries) && entries.every((e) => Array.isArray(e) && e.length === 2 && e.every((v) => typeof v === 'string')))) {
-      throw new TypeError('observation.form.submitted must be null or a list of [name, value] strings');
-    }
-  }
+  if ('form' in observation) assertForm(observation.form);
   return JSON.parse(JSON.stringify(observation)) as Observation;
 }
 

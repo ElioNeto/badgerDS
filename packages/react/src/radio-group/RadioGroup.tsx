@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, type FocusEvent, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, type FocusEvent, type ReactNode } from 'react';
 import './radio-group.css';
 
 interface Group {
@@ -37,9 +37,9 @@ export interface RadioGroupProps {
  * A native fieldset with role="radiogroup", named by its legend. Its radios share one native name, so the browser gives
  * the APG Radio Group keyboard: Tab enters on the checked radio, the arrows move focus and selection, Space selects.
  */
-export function RadioGroup({ label, value, defaultValue, name, disabled, required, onChanged, onBlur, children }: RadioGroupProps) {
+export function RadioGroup({ label, value, defaultValue, name, disabled, required, onChanged, onBlur, children }: Readonly<RadioGroupProps>) {
   const generated = useId();
-  const group: Group = { name: name || generated, value, defaultValue, required, onChanged };
+  const group = useMemo<Group>(() => ({ name: name || generated, value, defaultValue, required, onChanged }), [name, generated, value, defaultValue, required, onChanged]);
   return (
     <fieldset
       className="bds-radio-group"
@@ -66,7 +66,7 @@ export interface RadioProps {
 }
 
 /** One native radio of a `RadioGroup`, with its label. */
-export function Radio({ value, label, disabled }: RadioProps) {
+export function Radio({ value, label, disabled }: Readonly<RadioProps>) {
   const group = useContext(GroupContext);
   if (!group) throw new Error('Radio must be inside a RadioGroup');
   const controlled = group.value !== undefined;

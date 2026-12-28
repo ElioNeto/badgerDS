@@ -104,8 +104,8 @@ export function formEntries(form: HTMLFormElement): [string, string][] {
  */
 export function focusRing(control: Element): { drawn: boolean; inset: boolean; inRoom: boolean } {
   const style = getComputedStyle(control);
-  const width = parseFloat(style.outlineWidth) || 0;
-  const offset = parseFloat(style.outlineOffset) || 0;
+  const width = Number.parseFloat(style.outlineWidth) || 0;
+  const offset = Number.parseFloat(style.outlineOffset) || 0;
   const drawn = style.outlineStyle !== 'none' && width > 0;
   const room = control.closest('.bds-focus-room');
   if (!room) return { drawn, inset: offset < 0, inRoom: false };

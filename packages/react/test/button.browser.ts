@@ -51,11 +51,14 @@ function around(element: Element) {
   after.textContent = 'After';
   element.before(before);
   element.after(after);
-  cleanups.push(() => (before.remove(), after.remove()));
+  cleanups.push(() => {
+    before.remove();
+    after.remove();
+  });
   return { before, after };
 }
 
-const tokenPx = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+const tokenPx = (name: string) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 
 describe('button contract scenarios', () => {
   for (const scenario of contract.scenarios) {
@@ -147,7 +150,7 @@ describe('button accessibility', () => {
       const { button } = await mountButton({ label: 'Save', variant });
       const style = getComputedStyle(button);
       expect(style.borderTopStyle).toBe('solid');
-      expect(parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
+      expect(Number.parseFloat(style.borderTopWidth)).toBeGreaterThan(0);
       expect(style.borderTopColor).not.toBe(getComputedStyle(document.body).backgroundColor);
     }
   });
