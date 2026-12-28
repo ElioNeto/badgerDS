@@ -1,0 +1,5 @@
+.bds-skeleton__shape { display: block; inline-size: var(--space-8); block-size: var(--space-3); background: var(--color-surface-highest); animation: bds-skeleton-pulse calc(var(--bds-motion-duration) * 10) var(--bds-motion-easing) infinite alternate; }
+.bds-skeleton__shape[data-shape="rectangle"] { inline-size: calc(var(--space-8) * 2); block-size: var(--space-7); }
+.bds-skeleton__shape[data-shape="circle"] { inline-size: var(--space-7); block-size: var(--space-7); border-radius: 50%; }
+@keyframes bds-skeleton-pulse { from { opacity: 0.55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bds-skeleton__shape { animation: none; } }

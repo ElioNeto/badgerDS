@@ -13,6 +13,17 @@ The icon (`src/components/icon.contract.ts`) is the reference; copy its layout.
 5. **Stories.** Add `packages/stories/src/<name>.stories.tsx` with one story per contract state, the React component next to the Angular one through `AngularComponent` (`src/angular.tsx`). `corepack pnpm run stories:build` builds the packages and the static Storybook.
 6. **Visual snapshot.** Add `visual/tests/<name>.visual.ts` in both packages (mounted through the adapter). With Docker running, `corepack pnpm --dir packages/react run visual:update` writes the Linux baseline in the pinned image and `visual` compares against it; the same for Angular. Commit the PNGs under `visual/__screenshots__/`.
 
+## Timed notifications
+
+ToastRegion is persistent by default. If the consumer enables `autoDismiss`, the
+`--toast-min-duration` token sets a minimum of five seconds; longer durations are
+allowed and `durationMs: null` makes an individual toast persistent. Focus or
+pointer hover pauses dismissal, and leaving restarts the full interval. The
+consumer owns the toast list and handles the dismissal event. The live region
+must remain mounted while notifications are added. Applications must provide a
+persistent alternative for information or actions that need more time; the
+timeout alone does not establish WCAG 2.2.1 conformance.
+
 ## Form controls
 
 A component that holds a form value follows the steps above and adds the form scenarios below. The checkbox is the reference (`checkbox.contract.ts`, `Checkbox.tsx`, `checkbox.component.ts`). The switch also represents a boolean. The radio group represents the selected option’s string value, or `null` when no option is selected.
