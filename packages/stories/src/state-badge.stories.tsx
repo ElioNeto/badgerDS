@@ -3,24 +3,26 @@ import { BdsStateBadge } from '@teamcode/badgerds-angular';
 import { StateBadge, type AgentState, type StateBadgeProps } from '@teamcode/badgerds-react';
 import { AngularComponent } from './angular';
 
-// State badge: one story per state of the contract (the six agent states), React and Angular side by side. The labels
-// are neutral story data; the badge itself has no built-in text.
+// State badge: one story per state of the contract (the six agent states), React and Angular side by side, each badge
+// under its own legend. The labels are neutral story data: the badge has no built-in text, and giving each state a
+// visible, non-empty label distinct from the other states is the consumer's obligation (contract, prop `label`).
 const meta: Meta = { title: 'Components/State badge' };
 export default meta;
 
 const caption = { fontFamily: 'var(--font-family-code)', color: 'var(--color-text-secondary)' } as const;
+const group = { display: 'grid', justifyItems: 'start', gap: 'var(--space-2)' } as const;
 
 function Pair(props: StateBadgeProps) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto auto', gap: 'var(--space-3) var(--space-5)', alignItems: 'center' }}>
-      <span style={caption}>React</span>
-      <span>
+    <div style={{ display: 'flex', alignItems: 'start', gap: 'var(--space-5)' }}>
+      <div style={group}>
+        <span style={caption}>React</span>
         <StateBadge {...props} />
-      </span>
-      <span style={caption}>Angular</span>
-      <span>
+      </div>
+      <div style={group}>
+        <span style={caption}>Angular</span>
         <AngularComponent component={BdsStateBadge} inputs={{ ...props }} />
-      </span>
+      </div>
     </div>
   );
 }
