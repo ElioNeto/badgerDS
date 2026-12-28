@@ -1,5 +1,5 @@
-// Pixel helpers shared by the component suites (Vitest browser mode): the silhouette of a rendered glyph as a binary
-// mask, the overlap of two masks (IoU) and the decoding of a screenshot into pixels. Only tests import this module.
+// Pixel helpers shared by the component suites (Vitest browser mode): the silhouette (outer shape) of a rendered glyph
+// as a binary mask, the overlap of two masks (IoU) and the decoding of a screenshot into pixels. Only tests import this module.
 
 /** A square binary mask, row by row: 1 inside the shape, 0 outside. */
 export interface Mask {
@@ -20,10 +20,10 @@ async function pixelsOf(src: string, width: number, height: number): Promise<Ima
 }
 
 /**
- * The silhouette of a rendered inline SVG glyph at `size` x `size` pixels: the glyph is redrawn from the rendered
- * element (its paths, viewBox and computed stroke width, caps and joins), every pixel with alpha >= 50% is ink, and
- * every region the ink encloses (not reachable from the border through non-ink, 4-connected) is filled. So the mask
- * is the outer shape of the glyph: a closed outline counts as a solid shape, an open stroke only as itself.
+ * The silhouette of a rendered inline SVG glyph, rasterized at `size` x `size` pixels: the glyph is redrawn from the
+ * rendered element (its paths, viewBox and computed stroke width, caps and joins) and every pixel with alpha >= 50% is
+ * ink; the silhouette is `outerShape` of that ink. The glyphs are stroke-only (icon.css sets `fill: none` and the
+ * paths carry no fill), so the redraw forces `fill: none` too; a filled glyph would need its computed fill copied.
  */
 export async function silhouette(svg: SVGSVGElement, size: number): Promise<Mask> {
   const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -40,36 +40,69 @@ export async function silhouette(svg: SVGSVGElement, size: number): Promise<Mask
   const { data } = await pixelsOf(source, size, size);
   const ink = new Uint8Array(size * size);
   for (let i = 0; i < ink.length; i += 1) ink[i] = data[i * 4 + 3]! >= 128 ? 1 : 0;
-  return { size, bits: fillEnclosed(ink, size) };
+  return outerShape(ink, size);
 }
 
-/** Fills every non-ink region not connected to the border (4-connectivity). */
-export function fillEnclosed(ink: Uint8Array, size: number): Uint8Array {
-  const outside = new Uint8Array(size * size);
-  const stack: number[] = [];
-  const push = (x: number, y: number) => {
-    if (x < 0 || y < 0 || x >= size || y >= size) return;
-    const i = y * size + x;
-    if (ink[i] || outside[i]) return;
-    outside[i] = 1;
-    stack.push(i);
+/**
+ * The outer shape of an ink mask (`size` x `size`, row by row), compared by `iou`: the CONVEX HULL of the ink, so an
+ * open stroke (an arc, a check, an arrow) counts by the area it spans and not only by its thin line, then moved so its
+ * centroid is at the center of a mask twice as large (no pixel is lost), so the comparison is about shape, not
+ * position: the same glyph shifted is the same silhouette. No parameter: no radius or tolerance to choose.
+ */
+export function outerShape(ink: Uint8Array, size: number): Mask {
+  return centered({ size, bits: convexHull(ink, size) });
+}
+
+type Point = [number, number];
+const cross = (o: Point, a: Point, b: Point) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+/** The pixels whose center lies inside or on the convex hull of the ink pixels (each pixel taken as its square). */
+export function convexHull(ink: Uint8Array, size: number): Uint8Array {
+  const points: Point[] = [];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) if (ink[y * size + x]) points.push([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]);
+  }
+  const out = new Uint8Array(size * size);
+  if (points.length === 0) return out;
+  // Andrew's monotone chain, counter-clockwise (in a y-down grid the sign only flips; the inside test below follows it).
+  const sorted = [...new Map(points.map((p) => [`${p[0]},${p[1]}`, p])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const chain = (list: Point[]) => {
+    const half: Point[] = [];
+    for (const p of list) {
+      while (half.length >= 2 && cross(half[half.length - 2]!, half[half.length - 1]!, p) <= 0) half.pop();
+      half.push(p);
+    }
+    half.pop();
+    return half;
   };
-  for (let k = 0; k < size; k += 1) {
-    push(k, 0);
-    push(k, size - 1);
-    push(0, k);
-    push(size - 1, k);
+  const hull = [...chain(sorted), ...chain([...sorted].reverse())];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const center: Point = [x + 0.5, y + 0.5];
+      out[y * size + x] = hull.every((p, i) => cross(p, hull[(i + 1) % hull.length]!, center) >= 0) ? 1 : 0;
+    }
   }
-  while (stack.length > 0) {
-    const i = stack.pop()!;
-    const x = i % size;
-    const y = (i - x) / size;
-    push(x + 1, y);
-    push(x - 1, y);
-    push(x, y + 1);
-    push(x, y - 1);
+  return out;
+}
+
+/** The mask moved (by whole pixels) so its centroid is at the center of a mask twice its size. */
+export function centered(mask: Mask): Mask {
+  const { size, bits } = mask;
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (let i = 0; i < bits.length; i += 1) {
+    if (!bits[i]) continue;
+    sx += i % size;
+    sy += Math.floor(i / size);
+    n += 1;
   }
-  return outside.map((o) => (o ? 0 : 1));
+  const out = new Uint8Array(4 * size * size);
+  if (n === 0) return { size: 2 * size, bits: out };
+  const dx = size - Math.round(sx / n + 0.5);
+  const dy = size - Math.round(sy / n + 0.5);
+  for (let i = 0; i < bits.length; i += 1) if (bits[i]) out[(Math.floor(i / size) + dy) * 2 * size + (i % size) + dx] = 1;
+  return { size: 2 * size, bits: out };
 }
 
 /** Intersection over union of two masks of the same size (1 for identical non-empty masks, 0 for disjoint ones). */
