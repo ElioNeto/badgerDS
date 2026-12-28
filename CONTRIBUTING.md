@@ -58,6 +58,8 @@ relative paths.
 
 - Design: [docs/superpowers/specs/2026-12-26-badgerds-design.md](docs/superpowers/specs/2026-12-26-badgerds-design.md)
 - Architecture decision records: [docs/adr/](docs/adr/)
+- Component rule: every component change updates both implementations (React and Angular) in the
+  same pull request, with tests in both. See [ADR 0004](docs/adr/0004-approach-b-decision.md).
 
 Decisions are recorded as ADRs. Changes to tokens carry the contrast test result.
 
