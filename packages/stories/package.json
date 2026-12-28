@@ -1,0 +1,22 @@
+{
+  "name": "@teamcode/badgerds-stories",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Storybook of badgerDS. Private build artifact; publishing is a later phase.",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "stories:build": "corepack pnpm --filter @teamcode/badgerds-tokens run build && storybook build --config-dir .storybook --output-dir ../../dist/storybook --quiet"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "11.1.0",
+    "@teamcode/badgerds-tokens": "workspace:*",
+    "@types/react": "19.3.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "storybook": "11.1.0",
+    "typescript": "6.0.3",
+    "vite": "7.3.8"
+  }
+}
