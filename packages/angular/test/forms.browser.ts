@@ -8,7 +8,7 @@ import '../src/base.css';
 import { FormControl, FormGroup } from '@angular/forms';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkboxFormAdapter } from './adapter';
+import { checkboxFormAdapter, switchFormAdapter } from './adapter';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -22,9 +22,9 @@ async function mount<A extends { mount(props: never): Promise<{ unmount(): unkno
   return adapter;
 }
 
-describe('checkbox in Angular forms', () => {
+for (const [name, formAdapter] of [['checkbox', checkboxFormAdapter], ['switch', switchFormAdapter]] as const) describe(`${name} in Angular forms`, () => {
   it('reactive: the user makes the control dirty and touched, reset() restores the value and clears both', async () => {
-    const adapter = await mount(checkboxFormAdapter('reactive'), { label: 'Option', name: 'option', checked: false });
+    const adapter = await mount(formAdapter('reactive'), { label: 'Option', name: 'option', checked: false });
     const group = adapter.ref!.instance.group!;
     const input = adapter.locate('root') as HTMLInputElement;
     await userEvent.click(input);
@@ -36,7 +36,7 @@ describe('checkbox in Angular forms', () => {
   });
 
   it('reactive: a disabled control is left out of the form value and disables the native box', async () => {
-    const adapter = await mount(checkboxFormAdapter('reactive'), { label: 'Option', name: 'option', checked: true });
+    const adapter = await mount(formAdapter('reactive'), { label: 'Option', name: 'option', checked: true });
     // A second, enabled control: a group whose controls are all disabled is itself disabled and reports them all.
     const group = adapter.ref!.instance.group! as unknown as FormGroup<Record<string, FormControl<unknown>>>;
     group.addControl('other', new FormControl('x'));
@@ -50,7 +50,7 @@ describe('checkbox in Angular forms', () => {
   });
 
   it('reactive: a value written by the form shows in the box, emits no changed and leaves the control pristine', async () => {
-    const adapter = await mount(checkboxFormAdapter('reactive'), { label: 'Option', name: 'option', checked: false });
+    const adapter = await mount(formAdapter('reactive'), { label: 'Option', name: 'option', checked: false });
     adapter.control.setValue(true);
     await adapter.act({ kind: 'setProps', props: {} });
     expect((adapter.locate('root') as HTMLInputElement).checked).toBe(true);
@@ -60,7 +60,7 @@ describe('checkbox in Angular forms', () => {
 
   it('required is a required error of the control while unchecked', async () => {
     for (const mode of ['reactive', 'template'] as const) {
-      const adapter = await mount(checkboxFormAdapter(mode), { label: 'Option', name: 'option', checked: false, required: true });
+      const adapter = await mount(formAdapter(mode), { label: 'Option', name: 'option', checked: false, required: true });
       expect(adapter.control.errors).toEqual({ required: true });
       await userEvent.click(adapter.locate('root')!);
       await adapter.act({ kind: 'setProps', props: {} });
@@ -72,7 +72,7 @@ describe('checkbox in Angular forms', () => {
   });
 
   it('template-driven: ngModel follows the user, and resetForm restores the value and clears touched and dirty', async () => {
-    const adapter = await mount(checkboxFormAdapter('template'), { label: 'Option', name: 'option', checked: true });
+    const adapter = await mount(formAdapter('template'), { label: 'Option', name: 'option', checked: true });
     const input = adapter.locate('root') as HTMLInputElement;
     await userEvent.click(input);
     input.blur();

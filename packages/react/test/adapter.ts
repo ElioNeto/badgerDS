@@ -5,11 +5,12 @@ import { contract as buttonContract } from '@teamcode/badgerds-contract/componen
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
+import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { Button, Checkbox, ICON_GLYPHS, Icon, StateBadge, type ButtonProps, type CheckboxProps, type IconProps, type StateBadgeProps } from '../src/index';
+import { Button, Checkbox, ICON_GLYPHS, Icon, StateBadge, Switch, type ButtonProps, type CheckboxProps, type IconProps, type StateBadgeProps, type SwitchProps } from '../src/index';
 import { ReactFormAdapter, type ReactFormMode } from './forms';
 
 type Props = Record<string, unknown>;
@@ -151,6 +152,17 @@ export const checkboxAdapter = () =>
   new ReactAdapter<CheckboxProps>(Checkbox, checkboxContract, { parts: checkboxParts, value: checkboxValue, model: { prop: 'checked', event: 'changed' } });
 export const checkboxFormAdapter = (mode: ReactFormMode) =>
   new ReactFormAdapter<CheckboxProps>(Checkbox, checkboxContract, { parts: checkboxParts, value: checkboxValue, model: { prop: 'checked', defaultProp: 'defaultChecked', event: 'changed' } }, mode);
+
+/** Parts of the switch, the same selectors in both packages. */
+export const switchParts = { root: 'input.bds-switch__input', label: '.bds-switch__label' };
+
+/** The value of the switch: the native checked state of its input. */
+export const switchValue = (locate: PartLocator): JsonValue => (locate('root') as HTMLInputElement | null)?.checked ?? null;
+
+export const switchAdapter = () =>
+  new ReactAdapter<SwitchProps>(Switch, switchContract, { parts: switchParts, value: switchValue, model: { prop: 'checked', event: 'changed' } });
+export const switchFormAdapter = (mode: ReactFormMode) =>
+  new ReactFormAdapter<SwitchProps>(Switch, switchContract, { parts: switchParts, value: switchValue, model: { prop: 'checked', defaultProp: 'defaultChecked', event: 'changed' } }, mode);
 
 /** The form bindings a form control is tested in, in this package. */
 export const formModes = ['controlled', 'uncontrolled'] as const satisfies readonly ReactFormMode[];

@@ -9,8 +9,9 @@ import { contract as buttonContract } from '@teamcode/badgerds-contract/componen
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
+import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsButton, BdsCheckbox, BdsIcon, BdsStateBadge, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { BdsButton, BdsCheckbox, BdsIcon, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
 import { AngularFormAdapter, type AngularFormMode } from './forms';
 
 export interface AngularAdapterOptions {
@@ -133,6 +134,20 @@ export const checkboxFormAdapter = (mode: AngularFormMode) =>
   new AngularFormAdapter(
     checkboxContract,
     { parts: checkboxParts, value: checkboxValue, form: { selector: 'bds-checkbox', imports: [BdsCheckbox], inputs: ['label', 'name', 'required', 'indeterminate'], model: 'checked' } },
+    mode,
+  );
+
+/** Parts of the switch, the same selectors in both packages. */
+export const switchParts = { root: 'input.bds-switch__input', label: '.bds-switch__label' };
+
+/** The value of the switch: the native checked state of its input. */
+export const switchValue = (locate: PartLocator): JsonValue => (locate('root') as HTMLInputElement | null)?.checked ?? null;
+
+export const switchAdapter = () => new AngularAdapter(BdsSwitch, switchContract, { parts: switchParts, value: switchValue });
+export const switchFormAdapter = (mode: AngularFormMode) =>
+  new AngularFormAdapter(
+    switchContract,
+    { parts: switchParts, value: switchValue, form: { selector: 'bds-switch', imports: [BdsSwitch], inputs: ['label', 'name', 'required'], model: 'checked' } },
     mode,
   );
 

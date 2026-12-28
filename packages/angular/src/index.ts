@@ -3,3 +3,4 @@ export * from './button/index';
 export * from './checkbox/index';
 export * from './icon/index';
 export * from './state-badge/index';
+export * from './switch/index';

@@ -1,0 +1,93 @@
+/*
+ * Switch: a native checkbox with role="switch" (appearance: none) drawn as a track from the tokens, with a thumb stacked
+ * over it at the start (off) or the end (on, native :checked). It sits inside a <label> that holds its text, so the
+ * whole label is the target (never below 24px), and the track is in .bds-focus-room. This file is identical in
+ * packages/react and packages/angular; the parity suite in packages/contract fails if the two copies differ.
+ */
+.bds-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--space-5);
+  padding-inline-end: var(--space-1);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.bds-focus-room.bds-switch__box {
+  display: inline-grid;
+  align-items: center;
+}
+
+.bds-switch__box > * {
+  grid-area: 1 / 1;
+}
+
+.bds-switch__input {
+  appearance: none;
+  inline-size: var(--space-6);
+  block-size: var(--space-4);
+  margin: 0;
+  border-radius: var(--space-4);
+  background-color: var(--color-surface-base);
+  cursor: inherit;
+}
+
+.bds-switch__input:checked {
+  background-color: var(--color-accent-default);
+  border-color: var(--color-accent-default);
+}
+
+.bds-switch__thumb {
+  justify-self: start;
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  margin-inline: calc(var(--stroke-1) * 2);
+  border-radius: var(--space-3);
+  background-color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.bds-switch__input:checked ~ .bds-switch__thumb {
+  justify-self: end;
+  background-color: var(--color-text-on-accent);
+}
+
+.bds-switch:has(.bds-switch__input:disabled) {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.bds-switch__input:disabled {
+  background-color: var(--color-surface-raised);
+  border-color: var(--color-border-divider);
+}
+
+.bds-switch__input:disabled:checked {
+  background-color: var(--color-surface-highest);
+}
+
+.bds-switch__input:disabled ~ .bds-switch__thumb {
+  background-color: var(--color-border-divider);
+}
+
+@media (forced-colors: active) {
+  /* The thumb is a fill, which forced colors would drop: paint it with a system color so its position stays visible. */
+  .bds-switch__thumb,
+  .bds-switch__input:checked ~ .bds-switch__thumb {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
+  .bds-switch__input:disabled {
+    border-color: GrayText;
+  }
+
+  .bds-switch:has(.bds-switch__input:disabled) {
+    color: GrayText;
+  }
+
+  .bds-switch__input:disabled ~ .bds-switch__thumb {
+    background-color: GrayText;
+  }
+}

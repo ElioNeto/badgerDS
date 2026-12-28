@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Checkbox } from '../src/index';
+import { Checkbox, Switch } from '../src/index';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -28,10 +28,10 @@ function render<P extends object>(component: ComponentType<P>, props: P) {
   };
 }
 
-describe('checkbox in React forms', () => {
+for (const [name, Control] of [['checkbox', Checkbox], ['switch', Switch]] as const) describe(`${name} in React forms`, () => {
   it('controlled: the owner holds the value; a toggle the owner does not accept is undone', async () => {
     const onChanged = vi.fn();
-    const { form, rerender } = render(Checkbox, { label: 'Option', checked: false, onChanged });
+    const { form, rerender } = render(Control, { label: 'Option', checked: false, onChanged });
     const input = form.querySelector('input')!;
     await userEvent.click(input);
     expect(onChanged).toHaveBeenCalledWith(true);
@@ -41,7 +41,7 @@ describe('checkbox in React forms', () => {
   });
 
   it('uncontrolled: defaultChecked is the initial value, the DOM keeps the toggles and the form reset restores it', async () => {
-    const { form } = render(Checkbox, { label: 'Option', defaultChecked: true, name: 'option' });
+    const { form } = render(Control, { label: 'Option', defaultChecked: true, name: 'option' });
     const input = form.querySelector('input')!;
     await userEvent.click(input);
     expect(input.checked).toBe(false);
@@ -51,7 +51,7 @@ describe('checkbox in React forms', () => {
   });
 
   it('required is native constraint validation: valueMissing until checked', async () => {
-    const { form } = render(Checkbox, { label: 'Option', required: true });
+    const { form } = render(Control, { label: 'Option', required: true });
     const input = form.querySelector('input')!;
     expect(input.validity.valueMissing).toBe(true);
     await userEvent.click(input);
@@ -60,7 +60,7 @@ describe('checkbox in React forms', () => {
 
   it('calls onBlur when focus leaves the box, which a form library reads as touched', async () => {
     const onBlur = vi.fn();
-    const { form } = render(Checkbox, { label: 'Option', onBlur });
+    const { form } = render(Control, { label: 'Option', onBlur });
     form.querySelector('input')!.focus();
     form.querySelector('input')!.blur();
     expect(onBlur).toHaveBeenCalledTimes(1);
