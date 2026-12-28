@@ -51,14 +51,20 @@ describe('check-licenses', () => {
     expect(isAllowed('MIT WITH Classpath-exception-2.0', allowed, [])).toBe(false);
   });
 
-  it('keeps CC-BY-4.0 disallowed globally in the committed allowlist, with the exception only for caniuse-lite', async () => {
+  it('keeps CC-BY-4.0 disallowed globally in the committed allowlist, with the exceptions only for caniuse-lite, axe-core and the font packages', async () => {
     const { readFileSync } = await import('node:fs');
     const list = JSON.parse(readFileSync(new URL('../.license-allowlist.json', import.meta.url), 'utf8'));
     expect(list.allowed).not.toContain('CC-BY-4.0');
     expect(list.exceptions).toEqual([]);
     expect(list.packageExceptions).toEqual([
       expect.objectContaining({ name: 'caniuse-lite', license: 'CC-BY-4.0', review: 'reavaliar no release' }),
+      expect.objectContaining({ name: 'axe-core', license: 'MPL-2.0', review: 'reavaliar no release' }),
+      expect.objectContaining({ name: '@fontsource/inter', license: 'OFL-1.1', review: 'reavaliar no release' }),
+      expect.objectContaining({ name: '@fontsource/jetbrains-mono', license: 'OFL-1.1', review: 'reavaliar no release' }),
     ]);
-    expect(list.packageExceptions[0].reason).toBeTruthy();
+    for (const exception of list.packageExceptions) expect(exception.reason).toBeTruthy();
+    // the exceptions name one license each: the licenses stay disallowed globally
+    expect(list.allowed).not.toContain('MPL-2.0');
+    expect(list.allowed).not.toContain('OFL-1.1');
   });
 });

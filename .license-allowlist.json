@@ -18,6 +18,24 @@
       "license": "CC-BY-4.0",
       "reason": "browserslist data used only at build time by the Angular consumer and the root workspace via ng-packagr; never part of a published package",
       "review": "reavaliar no release"
+    },
+    {
+      "name": "axe-core",
+      "license": "MPL-2.0",
+      "reason": "accessibility test engine, dev/test-only; never bundled into or published with any package",
+      "review": "reavaliar no release"
+    },
+    {
+      "name": "@fontsource/inter",
+      "license": "OFL-1.1",
+      "reason": "Inter font files self-hosted by the base style, as the spec mandates; OFL-1.1 allows redistribution",
+      "review": "reavaliar no release"
+    },
+    {
+      "name": "@fontsource/jetbrains-mono",
+      "license": "OFL-1.1",
+      "reason": "JetBrains Mono font files self-hosted by the base style, as the spec mandates; OFL-1.1 allows redistribution",
+      "review": "reavaliar no release"
     }
   ]
 }
