@@ -22,7 +22,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:browser": "corepack pnpm run build && vitest run --config test/vitest.config.ts"
+    "test:browser": "corepack pnpm run build && vitest run --config test/vitest.config.ts",
+    "visual": "node ../contract/visual/run.mjs verify packages/angular",
+    "visual:update": "node ../contract/visual/run.mjs update packages/angular"
   },
   "peerDependencies": {
     "@angular/core": "^22.3.4"

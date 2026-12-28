@@ -15,5 +15,5 @@ spike/tauri-smoke/gen/
 site/node_modules/
 site/.vitepress/dist/
 site/.vitepress/cache/
-packages/contract/visual/.vitest/
-packages/contract/visual/.diff/
+packages/*/visual/.vitest/
+packages/*/visual/.diff/

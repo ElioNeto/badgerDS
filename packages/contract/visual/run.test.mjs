@@ -19,3 +19,19 @@ describe('visual runner', () => {
     expect(containerScript('verify')).toContain('badgerds-tokens run build');
   });
 });
+
+describe('visual runner for a component package', () => {
+  it('runs and updates the visual config of the given package, building it first', () => {
+    const verify = containerScript('verify', 'packages/react');
+    expect(verify).toContain('--dir packages/react run --if-present build');
+    expect(verify).toContain('--config packages/react/visual/vitest.config.ts');
+    expect(verify).not.toContain('--update');
+    expect(containerScript('update', 'packages/angular')).toContain('cp -R packages/angular/visual/__screenshots__/. /out/');
+    expect(containerScript('verify')).toContain('--config packages/contract/visual/vitest.config.ts');
+  });
+
+  it('accepts only a package directory with a visual config', () => {
+    expect(() => containerScript('verify', 'packages/../etc')).toThrow(/package/);
+    expect(() => containerScript('verify', 'packages/react; rm -rf /')).toThrow(/package/);
+  });
+});

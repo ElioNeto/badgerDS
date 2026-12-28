@@ -21,7 +21,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:browser": "vitest run --config test/vitest.config.ts"
+    "test:browser": "vitest run --config test/vitest.config.ts",
+    "visual": "node ../contract/visual/run.mjs verify packages/react",
+    "visual:update": "node ../contract/visual/run.mjs update packages/react"
   },
   "peerDependencies": {
     "react": "^19.3.1"
