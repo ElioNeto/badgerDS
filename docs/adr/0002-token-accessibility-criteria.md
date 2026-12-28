@@ -161,9 +161,9 @@ da primeira medida.
   do glifo continua passando. A conclusão de que o rótulo continua legível sob as simulações se apoia nessa medida.
 - **O que a prova cobre.** A prova cobre os glifos `state-*` do ícone, como renderizados no badge, e as cores
   `color.state.*` dos tokens. Ela **não** cobre os ids `agent-state.*.icon` dos tokens, que seguem placeholders
-  (`spinner`, `hourglass`, `octagon-x`, `gauge`, `check-circle`, `arrow-left-right`) e que o badge não lê. Três desenhos
-  diferem desses ids: denied é um círculo cortado (não um octógono), limit-reached é uma seta sob um teto (não um
-  medidor) e done é um check sem círculo. Alinhar nomes e desenhos entre o ícone e os tokens é item pendente do autor.
+  (`spinner`, `hourglass`, `octagon-x`, `gauge`, `check-circle`, `arrow-left-right`) e que o badge não lê. Quatro
+  desenhos diferem desses ids: denied é um círculo cortado (não um octógono), limit-reached é uma seta sob um teto (não
+  um medidor), done é um check sem círculo e, depois do redesenho, running é um triângulo de "play" (não um spinner). Alinhar nomes e desenhos entre o ícone e os tokens é item pendente do autor.
 - **Rótulos são obrigação do consumidor.** O rótulo é texto livre da prop `label`. Dar a cada estado um rótulo visível,
   não vazio e distinto dos demais (denied e limit-reached sobretudo) é obrigação do consumidor, registrada no contrato;
   o badge não tem como verificá-la. A afirmação de que denied e limit-reached nunca compartilham rótulo vale sob essa
