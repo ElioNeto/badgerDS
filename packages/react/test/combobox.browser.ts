@@ -20,7 +20,7 @@ function render(...fields: ComboboxProps[]) {
   const form = document.body.appendChild(document.createElement('form'));
   const root = createRoot(form);
   const update = (...next: ComboboxProps[]) => flushSync(() =>
-    root.render(next.map((field, index) => createElement(Combobox, { ...field, key: index }))));
+    root.render(next.map(field => createElement(Combobox, { ...field, key: field.label }))));
   update(...fields);
   onTestFinished(() => { root.unmount(); form.remove(); });
   return { form, update, input: form.querySelector<HTMLInputElement>('[role="combobox"]')! };

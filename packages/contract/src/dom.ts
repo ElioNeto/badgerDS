@@ -15,6 +15,25 @@ export const OUTSIDE_PARTS = '(outside parts)';
 const ariaOf = (element: Element) =>
   element.getAttributeNames().filter((name) => name === 'role' || name === 'tabindex' || name.startsWith('aria-'));
 
+function normalizeComboboxAria(contract: ComponentContract, locate: PartLocator, aria: Observation['aria']) {
+  const root = contract.name === 'combobox' ? locate('root') : null;
+  if (!root) return;
+  const popup = locate('listbox');
+  const controls = root.getAttribute('aria-controls');
+  if (controls != null) {
+    const target = root.ownerDocument.getElementById(controls);
+    if (!target || target !== popup || target.getAttribute('role') !== 'listbox') throw new Error(`combobox aria-controls does not reference its listbox: ${controls}`);
+    aria.root['aria-controls'] = '@listbox';
+  }
+  const active = root.getAttribute('aria-activedescendant');
+  if (active == null) return;
+  const target = root.ownerDocument.getElementById(active);
+  const options = Array.from(popup?.querySelectorAll('[role="option"]') ?? []);
+  if (!target || !options.includes(target)) throw new Error(`combobox aria-activedescendant does not reference an option in its listbox: ${active}`);
+  const part = contract.parts.find((name) => locate(name) === target);
+  aria.root['aria-activedescendant'] = part ? `@${part}` : `@option[${options.indexOf(target)}]`;
+}
+
 /**
  * The `aria` field of an observation. For each rendered part: every `role`, `tabindex` and `aria-*` attribute present,
  * plus the floor that `observedAria` lists (`null` when absent), so an attribute only one implementation adds still
@@ -30,25 +49,7 @@ export function readAria(contract: ComponentContract, locate: PartLocator, scope
     parts.add(element);
     aria[part] = Object.fromEntries([...new Set([...floor, ...ariaOf(element)])].sort().map((name) => [name, element.getAttribute(name)]));
   }
-  const root = contract.name === 'combobox' ? locate('root') : null;
-  if (root) {
-    const popup = locate('listbox');
-    // Compare what the generated ID actually identifies, even across independently mounted instances.
-    for (const attribute of ['aria-controls', 'aria-activedescendant']) {
-      const id = root.getAttribute(attribute);
-      if (id == null) continue;
-      const target = root.ownerDocument.getElementById(id);
-      if (attribute === 'aria-controls') {
-        if (!target || target !== popup || target.getAttribute('role') !== 'listbox') throw new Error(`combobox aria-controls does not reference its listbox: ${id}`);
-        aria.root[attribute] = '@listbox';
-      } else {
-        const options = Array.from(popup?.querySelectorAll('[role="option"]') ?? []);
-        if (!target || !options.includes(target)) throw new Error(`combobox aria-activedescendant does not reference an option in its listbox: ${id}`);
-        const part = contract.parts.find((name) => locate(name) === target);
-        aria.root[attribute] = part ? `@${part}` : `@option[${options.indexOf(target)}]`;
-      }
-    }
-  }
+  normalizeComboboxAria(contract, locate, aria);
   const outside: Record<string, string | null> = {};
   let n = 0;
   for (const element of scope?.querySelectorAll('*') ?? []) {

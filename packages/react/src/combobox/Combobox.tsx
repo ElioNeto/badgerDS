@@ -37,7 +37,7 @@ const initialPopup: Popup = { query: null, active: null };
 export function Combobox({
   label, options, noResultsText, filter = byLabel, placeholder, value, defaultValue = '',
   name, disabled, required, onChanged, onBlur,
-}: ComboboxProps) {
+}: Readonly<ComboboxProps>) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const submission = useRef<HTMLInputElement>(null);
@@ -136,7 +136,8 @@ export function Combobox({
           <li role="option" key={option.value} id={optionId(index)} data-value={option.value}
             className="bds-combobox__option" data-active={index === activeIndex || undefined}
             aria-selected={index === activeIndex} aria-disabled={option.disabled || undefined}
-            onMouseDown={event => event.preventDefault()} onClick={() => commit(option)}>
+            onMouseDown={event => event.preventDefault()} onClick={() => commit(option)}
+            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') commit(option); }}>
             {option.label}
           </li>
         ))}

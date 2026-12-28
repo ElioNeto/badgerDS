@@ -85,6 +85,6 @@ class NativeSelect extends Component<SelectProps> {
   }
 }
 
-export function Select(props: SelectProps) {
+export function Select(props: Readonly<SelectProps>) {
   return <NativeSelect {...props} />;
 }
