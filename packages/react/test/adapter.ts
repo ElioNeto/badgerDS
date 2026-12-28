@@ -4,13 +4,30 @@ import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Obser
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { Button, Checkbox, ICON_GLYPHS, Icon, StateBadge, Switch, type ButtonProps, type CheckboxProps, type IconProps, type StateBadgeProps, type SwitchProps } from '../src/index';
+import {
+  Button,
+  Checkbox,
+  ICON_GLYPHS,
+  Icon,
+  Radio,
+  RadioGroup,
+  StateBadge,
+  Switch,
+  type ButtonProps,
+  type CheckboxProps,
+  type IconProps,
+  type RadioGroupProps,
+  type RadioProps,
+  type StateBadgeProps,
+  type SwitchProps,
+} from '../src/index';
 import { ReactFormAdapter, type ReactFormMode } from './forms';
 
 type Props = Record<string, unknown>;
@@ -163,6 +180,29 @@ export const switchAdapter = () =>
   new ReactAdapter<SwitchProps>(Switch, switchContract, { parts: switchParts, value: switchValue, model: { prop: 'checked', event: 'changed' } });
 export const switchFormAdapter = (mode: ReactFormMode) =>
   new ReactFormAdapter<SwitchProps>(Switch, switchContract, { parts: switchParts, value: switchValue, model: { prop: 'checked', defaultProp: 'defaultChecked', event: 'changed' } }, mode);
+
+/** Parts of the radio group (three radios, values a, b and c), the same selectors in both packages. */
+export const radioGroupParts = {
+  root: 'fieldset.bds-radio-group',
+  label: '.bds-radio-group__label',
+  'radio-a': 'input.bds-radio__input[value="a"]',
+  'radio-b': 'input.bds-radio__input[value="b"]',
+  'radio-c': 'input.bds-radio__input[value="c"]',
+};
+
+/** The value of the radio group: the value of its checked radio, or null. */
+export const radioGroupValue = (locate: PartLocator): JsonValue => (locate('root')?.querySelector('input:checked') as HTMLInputElement | null)?.value ?? null;
+
+/** The group with its `Radio` children, as an application writes it: the contract's `options` prop are the children. */
+export type RadioGroupFixtureProps = RadioGroupProps & { options: RadioProps[] };
+export function RadioGroupFixture({ options, ...props }: RadioGroupFixtureProps) {
+  return createElement(RadioGroup, props, ...options.map((option) => createElement(Radio, { key: option.value, ...option })));
+}
+
+export const radioGroupAdapter = () =>
+  new ReactAdapter<RadioGroupFixtureProps>(RadioGroupFixture, radioGroupContract, { parts: radioGroupParts, value: radioGroupValue, model: { prop: 'value', event: 'changed' } });
+export const radioGroupFormAdapter = (mode: ReactFormMode) =>
+  new ReactFormAdapter<RadioGroupFixtureProps>(RadioGroupFixture, radioGroupContract, { parts: radioGroupParts, value: radioGroupValue, model: { prop: 'value', defaultProp: 'defaultValue', event: 'changed' } }, mode);
 
 /** The form bindings a form control is tested in, in this package. */
 export const formModes = ['controlled', 'uncontrolled'] as const satisfies readonly ReactFormMode[];

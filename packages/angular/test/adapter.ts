@@ -2,16 +2,17 @@
 // It is generic: a component is registered with its contract and a CSS selector per part, at the end of this file.
 // The components come from the built package (partial compilation, linked at run time by @angular/compiler).
 import '@angular/compiler';
-import { createComponent, reflectComponentType, type ApplicationRef, type ComponentRef, type Type } from '@angular/core';
+import { Component, EventEmitter, createComponent, reflectComponentType, type ApplicationRef, type ComponentRef, type Type } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsButton, BdsCheckbox, BdsIcon, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { BdsButton, BdsCheckbox, BdsIcon, BdsRadio, BdsRadioGroup, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
 import { AngularFormAdapter, type AngularFormMode } from './forms';
 
 export interface AngularAdapterOptions {
@@ -148,6 +149,51 @@ export const switchFormAdapter = (mode: AngularFormMode) =>
   new AngularFormAdapter(
     switchContract,
     { parts: switchParts, value: switchValue, form: { selector: 'bds-switch', imports: [BdsSwitch], inputs: ['label', 'name', 'required'], model: 'checked' } },
+    mode,
+  );
+
+/** Parts of the radio group (three radios, values a, b and c), the same selectors in both packages. */
+export const radioGroupParts = {
+  root: 'fieldset.bds-radio-group',
+  label: '.bds-radio-group__label',
+  'radio-a': 'input.bds-radio__input[value="a"]',
+  'radio-b': 'input.bds-radio__input[value="b"]',
+  'radio-c': 'input.bds-radio__input[value="c"]',
+};
+
+/** The value of the radio group: the value of its checked radio, or null. */
+export const radioGroupValue = (locate: PartLocator): JsonValue => (locate('root')?.querySelector('input:checked') as HTMLInputElement | null)?.value ?? null;
+
+/** The `<bds-radio>` children of a group, one per option of `list` (the contract's `options` prop). */
+const radios = (list: string) => `@for (o of ${list}; track o.value) {<bds-radio [value]="o.value" [label]="o.label" [disabled]="!!o.disabled" />}`;
+
+/** The group with its `<bds-radio>` children, as an application writes it: the contract's `options` prop are the children. */
+class RadioGroupFixture {
+  label = '';
+  value: string | null = null;
+  name: string | undefined = undefined;
+  disabled = false;
+  required = false;
+  options: { value: string; label: string; disabled?: boolean }[] = [];
+  readonly changed = new EventEmitter<string>();
+}
+Component({
+  selector: 'bds-test-radio-group',
+  imports: [BdsRadioGroup, BdsRadio],
+  inputs: ['label', 'value', 'name', 'disabled', 'required', 'options'],
+  outputs: ['changed'],
+  template: `<bds-radio-group [label]="label" [value]="value" [name]="name" [disabled]="disabled" [required]="required" (changed)="changed.emit($event)">${radios('options')}</bds-radio-group>`,
+})(RadioGroupFixture);
+
+export const radioGroupAdapter = () => new AngularAdapter(RadioGroupFixture, radioGroupContract, { parts: radioGroupParts, value: radioGroupValue });
+export const radioGroupFormAdapter = (mode: AngularFormMode) =>
+  new AngularFormAdapter(
+    radioGroupContract,
+    {
+      parts: radioGroupParts,
+      value: radioGroupValue,
+      form: { selector: 'bds-radio-group', imports: [BdsRadioGroup, BdsRadio], inputs: ['label', 'name', 'required'], model: 'value', content: radios('p().options') },
+    },
     mode,
   );
 

@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkbox, Switch } from '../src/index';
+import { RadioGroupFixture, type RadioGroupFixtureProps } from './adapter';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -63,6 +64,50 @@ for (const [name, Control] of [['checkbox', Checkbox], ['switch', Switch]] as co
     const { form } = render(Control, { label: 'Option', onBlur });
     form.querySelector('input')!.focus();
     form.querySelector('input')!.blur();
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('radio group in React forms', () => {
+  const options = [
+    { value: 'a', label: 'First' },
+    { value: 'b', label: 'Second' },
+  ];
+
+  it('controlled: the owner holds the value; a selection the owner does not accept is undone', async () => {
+    const onChanged = vi.fn();
+    const { form, rerender } = render<RadioGroupFixtureProps>(RadioGroupFixture, { label: 'Choice', options, value: 'a', onChanged });
+    const [a, b] = [...form.querySelectorAll('input')];
+    await userEvent.click(b!);
+    expect(onChanged).toHaveBeenCalledWith('b');
+    expect([a!.checked, b!.checked]).toEqual([true, false]);
+    rerender({ label: 'Choice', options, value: null, onChanged });
+    expect([a!.checked, b!.checked]).toEqual([false, false]);
+  });
+
+  it('uncontrolled: defaultValue is the initial value, the DOM keeps the selection and the form reset restores it', async () => {
+    const { form } = render(RadioGroupFixture, { label: 'Choice', options, defaultValue: 'b', name: 'choice' });
+    await userEvent.click(form.querySelector('input[value="a"]')!);
+    expect([...new FormData(form)]).toEqual([['choice', 'a']]);
+    form.reset();
+    expect([...new FormData(form)]).toEqual([['choice', 'b']]);
+  });
+
+  it('required is native constraint validation on the radios: valueMissing until one is selected', async () => {
+    const { form } = render(RadioGroupFixture, { label: 'Choice', options, required: true });
+    const a = form.querySelector('input')!;
+    expect(a.validity.valueMissing).toBe(true);
+    await userEvent.click(a);
+    expect(form.checkValidity()).toBe(true);
+  });
+
+  it('calls onBlur when focus leaves the group, not when it moves between its radios', async () => {
+    const onBlur = vi.fn();
+    const { form } = render(RadioGroupFixture, { label: 'Choice', options, value: 'a', onBlur });
+    form.querySelector('input')!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(onBlur).not.toHaveBeenCalled();
+    (document.activeElement as HTMLElement).blur();
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,7 +8,7 @@ import '../src/base.css';
 import { FormControl, FormGroup } from '@angular/forms';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkboxFormAdapter, switchFormAdapter } from './adapter';
+import { checkboxFormAdapter, radioGroupFormAdapter, switchFormAdapter } from './adapter';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -80,5 +80,61 @@ for (const [name, formAdapter] of [['checkbox', checkboxFormAdapter], ['switch',
     expect([adapter.ref!.instance.model(), adapter.control.dirty, adapter.control.touched]).toEqual([false, true, true]);
     await adapter.act({ kind: 'reset' });
     expect([adapter.ref!.instance.model(), adapter.control.dirty, adapter.control.touched, input.checked]).toEqual([true, false, false, true]);
+  });
+});
+
+describe('radio group in Angular forms', () => {
+  const props = { label: 'Choice', name: 'choice', options: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] };
+
+  it('reactive: the value is the checked radio; reset() restores it and clears touched and dirty', async () => {
+    const adapter = await mount(radioGroupFormAdapter('reactive'), { ...props, value: 'a' });
+    const group = adapter.ref!.instance.group!;
+    await userEvent.click(adapter.locate('radio-b')!);
+    (document.activeElement as HTMLElement).blur();
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect([group.value, adapter.control.dirty, adapter.control.touched]).toEqual([{ field: 'b' }, true, true]);
+    group.reset();
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect([group.value, adapter.control.dirty, adapter.control.touched, (adapter.locate('radio-a') as HTMLInputElement).checked]).toEqual([{ field: 'a' }, false, false, true]);
+  });
+
+  it('reactive: a value written by the form checks its radio and emits no changed; null clears the group', async () => {
+    const adapter = await mount(radioGroupFormAdapter('reactive'), { ...props, value: null });
+    adapter.control.setValue('b');
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect((adapter.locate('radio-b') as HTMLInputElement).checked).toBe(true);
+    adapter.control.setValue(null);
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect(adapter.locate('root')!.querySelector('input:checked')).toBeNull();
+    expect(adapter.ref!.instance.events).toEqual([]);
+  });
+
+  it('reactive: a disabled control disables the fieldset and is left out of the form value', async () => {
+    const adapter = await mount(radioGroupFormAdapter('reactive'), { ...props, value: 'a' });
+    const group = adapter.ref!.instance.group! as unknown as FormGroup<Record<string, FormControl<unknown>>>;
+    group.addControl('other', new FormControl('x'));
+    adapter.control.disable();
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect(group.value).toEqual({ other: 'x' });
+    expect((adapter.locate('root') as HTMLFieldSetElement).disabled).toBe(true);
+  });
+
+  it('required is a required error of the control while nothing is selected', async () => {
+    for (const mode of ['reactive', 'template'] as const) {
+      const adapter = await mount(radioGroupFormAdapter(mode), { ...props, value: null, required: true });
+      expect(adapter.control.errors).toEqual({ required: true });
+      await userEvent.click(adapter.locate('radio-a')!);
+      await adapter.act({ kind: 'setProps', props: {} });
+      expect(adapter.control.errors).toBeNull();
+    }
+  });
+
+  it('template-driven: ngModel follows the user, and resetForm restores the value', async () => {
+    const adapter = await mount(radioGroupFormAdapter('template'), { ...props, value: 'a' });
+    await userEvent.click(adapter.locate('radio-b')!);
+    await adapter.act({ kind: 'setProps', props: {} });
+    expect(adapter.ref!.instance.model()).toBe('b');
+    await adapter.act({ kind: 'reset' });
+    expect([adapter.ref!.instance.model(), adapter.control.dirty, (adapter.locate('radio-a') as HTMLInputElement).checked]).toEqual(['a', false, true]);
   });
 });

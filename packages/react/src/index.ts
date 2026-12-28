@@ -2,5 +2,6 @@
 export * from './button/index.js';
 export * from './checkbox/index.js';
 export * from './icon/index.js';
+export * from './radio-group/index.js';
 export * from './state-badge/index.js';
 export * from './switch/index.js';
