@@ -30,6 +30,25 @@ export function readAria(contract: ComponentContract, locate: PartLocator, scope
     parts.add(element);
     aria[part] = Object.fromEntries([...new Set([...floor, ...ariaOf(element)])].sort().map((name) => [name, element.getAttribute(name)]));
   }
+  const root = contract.name === 'combobox' ? locate('root') : null;
+  if (root) {
+    const popup = locate('listbox');
+    // Compare what the generated ID actually identifies, even across independently mounted instances.
+    for (const attribute of ['aria-controls', 'aria-activedescendant']) {
+      const id = root.getAttribute(attribute);
+      if (id == null) continue;
+      const target = root.ownerDocument.getElementById(id);
+      if (attribute === 'aria-controls') {
+        if (!target || target !== popup || target.getAttribute('role') !== 'listbox') throw new Error(`combobox aria-controls does not reference its listbox: ${id}`);
+        aria.root[attribute] = '@listbox';
+      } else {
+        const options = Array.from(popup?.querySelectorAll('[role="option"]') ?? []);
+        if (!target || !options.includes(target)) throw new Error(`combobox aria-activedescendant does not reference an option in its listbox: ${id}`);
+        const part = contract.parts.find((name) => locate(name) === target);
+        aria.root[attribute] = part ? `@${part}` : `@option[${options.indexOf(target)}]`;
+      }
+    }
+  }
   const outside: Record<string, string | null> = {};
   let n = 0;
   for (const element of scope?.querySelectorAll('*') ?? []) {
@@ -54,7 +73,7 @@ export function focusedPart(contract: ComponentContract, locate: PartLocator): s
  * become enabled instead, so the click on it is forced.
  */
 const isDisabledTarget = (element: Element) =>
-  element.matches(':disabled') || element.closest('label')?.control?.matches(':disabled') === true;
+  element.matches(':disabled') || !!element.closest('[aria-disabled="true"]') || element.closest('label')?.control?.matches(':disabled') === true;
 
 /** Escapes the characters the keyboard syntax of userEvent reads as key descriptors. */
 const literal = (text: string) => text.replace(/[{[]/g, (c) => c + c);

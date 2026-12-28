@@ -3,9 +3,11 @@
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
+import { contract as comboboxContract } from '@teamcode/badgerds-contract/components/combobox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as inputContract } from '@teamcode/badgerds-contract/components/input';
 import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
+import { contract as selectContract } from '@teamcode/badgerds-contract/components/select';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
@@ -15,19 +17,23 @@ import { createRoot, type Root } from 'react-dom/client';
 import {
   Button,
   Checkbox,
+  Combobox,
   ICON_GLYPHS,
   Icon,
   Input,
   Radio,
   RadioGroup,
+  Select,
   StateBadge,
   Switch,
   type ButtonProps,
   type CheckboxProps,
+  type ComboboxProps,
   type IconProps,
   type InputProps,
   type RadioGroupProps,
   type RadioProps,
+  type SelectProps,
   type StateBadgeProps,
   type SwitchProps,
 } from '../src/index';
@@ -131,6 +137,31 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
 }
 
 // Registered components.
+type ComboboxFixtureProps = ComboboxProps & { filterMode?: 'value-prefix' };
+function ComboboxFixture({ filterMode, filter, ...props }: ComboboxFixtureProps) {
+  return createElement(Combobox, { ...props, filter: filterMode === 'value-prefix'
+    ? (query, option) => option.value.startsWith(query) : filter });
+}
+const comboboxOptions = {
+  parts: {
+    root: '[role="combobox"]', label: '.bds-combobox__label', listbox: '[role="listbox"]',
+    'option-a': '[data-value="a"]', 'option-b': '[data-value="b"]', 'option-c': '[data-value="c"]',
+    status: '.bds-combobox__status',
+  },
+  value: (locate: PartLocator) => locate('root')!.closest('.bds-combobox')!.querySelector<HTMLInputElement>('input[hidden]')!.value,
+  model: { prop: 'value', defaultProp: 'defaultValue', event: 'changed' },
+};
+export const comboboxAdapter = () => new ReactAdapter(ComboboxFixture, comboboxContract, comboboxOptions);
+export const comboboxFormAdapter = (mode: ReactFormMode) => new ReactFormAdapter(ComboboxFixture, comboboxContract, comboboxOptions, mode);
+
+const selectOptions = {
+  parts: { root: 'select.bds-select__control', label: '.bds-select__label' },
+  value: (locate: PartLocator) => (locate('root') as HTMLSelectElement).value,
+  model: { prop: 'value', defaultProp: 'defaultValue', event: 'changed' },
+};
+export const selectAdapter = () => new ReactAdapter<SelectProps>(Select, selectContract, selectOptions);
+export const selectFormAdapter = (mode: ReactFormMode) => new ReactFormAdapter<SelectProps>(Select, selectContract, selectOptions, mode);
+
 const inputOptions = {
   parts: { root: 'input.bds-input__control', label: '.bds-input__label' },
   value: (locate: PartLocator) => (locate('root') as HTMLInputElement).value,
