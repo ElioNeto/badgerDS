@@ -1,0 +1,84 @@
+/*
+ * Checkbox: a native checkbox (appearance: none) drawn from the tokens, inside a <label> that holds its text, so the
+ * whole label is the target (never below 24px). The box sits in .bds-focus-room; the check and indeterminate glyphs are
+ * stacked over it and shown by the native :checked and :indeterminate states. This file is identical in
+ * packages/react and packages/angular; the parity suite in packages/contract fails if the two copies differ.
+ */
+.bds-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--space-5);
+  padding-inline-end: var(--space-1);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.bds-focus-room.bds-checkbox__box {
+  display: inline-grid;
+}
+
+.bds-checkbox__box > * {
+  grid-area: 1 / 1;
+}
+
+.bds-checkbox__input {
+  appearance: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin: 0;
+  background-color: var(--color-surface-base);
+  cursor: inherit;
+}
+
+.bds-checkbox__input:checked,
+.bds-checkbox__input:indeterminate {
+  background-color: var(--color-accent-default);
+  border-color: var(--color-accent-default);
+}
+
+.bds-checkbox__glyph {
+  display: inline-flex;
+  color: var(--color-text-on-accent);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.bds-checkbox__input:checked:not(:indeterminate) ~ [data-glyph="check"],
+.bds-checkbox__input:indeterminate ~ [data-glyph="indeterminate"] {
+  visibility: visible;
+}
+
+.bds-checkbox:has(.bds-checkbox__input:disabled) {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.bds-checkbox__input:disabled {
+  background-color: var(--color-surface-raised);
+  border-color: var(--color-border-divider);
+}
+
+.bds-checkbox__input:disabled:checked,
+.bds-checkbox__input:disabled:indeterminate {
+  background-color: var(--color-surface-highest);
+}
+
+.bds-checkbox__input:disabled ~ .bds-checkbox__glyph {
+  color: var(--color-text-secondary);
+}
+
+@media (forced-colors: active) {
+  .bds-checkbox__glyph {
+    color: CanvasText;
+  }
+
+  .bds-checkbox__input:disabled {
+    border-color: GrayText;
+  }
+
+  .bds-checkbox:has(.bds-checkbox__input:disabled),
+  .bds-checkbox__input:disabled ~ .bds-checkbox__glyph {
+    color: GrayText;
+  }
+}

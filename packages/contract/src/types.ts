@@ -47,7 +47,8 @@ export interface KeyBinding {
 /**
  * An action of a scenario. `target` is a named part of the component (e.g. `root`, `trigger`,
  * `listbox`), never a selector: each adapter maps part names to its own elements. Without a `target`,
- * `press` and `type` go to the element that has focus.
+ * `press` and `type` go to the element that has focus. `submit` and `reset` act on the form that holds
+ * the control and exist only in the form scenarios of a form control (`ComponentContract.formScenarios`).
  */
 export type Step =
   | { kind: 'focus'; target: string }
@@ -55,10 +56,21 @@ export type Step =
   | { kind: 'click'; target: string }
   | { kind: 'press'; key: string; target?: string }
   | { kind: 'type'; text: string; target?: string }
-  | { kind: 'setProps'; props: Record<string, JsonValue> };
+  | { kind: 'setProps'; props: Record<string, JsonValue> }
+  | { kind: 'submit' }
+  | { kind: 'reset' };
 
 /** An event emitted by the component. A type alias (not an interface) so it is assignable to JsonValue. */
 export type EmittedEvent = { name: string; detail: JsonValue };
+
+/**
+ * What a form adapter reads from the form that holds the control, the same in every form binding (React controlled
+ * and uncontrolled, Angular reactive and template-driven).
+ * - `touched`: the control lost focus since mount or the last reset.
+ * - `valid`: the control has no validation error (a disabled control is valid: it is not validated).
+ * - `submitted`: the `[name, value]` entries of the native form data at the last submit, `null` before any submit.
+ */
+export type FormObservation = { touched: boolean; valid: boolean; submitted: [string, string][] | null };
 
 /**
  * What an adapter reads from the rendered component. Plain JSON, the same shape in every framework.
@@ -67,23 +79,26 @@ export type EmittedEvent = { name: string; detail: JsonValue };
  * - `aria`: per named part, the ARIA attributes (and `role`) read from the DOM; `null` means the
  *   attribute is absent on that element. A part that is not rendered is omitted.
  * - `events`: every event emitted since mount, in order.
+ * - `form`: only from a form adapter (the control mounted inside a form), see `FormObservation`.
  */
 export interface Observation {
   value: JsonValue;
   focus: string | null;
   aria: Record<string, Record<string, string | null>>;
   events: EmittedEvent[];
+  form?: FormObservation;
 }
 
 /**
- * What a scenario expects after its steps. Only the fields given are checked; inside `aria`, only the
- * parts and attributes given. `events`, when given, is the complete ordered list.
+ * What a scenario expects after its steps. Only the fields given are checked; inside `aria` and `form`, only the
+ * parts, attributes and fields given. `events`, when given, is the complete ordered list.
  */
 export interface Expectation {
   value?: JsonValue;
   focus?: string | null;
   aria?: Record<string, Record<string, string | null>>;
   events?: EmittedEvent[];
+  form?: Partial<FormObservation>;
 }
 
 /** A neutral test case: mount with `props`, run `steps`, compare the observation with `expect`. */
@@ -103,10 +118,19 @@ export interface ComponentContract {
   /** Named parts the steps and observations refer to; `root` is the main interactive element. */
   parts: string[];
   props: PropSpec[];
+  /** Adapter-only scenario inputs used to construct projected or child content. */
+  fixtureProps?: PropSpec[];
   events: EventSpec[];
   states: StateSpec[];
   keyboard: KeyBinding[];
   scenarios: Scenario[];
+  /**
+   * Form control only: scenarios run with the control inside a form, through one form adapter per binding (React
+   * controlled and uncontrolled, Angular reactive and template-driven). In their props, the value prop (`checked`,
+   * `value`) is the initial value of the form, and `disabled` disables the form control. They may use the `submit`
+   * and `reset` steps and expect `form`.
+   */
+  formScenarios?: Scenario[];
 }
 
 /** A mounted component. */

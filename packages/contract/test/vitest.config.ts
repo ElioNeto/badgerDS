@@ -9,7 +9,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   esbuild: { jsx: 'automatic' },
   // Pre-bundled up front: a dependency discovered mid-run makes Vite reload the page and fail the tests of that run.
-  optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client', '@angular/compiler', '@angular/core', '@angular/platform-browser'] },
+  optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client', '@angular/compiler', '@angular/core', '@angular/forms', '@angular/platform-browser'] },
   test: {
     include: ['test/*.browser.ts'],
     attachmentsDir: 'node_modules/.vitest/attachments',

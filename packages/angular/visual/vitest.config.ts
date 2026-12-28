@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   root: here,
-  optimizeDeps: { include: ['@angular/compiler', '@angular/core', '@angular/platform-browser'] },
+  optimizeDeps: { include: ['@angular/compiler', '@angular/core', '@angular/forms', '@angular/platform-browser'] },
   test: {
     include: ['tests/**/*.visual.ts'],
     setupFiles: ['../test/setup.ts'],

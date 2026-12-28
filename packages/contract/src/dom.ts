@@ -3,7 +3,7 @@
 // the DOM and of any framework.
 import { userEvent } from 'vitest/browser';
 import { observedAria } from './validate';
-import type { ComponentContract, Observation, Step } from './types';
+import type { ComponentContract, JsonValue, Observation, Step } from './types';
 
 /** Maps the part names of a contract to the rendered elements (`null` when a part is not rendered). */
 export type PartLocator = (part: string) => Element | null;
@@ -50,14 +50,74 @@ export function focusedPart(contract: ComponentContract, locate: PartLocator): s
 }
 
 /**
- * Performs a DOM step on its part: `focus` and `blur` call the element methods, `click` is a real pointer click.
- * `setProps` belongs to the adapter; `press` and `type` are added here by the first component with a keyboard map.
+ * A disabled control, or the label of one. A user can click it and nothing happens; Playwright would wait for it to
+ * become enabled instead, so the click on it is forced.
+ */
+const isDisabledTarget = (element: Element) =>
+  element.matches(':disabled') || element.closest('label')?.control?.matches(':disabled') === true;
+
+/** Escapes the characters the keyboard syntax of userEvent reads as key descriptors. */
+const literal = (text: string) => text.replace(/[{[]/g, (c) => c + c);
+
+/** `Enter` -> `{Enter}`, ` ` -> ` `, `Shift+Tab` -> `{Shift>}{Tab}{/Shift}`: a contract key in the userEvent syntax. */
+function keyboardOf(key: string): string {
+  const keys = key === '+' ? ['+'] : key.split('+');
+  const main = keys.pop()!;
+  const press = main.length === 1 ? literal(main) : `{${main}}`;
+  return keys.reduceRight((inner, modifier) => `{${modifier}>}${inner}{/${modifier}}`, press);
+}
+
+/**
+ * Performs a DOM step on its part: `focus` and `blur` call the element methods, `click` is a real pointer click (forced
+ * on a disabled control or its label),
+ * `press` a real key press (after focusing its target, if it has one) and `type` real typing. `setProps`, `submit` and
+ * `reset` belong to the adapter.
  */
 export async function performDomStep(step: Exclude<Step, { kind: 'setProps' }>, locate: PartLocator): Promise<void> {
-  if (step.kind === 'press' || step.kind === 'type') throw new Error(`step "${step.kind}" is not supported yet`);
+  if (step.kind === 'submit' || step.kind === 'reset') throw new Error(`step "${step.kind}" belongs to a form adapter`);
+  if (step.target === undefined) {
+    if (step.kind === 'press') await userEvent.keyboard(keyboardOf(step.key));
+    else if (step.kind === 'type') await userEvent.keyboard(literal(step.text));
+    return;
+  }
   const element = locate(step.target);
   if (!element) throw new Error(`part "${step.target}" is not rendered`);
   if (step.kind === 'focus') (element as HTMLElement | SVGElement).focus();
   else if (step.kind === 'blur') (element as HTMLElement | SVGElement).blur();
-  else await userEvent.click(element);
+  else if (step.kind === 'click') await userEvent.click(element, { force: isDisabledTarget(element) });
+  else if (step.kind === 'type') await userEvent.type(element, literal(step.text));
+  else {
+    (element as HTMLElement | SVGElement).focus();
+    await userEvent.keyboard(keyboardOf(step.key));
+  }
+}
+
+/** The native form data of `form` as `[name, value]` strings (files by name), what a submit would send. */
+export function formEntries(form: HTMLFormElement): [string, string][] {
+  return [...new FormData(form)].map(([name, value]) => [name, typeof value === 'string' ? value : value.name]);
+}
+
+/**
+ * The focus ring of `control`, read while it has keyboard focus: whether it draws an outline, whether the outline is
+ * inset (negative offset), and whether the whole ring (offset plus width) falls inside its `.bds-focus-room` wrapper,
+ * the composition that keeps it from being clipped (`false` without a wrapper).
+ */
+export function focusRing(control: Element): { drawn: boolean; inset: boolean; inRoom: boolean } {
+  const style = getComputedStyle(control);
+  const width = Number.parseFloat(style.outlineWidth) || 0;
+  const offset = Number.parseFloat(style.outlineOffset) || 0;
+  const drawn = style.outlineStyle !== 'none' && width > 0;
+  const room = control.closest('.bds-focus-room');
+  if (!room) return { drawn, inset: offset < 0, inRoom: false };
+  const reach = width + Math.max(0, offset);
+  const c = control.getBoundingClientRect();
+  const r = room.getBoundingClientRect();
+  const inRoom = c.left - reach >= r.left - 0.5 && c.top - reach >= r.top - 0.5 && c.right + reach <= r.right + 0.5 && c.bottom + reach <= r.bottom + 0.5;
+  return { drawn, inset: offset < 0, inRoom };
+}
+
+/** The detail an adapter records for an event: a DOM or React event object is not observed (`null`), a value is. */
+export function eventDetail(value: unknown): JsonValue {
+  if (value instanceof Event || (typeof value === 'object' && value !== null && 'nativeEvent' in value)) return null;
+  return value as JsonValue;
 }

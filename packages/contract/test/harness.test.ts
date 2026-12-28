@@ -157,3 +157,33 @@ describe('compareObservations', () => {
     expect(compareObservations(base, copy)).toEqual([]);
   });
 });
+
+describe('form observations', () => {
+  const form = { touched: true, valid: false, submitted: [['accept', 'on']] as [string, string][] };
+
+  it('checks only the form fields an expectation gives', async () => {
+    const adapter = new FakeToggleAdapter();
+    const observe = adapter.observe.bind(adapter);
+    adapter.observe = () => ({ ...observe(), form });
+    const result = await runScenario(adapter, { ...toggleOnSpace, expect: { form: { touched: false, submitted: [['accept', 'on']] } } });
+    expect(result.diffs).toEqual([{ path: 'form.touched', a: false, b: true }]);
+  });
+
+  it('reports an expected form field when the adapter observes no form', async () => {
+    const result = await runScenario(new FakeToggleAdapter(), { ...toggleOnSpace, expect: { form: { valid: true } } });
+    expect(result.diffs).toEqual([{ path: 'form.valid', a: true, b: undefined }]);
+  });
+
+  it('rejects a form observation of the wrong shape', async () => {
+    const adapter = new FakeToggleAdapter();
+    const observe = adapter.observe.bind(adapter);
+    adapter.observe = () => ({ ...observe(), form: { ...form, touched: 'yes' as unknown as boolean } });
+    await expect(runScenario(adapter, toggleOnSpace)).rejects.toThrow(/observation\.form\.touched/);
+  });
+
+  it('compares the form of two observations', () => {
+    expect(compareObservations({ ...base, form }, { ...base, form: { ...form, submitted: null } })).toEqual([
+      { path: 'form.submitted', a: [['accept', 'on']], b: null },
+    ]);
+  });
+});

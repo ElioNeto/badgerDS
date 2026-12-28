@@ -1,0 +1,101 @@
+/*
+ * Radio group: a native fieldset (no border) named by its legend, holding radios. Each radio is a native radio input
+ * (appearance: none) drawn from the tokens inside a <label> that holds its text, so the whole label is the target
+ * (never below 24px); the circle sits in .bds-focus-room with the dot stacked over it and shown by the native :checked.
+ * This file is identical in packages/react and packages/angular; the parity suite in packages/contract fails if the two
+ * copies differ.
+ */
+.bds-radio-group {
+  display: grid;
+  justify-items: start;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bds-radio-group__label {
+  margin-block-end: var(--space-1);
+  padding: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.bds-radio-group:disabled .bds-radio-group__label {
+  color: var(--color-text-secondary);
+}
+
+.bds-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--space-5);
+  padding-inline-end: var(--space-1);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.bds-focus-room.bds-radio__box {
+  display: inline-grid;
+}
+
+.bds-radio__box > * {
+  grid-area: 1 / 1;
+}
+
+.bds-radio__input {
+  appearance: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin: 0;
+  border-radius: var(--space-4);
+  background-color: var(--color-surface-base);
+  cursor: inherit;
+}
+
+.bds-radio__input:checked {
+  border-color: var(--color-accent-default);
+}
+
+.bds-radio__dot {
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  color: var(--color-accent-default);
+  fill: currentColor;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.bds-radio__input:checked ~ .bds-radio__dot {
+  visibility: visible;
+}
+
+.bds-radio:has(.bds-radio__input:disabled) {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.bds-radio__input:disabled {
+  background-color: var(--color-surface-raised);
+  border-color: var(--color-border-divider);
+}
+
+.bds-radio__input:disabled ~ .bds-radio__dot {
+  color: var(--color-text-secondary);
+}
+
+@media (forced-colors: active) {
+  .bds-radio__dot {
+    color: CanvasText;
+  }
+
+  .bds-radio__input:disabled {
+    border-color: GrayText;
+  }
+
+  .bds-radio-group:disabled .bds-radio-group__label,
+  .bds-radio:has(.bds-radio__input:disabled),
+  .bds-radio__input:disabled ~ .bds-radio__dot {
+    color: GrayText;
+  }
+}

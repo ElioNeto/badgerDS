@@ -89,3 +89,12 @@ describe('runParity', () => {
     await expect(runParity(contract, { react: new FakeAdapter() })).rejects.toThrow(/two adapters/);
   });
 });
+
+describe('runParity with other scenarios', () => {
+  it('runs the scenarios it is given (the form scenarios) instead of contract.scenarios', async () => {
+    const formScenarios = [{ name: 'only this', states: ['labelled'], props: { label: 'B' }, steps: [], expect: { aria: { root: { 'aria-label': 'B' } } } }];
+    expect(await runParity(contract, { a: new FakeAdapter(), b: new FakeAdapter() }, { scenarios: formScenarios })).toEqual([]);
+    const failures = await runParity(contract, { a: new FakeAdapter(), b: new FakeAdapter('button') }, { scenarios: formScenarios });
+    expect(failures.map((f) => `${f.scenario} ${f.adapter} ${f.kind}`)).toEqual(['only this b parity']);
+  });
+});

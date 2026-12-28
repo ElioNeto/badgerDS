@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 // corepack pnpm --dir packages/angular run test:browser
 // Pre-bundled up front: a dependency discovered mid-run makes Vite reload the page and fail the tests of that run.
 export default defineConfig({
-  optimizeDeps: { include: ['axe-core', '@angular/compiler', '@angular/core', '@angular/platform-browser'] },
+  optimizeDeps: { include: ['axe-core', '@angular/compiler', '@angular/core', '@angular/forms', '@angular/platform-browser'] },
   test: {
     include: ['test/*.browser.ts'],
     setupFiles: ['test/setup.ts'],

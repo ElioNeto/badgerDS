@@ -1,7 +1,7 @@
 // Field-by-field comparison of two observations and the parity runner: the same scenarios on several adapters (React
 // vs Angular), each checked against the expectation and against the first adapter.
 import { runScenario, type ScenarioResult } from './harness';
-import type { Adapter, ComponentContract, Diff, JsonValue, Observation } from './types';
+import type { Adapter, ComponentContract, Diff, JsonValue, Observation, Scenario } from './types';
 
 const isObject = (v: JsonValue | undefined): v is { [key: string]: JsonValue } => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -30,6 +30,7 @@ export function compareObservations(a: Observation, b: Observation): Diff[] {
     ...diffJson('focus', a.focus, b.focus),
     ...diffJson('aria', a.aria, b.aria),
     ...diffJson('events', a.events, b.events),
+    ...diffJson('form', a.form, b.form),
   ];
 }
 
@@ -70,9 +71,14 @@ function fillMissingAria(observations: Observation[]): void {
 
 /**
  * Runs every scenario of `contract` on every adapter (named, e.g. `{ react, angular }`), checks each against the
- * expectation and compares each adapter's observation with the first adapter's. `[]` means full parity.
+ * expectation and compares each adapter's observation with the first adapter's. `[]` means full parity. With
+ * `scenarios` (e.g. `contract.formScenarios` on the form adapters), those run instead of `contract.scenarios`.
  */
-export async function runParity(contract: ComponentContract, adapters: Record<string, Adapter<any>>, options: { divergences?: Divergence[] } = {}): Promise<ParityFailure[]> {
+export async function runParity(
+  contract: ComponentContract,
+  adapters: Record<string, Adapter<any>>,
+  options: { divergences?: Divergence[]; scenarios?: Scenario[] } = {},
+): Promise<ParityFailure[]> {
   const names = Object.keys(adapters);
   if (names.length < 2) throw new Error('runParity needs at least two adapters');
   const divergences = options.divergences ?? [];
@@ -80,7 +86,7 @@ export async function runParity(contract: ComponentContract, adapters: Record<st
 
   const failures: ParityFailure[] = [];
   const used = new Set<Divergence>();
-  for (const scenario of contract.scenarios) {
+  for (const scenario of options.scenarios ?? contract.scenarios) {
     const results: ScenarioResult[] = [];
     for (const name of names) results.push(await runScenario(adapters[name]!, scenario));
     fillMissingAria(results.map((r) => r.observation));
