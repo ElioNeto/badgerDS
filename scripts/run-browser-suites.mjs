@@ -13,6 +13,8 @@ export const REQUIRED = [
   { dir: 'spike/b-angular', name: 'spike-b-angular' },
   { dir: 'packages/react', name: '@teamcode/badgerds-react' },
   { dir: 'packages/angular', name: '@teamcode/badgerds-angular' },
+  // Parity of the React and Angular implementations on the shared contracts.
+  { dir: 'packages/contract', name: '@teamcode/badgerds-contract' },
 ];
 
 /** Problems that would make a required suite silently not run; empty when all are registered. */
