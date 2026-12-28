@@ -1,0 +1,18 @@
+.bds-menu { position: relative; display: inline-block; }
+.bds-menu__trigger, .bds-menu__item {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-primary);
+  background: var(--color-surface-raised);
+  border: var(--stroke-1) solid var(--input-border);
+  cursor: pointer;
+}
+.bds-menu__items {
+  position: absolute;
+  z-index: 1;
+  min-inline-size: 100%;
+  padding: var(--space-1);
+  background: var(--color-surface-raised);
+  border: var(--stroke-1) solid var(--input-border);
+}
+.bds-menu__item { display: block; width: 100%; text-align: start; border: 0; }
+.bds-menu__item[aria-disabled="true"] { color: var(--color-text-secondary); cursor: not-allowed; }

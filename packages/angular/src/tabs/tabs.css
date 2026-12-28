@@ -1,0 +1,13 @@
+.bds-tabs__tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-block-end: var(--stroke-2) solid transparent;
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.bds-tabs__tab[aria-selected="true"] {
+  border-color: currentColor;
+  font-weight: var(--font-weight-medium);
+}
