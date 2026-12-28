@@ -1,6 +1,13 @@
 name: docs
 
-# Documentation site (VitePress, in site/) and its guarded publication on GitHub Pages.
+# Documentation site (VitePress, in site/) plus the local Storybook (packages/stories) and their
+# guarded publication on GitHub Pages, as one artifact.
+#
+# Artifact layout (stage/dist, published at https://elioneto.github.io/badgerDS/):
+#   /            the VitePress site (site/.vitepress/dist)
+#   /storybook/  the Storybook build (dist/storybook, from the root workspace script stories:build;
+#                its HTML uses relative asset URLs, so it works under /badgerDS/storybook/)
+# The site must not produce its own storybook/ path; the build fails if it does.
 #
 # The repository is public (opened on 2026-12-27, see the ADR section "Evidências externas") and
 # GitHub Pages publishes publicly. For that reason the deploy job stays OFF until the author
@@ -18,12 +25,20 @@ name: docs
 # the contract of the Pages packager, so the manifest covers exactly the files that
 # upload-pages-artifact will include. The intermediate artifact is also uploaded without hidden
 # files, from a non-hidden staging directory.
+# The Storybook output goes through the same check: a hidden file, symlink or special file in it
+# fails the build (nothing is excluded or filtered). The manifest is computed on the final staged
+# tree (site and Storybook), and the build fails unless it equals the union of the manifests of the
+# two built trees, the Storybook lines under storybook/.
 # The build job stores dist and its manifest as the artifact "site-dist" and prints the digest in
 # the step summary. The digest to type as artifact_sha256 is the one of the artifact that went
-# through the gate item "Varredura nos artefatos exatos" (terms scan on the exact artifact).
+# through the gate item "Varredura nos artefatos exatos" (terms scan on the exact artifact). That
+# scan covers the whole artifact, so the Storybook is scanned together with the site before any
+# deploy; a deploy of the site alone does not exist.
 #
 # Jobs:
-#   build   contents: read. Builds, checks licenses, writes the manifest, stages and uploads "site-dist".
+#   build   contents: read. Installs the root workspace and the site (separate lockfiles), checks
+#           the licenses of both, builds the Storybook and the site, stages them, writes the
+#           manifest and uploads "site-dist".
 #   verify  contents: read only (no id-token, no pages). Only on workflow_dispatch. Exact,
 #           case-sensitive checks of event, ref and variable; downloads the artifact, recomputes
 #           the digest from the downloaded files and requires input == recomputed == build output.
@@ -33,13 +48,24 @@ name: docs
 # Any mismatch fails closed. A manual run with the variable unset fails in verify on purpose.
 
 on:
+  # packages/** and the root workspace files feed the Storybook build (stories:build).
   pull_request:
     paths:
       - "site/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".nvmrc"
       - ".github/workflows/docs.yml"
   push:
     paths:
       - "site/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".nvmrc"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
     inputs:
@@ -58,7 +84,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     outputs:
       digest: ${{ steps.digest.outputs.digest }}
     steps:
@@ -69,6 +95,12 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable
+      - name: Install root workspace dependencies (Storybook)
+        run: pnpm install --frozen-lockfile
+      - name: Check root workspace licenses
+        run: pnpm run licenses
+      - name: Build Storybook
+        run: pnpm run stories:build
       - name: Install site dependencies
         working-directory: site
         run: pnpm install --frozen-lockfile
@@ -77,20 +109,40 @@ jobs:
       - name: Build site
         working-directory: site
         run: pnpm run build
-      - name: Write manifest, stage artifact and compute digest
+      - name: Stage site and Storybook, write manifest and compute digest
         id: digest
         run: |
           set -euo pipefail
+          if [ -e site/.vitepress/dist/storybook ]; then
+            echo "::error::the site build already has a storybook path; it would collide with the Storybook"
+            exit 1
+          fi
+          # Each built tree must pass the manifest contract on its own (regular, non-hidden files).
+          if ! node site/scripts/dist-manifest.mjs site/.vitepress/dist --out "${RUNNER_TEMP}/site.manifest.txt" > /dev/null; then
+            echo "::error::the site build has entries outside the Pages contract (see the message above)"
+            exit 1
+          fi
+          if ! node site/scripts/dist-manifest.mjs dist/storybook --out "${RUNNER_TEMP}/storybook.manifest.txt" > /dev/null; then
+            echo "::error::the Storybook build has entries outside the Pages contract (see the message above)"
+            exit 1
+          fi
           mkdir -p stage
-          digest="$(node site/scripts/dist-manifest.mjs site/.vitepress/dist --out stage/dist.manifest.txt)"
           cp -R --no-dereference site/.vitepress/dist stage/dist
-          staged="$(node site/scripts/dist-manifest.mjs stage/dist)"
-          if [ "${digest}" != "${staged}" ]; then
-            echo "::error::staged tree differs from the built tree"
+          cp -R --no-dereference dist/storybook stage/dist/storybook
+          digest="$(node site/scripts/dist-manifest.mjs stage/dist --out stage/dist.manifest.txt)"
+          # Staged == built: the staged manifest is exactly the site lines plus the Storybook lines
+          # under storybook/ (compared as sorted line sets, byte order).
+          {
+            cat "${RUNNER_TEMP}/site.manifest.txt"
+            sed -E 's/^([0-9a-f]{64})  /\1  storybook\//' "${RUNNER_TEMP}/storybook.manifest.txt"
+          } | LC_ALL=C sort > "${RUNNER_TEMP}/expected.sorted.txt"
+          LC_ALL=C sort stage/dist.manifest.txt > "${RUNNER_TEMP}/staged.sorted.txt"
+          if ! cmp -s "${RUNNER_TEMP}/expected.sorted.txt" "${RUNNER_TEMP}/staged.sorted.txt"; then
+            echo "::error::staged tree differs from the built trees (site plus Storybook)"
             exit 1
           fi
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "Artifact manifest sha256: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Artifact manifest sha256 (site and Storybook): ${digest}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site-dist

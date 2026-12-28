@@ -381,6 +381,19 @@ está escrito que não diz.
 - **Varredura nos artefatos exatos** (item 3: digest do tarball npm e do build do Storybook):
   ainda não aplicável, nada foi empacotado nem publicado.
 
+### Storybook no site publicado (2026-12-28)
+
+A pedido do autor, o artefato do site (`site-dist`, workflow `docs.yml`) passa a levar também o
+Storybook de `packages/stories`, em `storybook/` (endereço final
+`https://elioneto.github.io/badgerDS/storybook/`). Não há porta nova nem caminho próprio de
+publicação: o Storybook passa pela mesma barreira do site (execução manual em `main`,
+`PAGES_DEPLOY_ENABLED` exatamente `true` e digest informado igual ao recalculado em `verify` e em
+`deploy`). O manifesto e o digest cobrem a árvore final, site e Storybook juntos, com o mesmo
+contrato de arquivos regulares e não ocultos; arquivo oculto, link simbólico ou arquivo especial
+na saída do Storybook falha o build, sem exclusão. Por isso a varredura de termos do artefato
+exato (item "Varredura nos artefatos exatos") vale também para o Storybook: o digest digitado no
+deploy é o do artefato inteiro que passou pela varredura.
+
 ## Bootstrap das guardas de CI
 
 Os jobs `identity` e `gitleaks` do `ci.yml` usam script, política (`.identity-policy.json`) e
