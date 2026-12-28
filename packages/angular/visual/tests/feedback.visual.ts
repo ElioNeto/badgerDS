@@ -10,10 +10,14 @@ import { feedbackVisualSuite } from '../../../contract/visual/feedback-suite';
 feedbackVisualSuite(async (host, kind) => {
   const app = await createApplication();
   const element = host.appendChild(document.createElement('div'));
-  const component: Type<BdsBanner | BdsSkeleton | BdsToastRegion> = kind === 'banner' ? BdsBanner : kind === 'skeleton' ? BdsSkeleton : BdsToastRegion;
-  const props = kind === 'banner' ? { message: 'Unable to save', tone: 'error', dismissible: true, dismissLabel: 'Dismiss' }
-    : kind === 'skeleton' ? { label: 'Loading', shape: 'rectangle' }
-      : { toasts: [{ id: 'a', message: 'Changes saved', actionLabel: 'Undo' }, { id: 'b', message: 'Profile updated' }] };
+  const components: Record<typeof kind, Type<BdsBanner | BdsSkeleton | BdsToastRegion>> = { banner: BdsBanner, skeleton: BdsSkeleton, toast: BdsToastRegion };
+  const options = {
+    banner: { message: 'Unable to save', tone: 'error', dismissible: true, dismissLabel: 'Dismiss' },
+    skeleton: { label: 'Loading', shape: 'rectangle' },
+    toast: { toasts: [{ id: 'a', message: 'Changes saved', actionLabel: 'Undo' }, { id: 'b', message: 'Profile updated' }] },
+  };
+  const component = components[kind];
+  const props = options[kind];
   const ref = createComponent(component, { hostElement: element, environmentInjector: app.injector });
   for (const [name, value] of Object.entries(props)) ref.setInput(name, value);
   app.attachView(ref.hostView); app.tick(); await app.whenStable();

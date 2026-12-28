@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, ViewEncapsulation, booleanAttribute
   selector: 'bds-banner', changeDetection: ChangeDetectionStrategy.OnPush, encapsulation: ViewEncapsulation.None,
   host: { style: 'display: contents' }, styleUrl: './banner.css',
   template: `<div class="bds-banner" [attr.data-tone]="tone()">
-    <span [attr.role]="tone() === 'error' ? 'alert' : 'status'">{{ message() }}</span>
+    <output [attr.role]="tone() === 'error' ? 'alert' : 'status'">{{ message() }}</output>
     @if (dismissible() && dismissLabel()) {
       <span class="bds-focus-room"><button type="button" class="bds-focus" (click)="dismissed.emit()">{{ dismissLabel() }}</button></span>
     }

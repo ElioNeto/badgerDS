@@ -9,4 +9,4 @@ export const Informational: StoryObj = { render: () => <div style={{ display: 'f
   <section><h3>React</h3><Banner message="Your changes are saved" /></section>
   <section><h3>Angular</h3><AngularComponent component={BdsBanner} inputs={{ message: 'Your changes are saved' }} /></section>
 </div> };
-export const Error: StoryObj = { render: () => <FeedbackExample kind="banner" /> };
+export const ErrorBanner: StoryObj = { render: () => <FeedbackExample kind="banner" /> };

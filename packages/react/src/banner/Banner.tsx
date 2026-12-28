@@ -8,7 +8,7 @@ export interface BannerProps {
 }
 export function Banner({ message, tone = 'info', dismissible = false, dismissLabel, onDismiss }: Readonly<BannerProps>) {
   return <div className="bds-banner" data-tone={tone}>
-    <span role={tone === 'error' ? 'alert' : 'status'}>{message}</span>
+    <output role={tone === 'error' ? 'alert' : 'status'}>{message}</output>
     {dismissible && dismissLabel && <span className="bds-focus-room"><button type="button" className="bds-focus" onClick={onDismiss}>{dismissLabel}</button></span>}
   </div>;
 }

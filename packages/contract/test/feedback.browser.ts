@@ -34,14 +34,15 @@ async function mount(framework: string, kind: Kind, initial: Record<string, unkn
     onTestFinished(() => { root.unmount(); host.remove(); });
   } else {
     const app = await createApplication();
-    const component: Type<BdsBanner | BdsSkeleton | BdsToastRegion> = kind === 'toast' ? BdsToastRegion : kind === 'banner' ? BdsBanner : BdsSkeleton;
+    const components: Record<Kind, Type<BdsBanner | BdsSkeleton | BdsToastRegion>> = { toast: BdsToastRegion, banner: BdsBanner, skeleton: BdsSkeleton };
+    const component = components[kind];
     const ref = createComponent(component, { hostElement: host, environmentInjector: app.injector });
     if (ref.instance instanceof BdsToastRegion) {
       ref.instance.dismissed.subscribe(id => events.push(`dismiss:${id}`));
       ref.instance.actionTriggered.subscribe(id => events.push(`action:${id}`));
     } else if (ref.instance instanceof BdsBanner) ref.instance.dismissed.subscribe(() => events.push('dismiss'));
     app.attachView(ref.hostView);
-    update = props => { for (const [name, value] of Object.entries(props)) ref.setInput(name, value); app.tick(); };
+    update = props => { for (const [name, value] of Object.entries(props)) { ref.setInput(name, value); } app.tick(); };
     settle = () => app.tick();
     onTestFinished(() => { app.destroy(); host.remove(); });
   }
