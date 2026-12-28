@@ -32,13 +32,14 @@ function lstatOrAbsent(p, lstat) {
   try {
     return lstat(p);
   } catch (e) {
-    if (e && e.code === 'ENOENT') return undefined;
+    if (e?.code === 'ENOENT') return undefined;
     throw e;
   }
 }
 
 // Exported for the tests; `fs` is replaceable only to inject errors.
-export function removeProjectJson(storybook, fs = { lstatSync, rmSync }) {
+const defaultFs = { lstatSync, rmSync };
+export function removeProjectJson(storybook, fs = defaultFs) {
   const p = join(storybook, REMOVED);
   const st = lstatOrAbsent(p, fs.lstatSync);
   if (!st) return false;
@@ -59,7 +60,11 @@ function manifestOf(label, dir) {
 }
 
 const pathOf = (line) => line.slice(66);
-const byPath = (a, b) => (pathOf(a) < pathOf(b) ? -1 : pathOf(a) > pathOf(b) ? 1 : 0);
+const byPath = (a, b) => {
+  if (pathOf(a) < pathOf(b)) return -1;
+  if (pathOf(a) > pathOf(b)) return 1;
+  return 0;
+};
 const lines = (manifest) => manifest.split('\n').filter(Boolean);
 
 const copyTree = (from, to) => cpSync(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
