@@ -135,3 +135,36 @@ pelo adaptador.
 Pendente do autor: os nomes dos glifos (`state-running`, `state-awaiting-approval`, `state-denied`,
 `state-limit-reached`, `state-done`, `state-account-switched`) continuam **provisórios**, e os desenhos podem mudar com
 eles; os ids em `agent-state.*` dos tokens também seguem como placeholders.
+
+### Atualização da revisão 1 (Tarefa 4)
+
+Os números de silhueta e de contraste acima foram substituídos pelos desta subseção; o texto acima fica como registro
+da primeira medida.
+
+- **Medida de silhueta trocada.** A máscara preenchida só fechava regiões cercadas pelo traço, então um glifo aberto
+  (arco, seta, check) valia só pelo próprio traço, e a IoU media coincidência de pixels, não forma. A silhueta agora é a
+  **envoltória convexa** da tinta renderizada, alinhada pelo centroide antes da IoU: o glifo aberto conta pela área que
+  abrange e a posição não entra na comparação. A medida não tem parâmetro (nenhum raio ou tolerância a escolher). O
+  limite continua **IoU <= 0,70**, a mesma hipótese sem fonte, sem ajuste. A medida falha onde deve: o mesmo glifo aberto
+  deslocado 2 unidades dá 0,95; `state-done` contra o `check` genérico, dois traços abertos parecidos, dá 0,82; círculo
+  contra octógono dá 0,95.
+- **Redesenho.** Com a medida nova, os glifos anteriores tinham quatro pares acima de 0,70: running/account-switched
+  0,88, running/denied 0,76, denied/account-switched 0,75 e limit-reached/account-switched 0,72 (running/limit-reached
+  ficou em 0,70). O limite não mudou; os glifos mudaram: running virou um triângulo de "play", account-switched uma
+  seta horizontal com ponta nas duas extremidades e a ampulheta ficou mais estreita. Depois disso o maior par é
+  denied/limit-reached, 0,63; todos os outros ficam entre 0,32 e 0,57. A verificação sobre os pixels simulados em 16 x 16
+  passou a ser declarada só como checagem de sanidade (maior 0,65); a evidência de daltonismo é o contraste e o ΔE00.
+- **Contraste medido na região do rótulo.** A tinta antes vinha do pixel mais escuro do badge inteiro, que o glifo
+  sozinho já fornecia. Agora o rótulo é medido no recorte da sua própria caixa (e o glifo no da dele): sob as três
+  simulações, a tinta do rótulo contra o preenchimento fica em pelo menos 4,5:1 (o menor é denied sob protanopia, cerca
+  de 6,1:1). Um teste esconde só o rótulo (`opacity: 0` ou `color: transparent`) e a prova do rótulo falha, enquanto a
+  do glifo continua passando. A conclusão de que o rótulo continua legível sob as simulações se apoia nessa medida.
+- **O que a prova cobre.** A prova cobre os glifos `state-*` do ícone, como renderizados no badge, e as cores
+  `color.state.*` dos tokens. Ela **não** cobre os ids `agent-state.*.icon` dos tokens, que seguem placeholders
+  (`spinner`, `hourglass`, `octagon-x`, `gauge`, `check-circle`, `arrow-left-right`) e que o badge não lê. Três desenhos
+  diferem desses ids: denied é um círculo cortado (não um octógono), limit-reached é uma seta sob um teto (não um
+  medidor) e done é um check sem círculo. Alinhar nomes e desenhos entre o ícone e os tokens é item pendente do autor.
+- **Rótulos são obrigação do consumidor.** O rótulo é texto livre da prop `label`. Dar a cada estado um rótulo visível,
+  não vazio e distinto dos demais (denied e limit-reached sobretudo) é obrigação do consumidor, registrada no contrato;
+  o badge não tem como verificá-la. A afirmação de que denied e limit-reached nunca compartilham rótulo vale sob essa
+  obrigação; a de que nunca compartilham glifo vale sempre.
