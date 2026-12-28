@@ -1,5 +1,5 @@
 // Visual snapshot of the icon: every glyph in the three sizes, mounted through the package adapter. The same file
-// runs in packages/angular; each package keeps its own Linux baseline.
+// runs in packages/react; each package keeps its own Linux baseline.
 import '@teamcode/badgerds-tokens/dist/tokens.css';
 import '../../src/base.css';
 import { prepareVisualPage } from '@teamcode/badgerds-contract/visual-page';

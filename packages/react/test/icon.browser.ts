@@ -45,6 +45,15 @@ describe('icon accessibility', () => {
     });
   }
 
+  for (const name of iconNames) {
+    for (const label of [undefined, 'Label']) {
+      it(`has no axe violation: "${name}" ${label ? 'labelled' : 'decorative'}`, async () => {
+        const { adapter } = await mountIcon(label ? { name, label, size: 'md' } : { name, size: 'md' });
+        await expectNoViolations(adapter.container!, { theme: 'dark' });
+      });
+    }
+  }
+
   it('has no keyboard map and stays out of the tab order (so there is no focus ring to keep in .bds-focus-room)', async () => {
     expect(contract.keyboard).toEqual([]);
     const before = document.body.appendChild(document.createElement('button'));

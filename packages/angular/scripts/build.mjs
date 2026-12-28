@@ -17,6 +17,11 @@ try {
   process.exit(1);
 }
 
+// ng-packagr writes an APF manifest at dist/package.json, merged from the package's own exports, so its relative paths
+// point nowhere and it carries files: ["dist"]. The package is consumed and packed from its root package.json, whose
+// exports name the built files directly, so the nested manifest is removed.
+rmSync(join(root, 'dist', 'package.json'));
+
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const targets = [manifest.types, ...Object.values(manifest.exports).flatMap((t) => (typeof t === 'string' ? [t] : Object.values(t)))];
 const missing = targets.filter((target) => !existsSync(join(root, target)));
