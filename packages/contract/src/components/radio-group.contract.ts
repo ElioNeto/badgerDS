@@ -12,6 +12,7 @@
 // and template-driven), where `value` is the initial value of the form (`null`: nothing selected) and `disabled`
 // disables the form control. The observed value is the value of the checked radio, or `null`.
 import type { ComponentContract, JsonValue, Scenario } from '../types';
+import { keyBinding, state } from '../scenarios/descriptors';
 
 const plain = { role: null, tabindex: null };
 const changed = (detail: string) => ({ name: 'changed', detail });
@@ -26,6 +27,16 @@ const options = (disabled?: string): JsonValue =>
 
 const group = { label, options: options() };
 const press = (key: string, target: string) => ({ kind: 'press', key, target }) as const;
+
+function arrowScenario(name: string, key: string, from: string, to: string): Scenario {
+  return {
+    name,
+    states: ['selected', 'focused'],
+    props: { ...group, value: from },
+    steps: [press(key, `radio-${from}`)],
+    expect: { value: to, focus: `radio-${to}`, events: [changed(to)] },
+  };
+}
 
 const scenarios: Scenario[] = [
   {
@@ -61,41 +72,11 @@ const scenarios: Scenario[] = [
     steps: [{ kind: 'click', target: 'radio-a' }],
     expect: { value: 'a', focus: 'radio-a', events: [] },
   },
-  {
-    name: 'ArrowDown moves focus and selection to the next radio',
-    states: ['selected', 'focused'],
-    props: { ...group, value: 'a' },
-    steps: [press('ArrowDown', 'radio-a')],
-    expect: { value: 'b', focus: 'radio-b', events: [changed('b')] },
-  },
-  {
-    name: 'ArrowRight moves focus and selection to the next radio',
-    states: ['selected', 'focused'],
-    props: { ...group, value: 'b' },
-    steps: [press('ArrowRight', 'radio-b')],
-    expect: { value: 'c', focus: 'radio-c', events: [changed('c')] },
-  },
-  {
-    name: 'ArrowDown on the last radio wraps to the first',
-    states: ['selected', 'focused'],
-    props: { ...group, value: 'c' },
-    steps: [press('ArrowDown', 'radio-c')],
-    expect: { value: 'a', focus: 'radio-a', events: [changed('a')] },
-  },
-  {
-    name: 'ArrowUp on the first radio wraps to the last',
-    states: ['selected', 'focused'],
-    props: { ...group, value: 'a' },
-    steps: [press('ArrowUp', 'radio-a')],
-    expect: { value: 'c', focus: 'radio-c', events: [changed('c')] },
-  },
-  {
-    name: 'ArrowLeft moves focus and selection to the previous radio',
-    states: ['selected', 'focused'],
-    props: { ...group, value: 'b' },
-    steps: [press('ArrowLeft', 'radio-b')],
-    expect: { value: 'a', focus: 'radio-a', events: [changed('a')] },
-  },
+  arrowScenario('ArrowDown moves focus and selection to the next radio', 'ArrowDown', 'a', 'b'),
+  arrowScenario('ArrowRight moves focus and selection to the next radio', 'ArrowRight', 'b', 'c'),
+  arrowScenario('ArrowDown on the last radio wraps to the first', 'ArrowDown', 'c', 'a'),
+  arrowScenario('ArrowUp on the first radio wraps to the last', 'ArrowUp', 'a', 'c'),
+  arrowScenario('ArrowLeft moves focus and selection to the previous radio', 'ArrowLeft', 'b', 'a'),
   {
     name: 'the arrows skip a disabled radio',
     states: ['option-disabled', 'selected'],
@@ -279,20 +260,20 @@ export const contract: ComponentContract = {
   ],
   events: [{ name: 'changed', payload: 'string', description: 'The user selected a radio; its value. Not emitted when the owner or the form sets the value.' }],
   states: [
-    { name: 'none-selected', description: 'No radio is checked.' },
-    { name: 'selected', description: 'One radio is checked: accent ring and dot.' },
-    { name: 'focused', description: 'A radio has focus; the ring is drawn on :focus-visible inside .bds-focus-room.' },
-    { name: 'disabled', description: 'Disabled fieldset: every radio is disabled.' },
-    { name: 'option-disabled', description: 'One radio is disabled; the arrows skip it.' },
-    { name: 'invalid', description: 'Required with no selection: the form reports a validation error.' },
-    { name: 'touched', description: 'Focus left the group since mount or the last reset.' },
+    state('none-selected', 'No radio is checked.'),
+    state('selected', 'One radio is checked: accent ring and dot.'),
+    state('focused', 'A radio has focus; the ring is drawn on :focus-visible inside .bds-focus-room.'),
+    state('disabled', 'Disabled fieldset: every radio is disabled.'),
+    state('option-disabled', 'One radio is disabled; the arrows skip it.'),
+    state('invalid', 'Required with no selection: the form reports a validation error.'),
+    state('touched', 'Focus left the group since mount or the last reset.'),
   ],
   keyboard: [
-    { key: 'ArrowDown', target: 'radio-a', effect: 'Focuses and checks the next enabled radio, wrapping to the first (emits changed).', apg: 'APG Radio Group pattern' },
-    { key: 'ArrowRight', target: 'radio-b', effect: 'Same as ArrowDown.', apg: 'APG Radio Group pattern' },
-    { key: 'ArrowUp', target: 'radio-a', effect: 'Focuses and checks the previous enabled radio, wrapping to the last (emits changed).', apg: 'APG Radio Group pattern' },
-    { key: 'ArrowLeft', target: 'radio-b', effect: 'Same as ArrowUp.', apg: 'APG Radio Group pattern' },
-    { key: ' ', target: 'radio-b', effect: 'Checks the focused radio if it is not checked (emits changed).', apg: 'APG Radio Group pattern' },
+    keyBinding('ArrowDown', 'radio-a', 'Focuses and checks the next enabled radio, wrapping to the first (emits changed).', 'APG Radio Group pattern'),
+    keyBinding('ArrowRight', 'radio-b', 'Same as ArrowDown.', 'APG Radio Group pattern'),
+    keyBinding('ArrowUp', 'radio-a', 'Focuses and checks the previous enabled radio, wrapping to the last (emits changed).', 'APG Radio Group pattern'),
+    keyBinding('ArrowLeft', 'radio-b', 'Same as ArrowUp.', 'APG Radio Group pattern'),
+    keyBinding(' ', 'radio-b', 'Checks the focused radio if it is not checked (emits changed).', 'APG Radio Group pattern'),
   ],
   scenarios,
   formScenarios,

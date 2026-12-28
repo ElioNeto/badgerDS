@@ -5,6 +5,7 @@
 // The `click` event is the DOM click (React `onClick`, Angular `(click)` on the host); its detail is not observed
 // (null). The observed value is the label text.
 import type { ComponentContract, Scenario } from '../types';
+import { keyBinding, nativeControlStates, state } from '../scenarios/descriptors';
 
 export const buttonVariants = ['primary', 'secondary'] as const;
 
@@ -108,17 +109,16 @@ export const contract: ComponentContract = {
   ],
   events: [{ name: 'click', payload: 'MouseEvent', description: 'Activation (pointer, Enter or Space). Not emitted while disabled or loading.' }],
   states: [
-    { name: 'primary', description: 'Accent fill (button.primary tokens).' },
-    { name: 'secondary', description: 'Raised surface with the control border.' },
-    { name: 'size-sm', description: 'Minimum size --space-5 (24px).' },
-    { name: 'size-md', description: 'Minimum size --space-6 (32px).' },
-    { name: 'focused', description: 'Has focus; the ring is drawn on :focus-visible inside .bds-focus-room.' },
-    { name: 'disabled', description: 'Native disabled.' },
-    { name: 'loading', description: 'aria-busy="true", a decorative spinner next to the label.' },
+    state('primary', 'Accent fill (button.primary tokens).'),
+    state('secondary', 'Raised surface with the control border.'),
+    state('size-sm', 'Minimum size --space-5 (24px).'),
+    state('size-md', 'Minimum size --space-6 (32px).'),
+    ...nativeControlStates(),
+    state('loading', 'aria-busy="true", a decorative spinner next to the label.'),
   ],
   keyboard: [
-    { key: 'Enter', target: 'root', effect: 'Activates the button (emits click), unless loading.', apg: 'APG Button pattern' },
-    { key: ' ', target: 'root', effect: 'Activates the button (emits click), unless loading.', apg: 'APG Button pattern' },
+    keyBinding('Enter', 'root', 'Activates the button (emits click), unless loading.', 'APG Button pattern'),
+    keyBinding(' ', 'root', 'Activates the button (emits click), unless loading.', 'APG Button pattern'),
   ],
   scenarios,
 };

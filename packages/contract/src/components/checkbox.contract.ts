@@ -9,6 +9,8 @@
 // and template-driven (`ngModel`); there `checked` is the initial value of the form and `disabled` disables the form
 // control. The observed value is the native `checked` and `indeterminate` of the input.
 import type { ComponentContract, Scenario } from '../types';
+import { keyBinding, nativeControlStates, state } from '../scenarios/descriptors';
+import { checkableFormScenarios, checkedProp, disabledCheckableProp } from '../scenarios/checkable-form';
 
 const plain = { role: null, tabindex: null };
 const value = (checked: boolean, indeterminate = false) => ({ checked, indeterminate });
@@ -99,120 +101,42 @@ const scenarios: Scenario[] = [
   },
 ];
 
-const field = { label, name: 'accept' };
-const on: [string, string] = ['accept', 'on'];
-
-const formScenarios: Scenario[] = [
-  {
-    name: 'value: the initial value is rendered and submitted',
-    states: ['checked'],
-    props: { ...field, checked: true },
-    steps: [{ kind: 'submit' }],
-    expect: { value: value(true), form: { submitted: [on], touched: false, valid: true }, events: [] },
+const formScenarios = checkableFormScenarios({
+  field: { label, name: 'accept' },
+  checkedState: 'checked',
+  uncheckedState: 'unchecked',
+  observe: value,
+  titles: {
+    uncheckedSubmit: 'value: an unchecked checkbox is not submitted',
+    changedSubmit: 'value: checking it changes what is submitted',
+    requiredUnchecked: 'validation: a required unchecked checkbox is invalid, and is still submitted without it',
+    requiredChecked: 'validation: checking a required checkbox makes it valid',
+    checkedReset: 'reset: an initially checked checkbox is checked and submitted again',
+    disabledSubmit: 'disabled: a disabled checkbox is neither submitted nor validated',
   },
-  {
-    name: 'value: an unchecked checkbox is not submitted',
-    states: ['unchecked'],
-    props: { ...field, checked: false },
-    steps: [{ kind: 'submit' }],
-    expect: { value: value(false), form: { submitted: [], valid: true }, events: [] },
-  },
-  {
-    name: 'value: checking it changes what is submitted',
-    states: ['checked'],
-    props: { ...field, checked: false },
-    steps: [{ kind: 'click', target: 'root' }, { kind: 'submit' }],
-    expect: { value: value(true), form: { submitted: [on] }, events: [changed(true)] },
-  },
-  {
-    name: 'validation: a required unchecked checkbox is invalid, and is still submitted without it',
-    states: ['invalid'],
-    props: { ...field, checked: false, required: true },
-    steps: [{ kind: 'submit' }],
-    expect: { form: { valid: false, submitted: [] } },
-  },
-  {
-    name: 'validation: checking a required checkbox makes it valid',
-    states: ['checked'],
-    props: { ...field, checked: false, required: true },
-    steps: [{ kind: 'press', key: ' ', target: 'root' }],
-    expect: { value: value(true), form: { valid: true }, events: [changed(true)] },
-  },
-  {
-    name: 'touched: focus alone does not touch it',
-    states: ['focused'],
-    props: { ...field, checked: false },
-    steps: [{ kind: 'focus', target: 'root' }],
-    expect: { focus: 'root', form: { touched: false } },
-  },
-  {
-    name: 'touched: leaving it touches it',
-    states: ['touched'],
-    props: { ...field, checked: false },
-    steps: [
-      { kind: 'focus', target: 'root' },
-      { kind: 'blur', target: 'root' },
-    ],
-    expect: { focus: null, form: { touched: true }, events: [] },
-  },
-  {
-    name: 'reset: restores the initial value and clears touched, without an event',
-    states: ['unchecked', 'touched'],
-    props: { ...field, checked: false },
-    steps: [{ kind: 'click', target: 'root' }, { kind: 'blur', target: 'root' }, { kind: 'reset' }],
-    expect: { value: value(false), form: { touched: false, valid: true }, events: [changed(true)] },
-  },
-  {
-    name: 'reset: an initially checked checkbox is checked and submitted again',
-    states: ['checked'],
-    props: { ...field, checked: true },
-    steps: [{ kind: 'click', target: 'root' }, { kind: 'reset' }, { kind: 'submit' }],
-    expect: { value: value(true), form: { submitted: [on], touched: false }, events: [changed(false)] },
-  },
-  {
-    name: 'disabled: a disabled checkbox is neither submitted nor validated',
-    states: ['disabled'],
-    props: { ...field, checked: true, required: true, disabled: true },
-    steps: [{ kind: 'submit' }],
-    expect: { value: value(true), form: { submitted: [], valid: true }, events: [] },
-  },
-  {
-    name: 'disabled: disabling it later takes it out of the submit',
-    states: ['disabled'],
-    props: { ...field, checked: true },
-    steps: [{ kind: 'setProps', props: { disabled: true } }, { kind: 'submit' }],
-    expect: { value: value(true), form: { submitted: [] } },
-  },
-];
+});
 
 export const contract: ComponentContract = {
   name: 'checkbox',
   parts: ['root', 'label'],
   props: [
     { name: 'label', type: 'string', required: true, description: 'Visible label and accessible name. The checkbox has no built-in text.' },
-    {
-      name: 'checked',
-      type: 'boolean',
-      required: false,
-      default: false,
-      description: 'Checked. React: controlled with onChanged, or `defaultChecked` uncontrolled. Angular: input that seeds the internal state; in a form, the form control value (ControlValueAccessor).',
-    },
+    checkedProp('Checked'),
     { name: 'indeterminate', type: 'boolean', required: false, default: false, description: 'Native mixed state; cleared when the user toggles the box.' },
-    { name: 'disabled', type: 'boolean', required: false, default: false, description: 'Native disabled: not focusable, not submitted, not validated. Angular forms: the disabled state of the control.' },
+    disabledCheckableProp(),
     { name: 'required', type: 'boolean', required: false, default: false, description: 'Must be checked: native required (constraint validation); Angular forms: a required error while unchecked.' },
     { name: 'name', type: 'string', required: false, description: 'Native name: with it the checked box is submitted as name=on.' },
   ],
   events: [{ name: 'changed', payload: 'boolean', description: 'The user toggled the box; the new checked value. Not emitted when the owner or the form sets the value.' }],
   states: [
-    { name: 'unchecked', description: 'Empty box with the control border.' },
-    { name: 'checked', description: 'Accent fill with the check glyph.' },
-    { name: 'indeterminate', description: 'Accent fill with the indeterminate glyph; native mixed state.' },
-    { name: 'focused', description: 'Has focus; the ring is drawn on :focus-visible inside .bds-focus-room.' },
-    { name: 'disabled', description: 'Native disabled.' },
-    { name: 'invalid', description: 'Required and unchecked: the form reports a validation error.' },
-    { name: 'touched', description: 'Focus left the box since mount or the last reset.' },
+    state('unchecked', 'Empty box with the control border.'),
+    state('checked', 'Accent fill with the check glyph.'),
+    state('indeterminate', 'Accent fill with the indeterminate glyph; native mixed state.'),
+    ...nativeControlStates(),
+    state('invalid', 'Required and unchecked: the form reports a validation error.'),
+    state('touched', 'Focus left the box since mount or the last reset.'),
   ],
-  keyboard: [{ key: ' ', target: 'root', effect: 'Toggles the checked state (emits changed) and clears indeterminate.', apg: 'APG Checkbox pattern' }],
+  keyboard: [keyBinding(' ', 'root', 'Toggles the checked state (emits changed) and clears indeterminate.', 'APG Checkbox pattern')],
   scenarios,
   formScenarios,
 };
