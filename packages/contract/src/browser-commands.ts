@@ -8,10 +8,16 @@ export const emulateForcedColors: BrowserCommand<['active' | 'none']> = async (c
   await context.page.emulateMedia({ forcedColors: value });
 };
 
-export const browserCommands = { emulateForcedColors };
+/** Emulates the operating system reduced-motion preference. */
+export const emulateReducedMotion: BrowserCommand<['reduce' | 'no-preference']> = async (context, value) => {
+  await context.page.emulateMedia({ reducedMotion: value });
+};
+
+export const browserCommands = { emulateForcedColors, emulateReducedMotion };
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
     emulateForcedColors: (value: 'active' | 'none') => Promise<void>;
+    emulateReducedMotion: (value: 'reduce' | 'no-preference') => Promise<void>;
   }
 }

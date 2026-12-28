@@ -21,6 +21,13 @@
       "$value": "{color.text.primary}"
     }
   },
+  "toast": {
+    "min-duration": {
+      "$type": "duration",
+      "$value": { "value": 5000, "unit": "ms" },
+      "$description": "Minimum automatic dismissal time for a toast; interaction pauses the timer."
+    }
+  },
   "dialog": {
     "background": {
       "$type": "color",

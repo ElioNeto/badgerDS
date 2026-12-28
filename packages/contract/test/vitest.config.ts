@@ -1,5 +1,6 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { browserCommands } from '../src/browser-commands';
 
 // Browser suites: the DOM helpers (test/dom.browser.ts) and the parity suites (test/*.parity.browser.ts), where each
 // contract runs on the React and the Angular adapter in one browser.
@@ -13,6 +14,6 @@ export default defineConfig({
   test: {
     include: ['test/*.browser.ts'],
     attachmentsDir: 'node_modules/.vitest/attachments',
-    browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' }] },
+    browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' }], commands: browserCommands },
   },
 });
