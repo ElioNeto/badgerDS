@@ -7,34 +7,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTokens } from '../scripts/build.mjs';
+import { knownBelowThreshold, pairs, states, THRESHOLD } from './color-blind-exceptions';
 import { deltaE2000, labOf, labSimulated, machado, type Simulation } from './color-science';
 import { cleanup, realSrcDir, tempDir } from './fixtures';
 
 type Nested = { [key: string]: Nested | string };
 
-/** The threshold of ADR-0002. Never lowered to make a pair pass. */
-const THRESHOLD = 10;
+// The threshold, the state order, the pairs and the accepted exceptions (5 pairs / 8 measurements) live in
+// color-blind-exceptions.ts, shared with the rendered-badge tests of the component packages (F2).
 const simulations: Simulation[] = ['protanopia', 'deuteranopia', 'tritanopia'];
-const states = ['running', 'awaiting-approval', 'denied', 'limit-reached', 'done', 'account-switched'];
-
-/**
- * The 8 measurements below the threshold, which belong to 5 distinct pairs (accent/account-switched x2,
- * running/done x1, awaiting-approval/limit-reached x3, denied/limit-reached x1, denied/done x1), ACCEPTED BY THE AUTHOR as documented exceptions on 2026-12-27 (ADR-0002, sections
- * "Exceções" and "Decisão do autor"): `a|b|simulation` -> ΔE00. Conditions: each state keeps its own icon id and
- * label id (WCAG 1.4.1), F2 must prove them rendered (distinct glyph, visible label, check under simulated
- * protanopia/deuteranopia/tritanopia), and the glyph names are still placeholders. The test fails if a listed value changes (more than 0.01), if a pair
- * not listed falls below the threshold, or if a listed pair reaches the threshold (stale entry).
- */
-const knownBelowThreshold: Record<string, number> = {
-  'accent|account-switched|protanopia': 0.6561,
-  'accent|account-switched|deuteranopia': 5.5946,
-  'running|done|tritanopia': 2.9225,
-  'awaiting-approval|limit-reached|protanopia': 5.4123,
-  'awaiting-approval|limit-reached|deuteranopia': 3.0262,
-  'awaiting-approval|limit-reached|tritanopia': 4.7059,
-  'denied|limit-reached|tritanopia': 6.2054,
-  'denied|done|deuteranopia': 6.8812,
-};
 
 const here = dirname(fileURLToPath(import.meta.url));
 let colors: Record<string, string>;
@@ -49,14 +30,6 @@ beforeAll(async () => {
   colors = { accent: (color.accent as Nested).default as string };
   for (const state of states) colors[state] = (color.state as Nested)[state] as string;
 }, 60_000);
-
-/** The 21 pairs: the blue/violet pair (accent, account-switched) first, then the accent with the other states, then the state pairs. */
-function pairs(): [string, string][] {
-  const out: [string, string][] = [['accent', 'account-switched']];
-  for (const state of states) if (state !== 'account-switched') out.push(['accent', state]);
-  for (let i = 0; i < states.length; i += 1) for (let j = i + 1; j < states.length; j += 1) out.push([states[i]!, states[j]!]);
-  return out;
-}
 
 const distanceHex = (a: string, b: string, kind: Simulation | 'normal'): number => (kind === 'normal' ? deltaE2000(labOf(a), labOf(b)) : deltaE2000(labSimulated(a, kind), labSimulated(b, kind)));
 const distance = (a: string, b: string, kind: Simulation | 'normal'): number => distanceHex(colors[a]!, colors[b]!, kind);

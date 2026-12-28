@@ -108,3 +108,63 @@ de `.bds-focus-room`, um invólucro transparente que reserva `--bds-focus-room` 
 foco, 4px) em todos os lados. O vão mostra a superfície atrás do invólucro e o contorno cai dentro da caixa do
 invólucro. O contrato suportado é exatamente este: o invólucro é a unidade que não pode ser cortada e o espaço reservado é o próprio preenchimento (padding) dele; um ancestral com `overflow: hidden` precisa ser pelo menos do tamanho do invólucro (para um controle de 80px, 88px). Um ancestral menor que o invólucro corta o anel e o vão, e nada no CSS impede isso. Fora dessa composição não há garantia. Os testes de
 navegador (`forced-colors.test.ts`) provam a composição nas cinco superfícies com os seis preenchimentos de estado, sem preenchimento adicionado pela fixture, com um hospedeiro cortante exatamente do tamanho do invólucro (88 x 40), e detectam, com o mesmo predicado, um hospedeiro 2px menor, o controle sem o invólucro e o anel interno.
+
+## Resultado da F2 (Tarefa 4)
+
+A condição 2 da decisão do autor foi provada sobre o que é renderizado. O badge de estado (`StateBadge` no React,
+`bds-state-badge` no Angular) mostra, para cada um dos seis estados, um glifo próprio (o ícone, decorativo), o rótulo
+visível vindo da prop `label` e o preenchimento `color.state.*` com tinta `color.text.on-state`. Os testes
+`packages/{react,angular}/test/state-badge.glyphs.browser.ts` rodam iguais nos dois pacotes, sobre o componente montado
+pelo adaptador.
+
+- **Silhueta.** Cada glifo, como renderizado no badge, é rasterizado em máscara preenchida de 64 x 64 (traço com
+  alfa >= 50%, regiões fechadas preenchidas) e os 15 pares são comparados por IoU. O limite, **IoU <= 0,70**, foi fixado
+  no teste antes da primeira execução e é uma **hipótese sem fonte**, como o ΔE00 10: se um par passar dele, o glifo é
+  redesenhado, não o limite. Na primeira execução todos os pares ficaram abaixo, sem redesenho; o maior foi
+  awaiting-approval/denied (0,42), seguido de denied/account-switched (0,33) e awaiting-approval/limit-reached (0,31);
+  denied/limit-reached ficou em 0,24. A medida consegue falhar: os ícones `info` (círculo) e `error` (octógono), de
+  contorno igual e detalhe interno diferente, dão 0,94.
+- **Daltonismo.** Os pixels do badge renderizado são simulados com as mesmas matrizes de Machado et al. do teste dos
+  tokens. Sob protanopia, deuteranopia e tritanopia, o glifo e o rótulo mantêm contraste de pelo menos 4,5:1 contra o
+  preenchimento simulado (o menor é denied sob protanopia, cerca de 6,1:1), as silhuetas lidas dos pixels simulados
+  (16 x 16) continuam abaixo de IoU 0,70 (maior 0,44) e os seis rótulos são distintos. Os preenchimentos lidos da tela
+  são exatamente os valores dos tokens, e as distâncias entre eles (com uma amostra do acento renderizada ao lado)
+  reproduzem os 5 pares / 8 medições aceitos acima, lidos da mesma lista do teste dos tokens, sem nenhum par novo
+  abaixo de 10.
+
+Pendente do autor: os nomes dos glifos (`state-running`, `state-awaiting-approval`, `state-denied`,
+`state-limit-reached`, `state-done`, `state-account-switched`) continuam **provisórios**, e os desenhos podem mudar com
+eles; os ids em `agent-state.*` dos tokens também seguem como placeholders.
+
+### Atualização da revisão 1 (Tarefa 4)
+
+Os números de silhueta e de contraste acima foram substituídos pelos desta subseção; o texto acima fica como registro
+da primeira medida.
+
+- **Medida de silhueta trocada.** A máscara preenchida só fechava regiões cercadas pelo traço, então um glifo aberto
+  (arco, seta, check) valia só pelo próprio traço, e a IoU media coincidência de pixels, não forma. A silhueta agora é a
+  **envoltória convexa** da tinta renderizada, alinhada pelo centroide antes da IoU: o glifo aberto conta pela área que
+  abrange e a posição não entra na comparação. A medida não tem parâmetro (nenhum raio ou tolerância a escolher). O
+  limite continua **IoU <= 0,70**, a mesma hipótese sem fonte, sem ajuste. A medida falha onde deve: o mesmo glifo aberto
+  deslocado 2 unidades dá 0,95; `state-done` contra o `check` genérico, dois traços abertos parecidos, dá 0,82; círculo
+  contra octógono dá 0,95.
+- **Redesenho.** Com a medida nova, os glifos anteriores tinham quatro pares acima de 0,70: running/account-switched
+  0,88, running/denied 0,76, denied/account-switched 0,75 e limit-reached/account-switched 0,72 (running/limit-reached
+  ficou em 0,70). O limite não mudou; os glifos mudaram: running virou um triângulo de "play", account-switched uma
+  seta horizontal com ponta nas duas extremidades e a ampulheta ficou mais estreita. Depois disso o maior par é
+  denied/limit-reached, 0,63; todos os outros ficam entre 0,32 e 0,57. A verificação sobre os pixels simulados em 16 x 16
+  passou a ser declarada só como checagem de sanidade (maior 0,65); a evidência de daltonismo é o contraste e o ΔE00.
+- **Contraste medido na região do rótulo.** A tinta antes vinha do pixel mais escuro do badge inteiro, que o glifo
+  sozinho já fornecia. Agora o rótulo é medido no recorte da sua própria caixa (e o glifo no da dele): sob as três
+  simulações, a tinta do rótulo contra o preenchimento fica em pelo menos 4,5:1 (o menor é denied sob protanopia, cerca
+  de 6,1:1). Um teste esconde só o rótulo (`opacity: 0` ou `color: transparent`) e a prova do rótulo falha, enquanto a
+  do glifo continua passando. A conclusão de que o rótulo continua legível sob as simulações se apoia nessa medida.
+- **O que a prova cobre.** A prova cobre os glifos `state-*` do ícone, como renderizados no badge, e as cores
+  `color.state.*` dos tokens. Ela **não** cobre os ids `agent-state.*.icon` dos tokens, que seguem placeholders
+  (`spinner`, `hourglass`, `octagon-x`, `gauge`, `check-circle`, `arrow-left-right`) e que o badge não lê. Quatro
+  desenhos diferem desses ids: denied é um círculo cortado (não um octógono), limit-reached é uma seta sob um teto (não
+  um medidor), done é um check sem círculo e, depois do redesenho, running é um triângulo de "play" (não um spinner). Alinhar nomes e desenhos entre o ícone e os tokens é item pendente do autor.
+- **Rótulos são obrigação do consumidor.** O rótulo é texto livre da prop `label`. Dar a cada estado um rótulo visível,
+  não vazio e distinto dos demais (denied e limit-reached sobretudo) é obrigação do consumidor, registrada no contrato;
+  o badge não tem como verificá-la. A afirmação de que denied e limit-reached nunca compartilham rótulo vale sob essa
+  obrigação; a de que nunca compartilham glifo vale sempre.

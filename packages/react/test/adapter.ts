@@ -2,11 +2,12 @@
 // It is generic: a component is registered with its contract and a CSS selector per part, at the end of this file.
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { Icon, type IconProps } from '../src/index';
+import { ICON_GLYPHS, Icon, StateBadge, type IconProps, type StateBadgeProps } from '../src/index';
 
 type Props = Record<string, unknown>;
 
@@ -91,3 +92,21 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
 
 // Registered components.
 export const iconAdapter = () => new ReactAdapter<IconProps>(Icon, iconContract, { parts: { root: 'svg' } });
+export const stateBadgeAdapter = () =>
+  new ReactAdapter<StateBadgeProps>(StateBadge, stateBadgeContract, { parts: stateBadgeParts, value: stateBadgeValue });
+
+/** Parts of the state badge, the same selectors in both packages. */
+export const stateBadgeParts = { root: '.bds-state-badge', icon: '.bds-state-badge svg', label: '.bds-state-badge__label' };
+
+/** The name of the glyph whose paths the svg draws, or `null` when it draws none of them. */
+const drawnGlyph = (svg: Element | null): string | null => {
+  const drawn = JSON.stringify([...(svg?.querySelectorAll('path') ?? [])].map((path) => path.getAttribute('d')));
+  return Object.entries(ICON_GLYPHS).find(([, paths]) => JSON.stringify(paths) === drawn)?.[0] ?? null;
+};
+
+/** The value of the state badge: its state (data-state), the glyph it draws and the text of its label. */
+export const stateBadgeValue = (locate: PartLocator): JsonValue => ({
+  state: locate('root')?.getAttribute('data-state') ?? null,
+  glyph: drawnGlyph(locate('icon')),
+  label: locate('label')?.textContent ?? null,
+});

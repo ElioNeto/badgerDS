@@ -12,6 +12,7 @@
     "./browser-commands": "./src/browser-commands.ts",
     "./dom": "./src/dom.ts",
     "./package.json": "./package.json",
+    "./raster": "./src/raster.ts",
     "./visual-config": "./src/visual-config.ts",
     "./visual-page": "./src/visual-page.ts"
   },
