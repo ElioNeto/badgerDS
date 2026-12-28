@@ -18,7 +18,7 @@ class InputResetMarker {
     const tag = 'bds-input-reset';
     if (view && !view.customElements.get(tag)) {
       view.customElements.define(tag, class extends view.HTMLElement {
-        static formAssociated = true;
+        static readonly formAssociated = true;
 
         formResetCallback(): void {
           this.dispatchEvent(new view.Event(tag));
@@ -109,7 +109,7 @@ export class BdsInput implements ControlValueAccessor, Validator {
   }
 
   writeValue(value: string | null | undefined): void {
-    const text = value ?? '';
+    const text = typeof value === 'string' ? value : '';
     this.formValue.set(text);
     const field = this.field()?.nativeElement;
     if (field && field.value !== text) field.value = text;

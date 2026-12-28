@@ -33,6 +33,22 @@ function render<P extends object>(component: ComponentType<P>, props: P) {
   };
 }
 
+function expectPrivatePassword(form: HTMLFormElement, field: HTMLInputElement, value: string) {
+  expect(field.value).toBe(value);
+  expect(field.getAttribute('value')).toBeNull();
+  expect(form.outerHTML).not.toContain(value);
+  expect(new FormData(form).get('password')).toBe(value);
+}
+
+function PasswordFields({ names }: { names: string[] }) {
+  return [
+    ...names.map((name) => createElement(Input, {
+      key: name, label: name, name, type: 'password', defaultValue: `${name}-secret`,
+    })),
+    createElement('button', { key: 'reset', type: 'reset' }, 'Reset'),
+  ];
+}
+
 describe('input in React forms', () => {
   it('lets a controlled owner reject an edit or replace its value silently', async () => {
     const onChanged = vi.fn();
@@ -72,13 +88,6 @@ describe('input in React forms', () => {
     expect(submitted).toEqual(['a@b.test']);
     expect(onChanged).toHaveBeenCalledTimes(edits);
   });
-
-  function expectPrivatePassword(form: HTMLFormElement, field: HTMLInputElement, value: string) {
-    expect(field.value).toBe(value);
-    expect(field.getAttribute('value')).toBeNull();
-    expect(form.outerHTML).not.toContain(value);
-    expect(new FormData(form).get('password')).toBe(value);
-  }
 
   it('keeps an uncontrolled password out of markup and restores its private default synchronously', async () => {
     const onChanged = vi.fn();
@@ -166,15 +175,6 @@ describe('input in React forms', () => {
   });
 
   it('resets reordered password fields through a native reset button without adding form data', async () => {
-    function PasswordFields({ names }: { names: string[] }) {
-      return [
-        ...names.map((name) => createElement(Input, {
-          key: name, label: name, name, type: 'password', defaultValue: `${name}-secret`,
-        })),
-        createElement('button', { key: 'reset', type: 'reset' }, 'Reset'),
-      ];
-    }
-
     const { form, rerender } = render(PasswordFields, { names: ['first', 'second'] });
     rerender({ names: ['second', 'first'] });
     const fields = form.querySelectorAll('input');
@@ -186,9 +186,9 @@ describe('input in React forms', () => {
   });
 
   it('updates the count description while typing and announces the settled count once on blur', async () => {
-    const { form } = render(CountedInput, {});
+    render(CountedInput, {});
     const field = page.getByRole('textbox', { name: 'Title' });
-    const status = form.querySelector('[role="status"]')!;
+    const status = page.getByRole('status').element();
     const messages: string[] = [];
     const observer = new MutationObserver(() => messages.push(status.textContent!));
     observer.observe(status, { childList: true, characterData: true, subtree: true });

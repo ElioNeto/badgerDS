@@ -8,7 +8,7 @@ export function onInputReset(marker: HTMLElement, restoreValue: () => void): (()
 
   if (!view.customElements.get(inputResetTag)) {
     view.customElements.define(inputResetTag, class extends view.HTMLElement {
-      static formAssociated = true;
+      static readonly formAssociated = true;
 
       formResetCallback(): void {
         this.dispatchEvent(new view.Event(resetEvent));

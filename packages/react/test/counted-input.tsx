@@ -10,7 +10,7 @@ export function CountedInput() {
       <Input label="Title" value={value} onChanged={setValue} describedBy="title-count"
         onBlur={(event) => setAnnouncement(`${event.currentTarget.value.length} characters`)} />
       <span id="title-count">{value.length} characters</span>
-      <span role="status">{announcement}</span>
+      <output>{announcement}</output>
     </>
   );
 }
