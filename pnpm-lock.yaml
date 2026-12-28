@@ -241,13 +241,32 @@ importers:
         version: 2.9.1
 
   packages/angular:
+    dependencies:
+      '@fontsource/inter':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource/jetbrains-mono':
+        specifier: 6.0.1
+        version: 6.0.1
     devDependencies:
       '@angular/core':
         specifier: 22.3.4
         version: 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
+      '@vitest/browser-playwright':
+        specifier: 5.1.2
+        version: 5.1.2(playwright@1.66.1)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))(vitest@5.1.2)
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
+      playwright:
+        specifier: 1.66.1
+        version: 1.66.1
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))
 
   packages/contract:
     devDependencies:
@@ -256,13 +275,32 @@ importers:
         version: 6.0.3
 
   packages/react:
+    dependencies:
+      '@fontsource/inter':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource/jetbrains-mono':
+        specifier: 6.0.1
+        version: 6.0.1
     devDependencies:
+      '@vitest/browser-playwright':
+        specifier: 5.1.2
+        version: 5.1.2(playwright@1.66.1)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))(vitest@5.1.2)
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
+      playwright:
+        specifier: 1.66.1
+        version: 1.66.1
       react:
         specifier: 19.3.1
         version: 19.3.1
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@7.3.8(@types/node@24.19.5)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.109.0)(sass@1.109.0)(yaml@2.9.1))
 
   packages/tokens:
     devDependencies:
@@ -737,6 +775,12 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/inter@6.0.1':
+    resolution: {integrity: sha512-OEfXjNhEHDwkhyLHPWjk3ru0vV65JPP8eL5ga9n28bENQk7YPkkSOzcHwOkuFECruvrKhT1j0a7ezGOVhdIGwg==}
+
+  '@fontsource/jetbrains-mono@6.0.1':
+    resolution: {integrity: sha512-MDLianKJH5ftjBiobI6ZkzSiAbdjudgtSSw2EcNQcktx0mAYdhfcVa1fQIE91Fd0Ii9BU7kYCO1LlPbAZr6PKQ==}
 
   '@inquirer/ansi@2.1.2':
     resolution: {integrity: sha512-gs91nc/KlpNAEWKdSrxZ+Sqwv/IxWMXvGkORdr0gmAz1eDre1o9Y7RCusRMS78TvUyNGiy+nPjQpIsMk2FDZfg==}
@@ -1796,6 +1840,10 @@ packages:
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
@@ -3276,6 +3324,10 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@fontsource/inter@6.0.1': {}
+
+  '@fontsource/jetbrains-mono@6.0.1': {}
+
   '@inquirer/ansi@2.1.2': {}
 
   '@inquirer/checkbox@5.3.2(@types/node@24.19.5)':
@@ -4077,6 +4129,8 @@ snapshots:
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
+
+  axe-core@4.14.1: {}
 
   balanced-match@4.0.4: {}
 

@@ -11,6 +11,8 @@ export const REQUIRED = [
   { dir: 'spike/a-lit-angular', name: 'spike-a-lit-angular' },
   { dir: 'spike/b-react', name: 'spike-b-react' },
   { dir: 'spike/b-angular', name: 'spike-b-angular' },
+  { dir: 'packages/react', name: '@teamcode/badgerds-react' },
+  { dir: 'packages/angular', name: '@teamcode/badgerds-angular' },
 ];
 
 /** Problems that would make a required suite silently not run; empty when all are registered. */
