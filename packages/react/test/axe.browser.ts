@@ -35,4 +35,22 @@ describe('expectNoViolations', () => {
     await expectNoViolations(mount('<button type="button">Save</button>'), { theme: 'dark' });
     expect(document.documentElement.getAttribute('data-theme')).toBe('before');
   });
+
+  it('applies the theme during the run: a theme-dependent target-size failure appears only under that theme', async () => {
+    const style = document.createElement('style');
+    style.textContent = '.probe { display: inline-block; width: 48px; height: 48px; padding: 0; margin: 0; border: 0; } [data-theme="small"] .probe { width: 8px; height: 8px; }';
+    document.head.append(style);
+    try {
+      const root = mount('<button type="button" class="probe" aria-label="First"></button><button type="button" class="probe" aria-label="Second"></button>');
+      await expectNoViolations(root, { theme: 'ok' });
+      await expect(expectNoViolations(root, { theme: 'small' })).rejects.toThrow('target-size');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('fails for a root that is not connected to the document', async () => {
+    const detached = document.createElement('button');
+    await expect(expectNoViolations(detached, { theme: 'dark' })).rejects.toThrow('not connected');
+  });
 });

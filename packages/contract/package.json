@@ -8,13 +8,22 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./visual-config": "./src/visual-config.ts",
+    "./visual-page": "./src/visual-page.ts"
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "visual": "node visual/run.mjs verify",
+    "visual:update": "node visual/run.mjs update"
   },
   "devDependencies": {
-    "typescript": "6.0.3"
+    "@teamcode/badgerds-tokens": "workspace:*",
+    "@types/node": "24.19.5",
+    "@vitest/browser-playwright": "5.1.2",
+    "playwright": "1.66.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }
