@@ -10,3 +10,5 @@ export * from './state-badge/index';
 export * from './switch/index';
 export * from './tabs/index';
 export * from './menu/index';
+export * from './tooltip/index';
+export * from './dialog/index';

@@ -1,0 +1,9 @@
+.bds-dialog {
+  color: var(--color-text-primary);
+  background: var(--color-surface-raised);
+  border: var(--stroke-1) solid var(--input-border);
+  padding: var(--space-4);
+  max-inline-size: calc(100vw - var(--space-6));
+  max-block-size: calc(100vh - var(--space-6));
+}
+.bds-dialog::backdrop { background: color-mix(in srgb, var(--color-black) 60%, transparent); }
