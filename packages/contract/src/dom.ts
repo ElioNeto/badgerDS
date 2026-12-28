@@ -15,6 +15,25 @@ export const OUTSIDE_PARTS = '(outside parts)';
 const ariaOf = (element: Element) =>
   element.getAttributeNames().filter((name) => name === 'role' || name === 'tabindex' || name.startsWith('aria-'));
 
+function normalizeComboboxAria(contract: ComponentContract, locate: PartLocator, aria: Observation['aria']) {
+  const root = contract.name === 'combobox' ? locate('root') : null;
+  if (!root) return;
+  const popup = locate('listbox');
+  const controls = root.getAttribute('aria-controls');
+  if (controls != null) {
+    const target = root.ownerDocument.getElementById(controls);
+    if (!target || target !== popup || target.getAttribute('role') !== 'listbox') throw new Error(`combobox aria-controls does not reference its listbox: ${controls}`);
+    aria.root['aria-controls'] = '@listbox';
+  }
+  const active = root.getAttribute('aria-activedescendant');
+  if (active == null) return;
+  const target = root.ownerDocument.getElementById(active);
+  const options = Array.from(popup?.querySelectorAll('[role="option"]') ?? []);
+  if (!target || !options.includes(target)) throw new Error(`combobox aria-activedescendant does not reference an option in its listbox: ${active}`);
+  const part = contract.parts.find((name) => locate(name) === target);
+  aria.root['aria-activedescendant'] = part ? `@${part}` : `@option[${options.indexOf(target)}]`;
+}
+
 /**
  * The `aria` field of an observation. For each rendered part: every `role`, `tabindex` and `aria-*` attribute present,
  * plus the floor that `observedAria` lists (`null` when absent), so an attribute only one implementation adds still
@@ -30,6 +49,7 @@ export function readAria(contract: ComponentContract, locate: PartLocator, scope
     parts.add(element);
     aria[part] = Object.fromEntries([...new Set([...floor, ...ariaOf(element)])].sort().map((name) => [name, element.getAttribute(name)]));
   }
+  normalizeComboboxAria(contract, locate, aria);
   const outside: Record<string, string | null> = {};
   let n = 0;
   for (const element of scope?.querySelectorAll('*') ?? []) {
@@ -54,7 +74,7 @@ export function focusedPart(contract: ComponentContract, locate: PartLocator): s
  * become enabled instead, so the click on it is forced.
  */
 const isDisabledTarget = (element: Element) =>
-  element.matches(':disabled') || element.closest('label')?.control?.matches(':disabled') === true;
+  element.matches(':disabled') || !!element.closest('[aria-disabled="true"]') || element.closest('label')?.control?.matches(':disabled') === true;
 
 /** Escapes the characters the keyboard syntax of userEvent reads as key descriptors. */
 const literal = (text: string) => text.replace(/[{[]/g, (c) => c + c);

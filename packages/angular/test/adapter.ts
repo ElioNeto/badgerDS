@@ -7,13 +7,15 @@ import { createApplication } from '@angular/platform-browser';
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
+import { contract as comboboxContract } from '@teamcode/badgerds-contract/components/combobox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as inputContract } from '@teamcode/badgerds-contract/components/input';
 import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
+import { contract as selectContract } from '@teamcode/badgerds-contract/components/select';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsButton, BdsCheckbox, BdsIcon, BdsInput, BdsRadio, BdsRadioGroup, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { BdsButton, BdsCheckbox, BdsCombobox, BdsIcon, BdsInput, BdsRadio, BdsRadioGroup, BdsSelect, BdsStateBadge, BdsSwitch, ICON_GLYPHS, type ComboboxFilter } from '@teamcode/badgerds-angular';
 import { AngularFormAdapter, type AngularFormMode } from './forms';
 
 export interface AngularAdapterOptions {
@@ -95,6 +97,45 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
 }
 
 // Registered components.
+const comboboxOptions = {
+  parts: {
+    root: 'input[role="combobox"]', label: '.bds-combobox__label', listbox: '[role="listbox"]',
+    'option-a': '[role="option"][data-value="a"]', 'option-b': '[role="option"][data-value="b"]',
+    'option-c': '[role="option"][data-value="c"]', status: '.bds-combobox__status',
+  },
+  // The visible input holds the search query. The named native input holds the committed value.
+  value: (locate: PartLocator) => locate('root')!.closest('.bds-combobox')!.querySelector<HTMLInputElement>('input[type="hidden"]')!.value,
+};
+
+const valuePrefix: ComboboxFilter = (query, option) => option.value.startsWith(query);
+function comboboxInputs({ filterMode, ...inputs }: Record<string, unknown>) {
+  return filterMode === 'value-prefix' ? { ...inputs, filter: valuePrefix } : inputs;
+}
+
+class ComboboxAdapter extends AngularAdapter<Record<string, unknown>> {
+  override mount(props: Record<string, unknown>) { return super.mount(comboboxInputs(props)); }
+}
+class ComboboxFormAdapter extends AngularFormAdapter<Record<string, unknown>> {
+  override mount(props: Record<string, unknown>) { return super.mount(comboboxInputs(props)); }
+}
+
+export const comboboxAdapter = () => new ComboboxAdapter(BdsCombobox, comboboxContract, comboboxOptions);
+export const comboboxFormAdapter = (mode: AngularFormMode) => new ComboboxFormAdapter(comboboxContract, {
+  ...comboboxOptions,
+  form: {
+    selector: 'bds-combobox', imports: [BdsCombobox], model: 'value',
+    inputs: ['label', 'options', 'name', 'placeholder', 'required', 'noResultsText', 'filter'],
+  },
+}, mode);
+
+export const selectParts = { root: 'select.bds-select__control', label: '.bds-select__label' };
+export const selectValue = (locate: PartLocator): JsonValue => (locate('root') as HTMLSelectElement | null)?.value ?? null;
+export const selectAdapter = () => new AngularAdapter(BdsSelect, selectContract, { parts: selectParts, value: selectValue });
+export const selectFormAdapter = (mode: AngularFormMode) => new AngularFormAdapter(selectContract, {
+  parts: selectParts, value: selectValue,
+  form: { selector: 'bds-select', imports: [BdsSelect], model: 'value', inputs: ['label', 'options', 'name', 'placeholder', 'required'] },
+}, mode);
+
 export const inputParts = { root: 'input.bds-input__control', label: '.bds-input__label' };
 export const inputValue = (locate: PartLocator): JsonValue => (locate('root') as HTMLInputElement | null)?.value ?? null;
 export const inputAdapter = () => new AngularAdapter(BdsInput, inputContract, { parts: inputParts, value: inputValue });
