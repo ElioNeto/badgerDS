@@ -395,7 +395,10 @@ final, site e Storybook juntos, com o mesmo contrato de arquivos regulares e nã
 oculto, link simbólico ou arquivo especial na saída do Storybook falha o build. A única exclusão é
 `project.json` na raiz da saída do Storybook: o Storybook grava ali metadados do build (horários,
 gerenciador de pacotes, versões), que mudariam o digest a cada build e não precisam estar no site
-público. Sem essa exclusão a segunda execução manual, a que leva o digest varrido, nunca teria o
+público; ele só é apagado depois que as duas árvores passaram no contrato. O outro dado derivado
+do relógio, o manifesto de componentes do Storybook (`manifests/components.json` e
+`components.html`, com a duração do docgen), deixou de ser gerado: `features.componentsManifest`
+fica `false` em `packages/stories/.storybook/main.ts`, e nada mais é excluído. Sem essa exclusão a segunda execução manual, a que leva o digest varrido, nunca teria o
 mesmo digest da primeira. Por isso a varredura de termos do artefato exato (item "Varredura nos
 artefatos exatos") vale também para o Storybook: o digest digitado no deploy é o do artefato
 inteiro que passou pela varredura, e o build reprodutível a partir do mesmo commit garante que a

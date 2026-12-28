@@ -4,17 +4,20 @@
 // is the manifest of <stage>/dist (format and contract of dist-manifest.mjs). Prints the digest.
 //
 // Steps, each failing closed:
-//   1. Removes <storybook>/project.json, the only exclusion: Storybook writes build metadata there
-//      (timestamps, package manager, versions), which makes the digest differ on every build and
-//      does not belong on the public site. Anything other than a regular file at that path fails.
+//   1. Requires each built tree, complete and as built, to pass the manifest contract on its own
+//      (regular, non-hidden files; no symlink, hardlink or special file, including the roots).
 //   2. Refuses a site tree that already has a storybook entry (it would collide).
-//   3. Requires each built tree to pass the manifest contract on its own (regular, non-hidden files).
+//   3. Only then removes <storybook>/project.json, the only exclusion: Storybook writes build
+//      metadata there (timestamps, package manager, versions), which makes the digest differ on
+//      every build and does not belong on the public site. Only ENOENT means absent; any other
+//      error, or anything but a regular file at that path, fails. The Storybook manifest is then
+//      computed again without it.
 //   4. Refuses an existing <stage>/dist, copies both trees and writes the manifest of the final tree.
 //   5. Staged == built: the staged manifest must equal the site lines plus the Storybook lines under
 //      storybook/, in the manifest order (sorted by code unit).
 //
 // Usage: node stage-artifact.mjs --site <dir> --storybook <dir> --stage <dir>
-import { cpSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ManifestError, buildManifest } from './dist-manifest.mjs';
@@ -24,16 +27,25 @@ export class StageError extends Error {}
 const STORYBOOK_DIR = 'storybook';
 const REMOVED = 'project.json';
 
-function removeProjectJson(storybook) {
-  const p = join(storybook, REMOVED);
-  let st;
+// lstat that returns undefined only for ENOENT; every other error propagates.
+function lstatOrAbsent(p, lstat) {
   try {
-    st = lstatSync(p);
-  } catch {
-    return false;
+    return lstat(p);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return undefined;
+    throw e;
   }
-  if (!st.isFile() || st.isSymbolicLink()) throw new StageError(`${REMOVED} in the Storybook is not a regular file`);
-  rmSync(p);
+}
+
+// Exported for the tests; `fs` is replaceable only to inject errors.
+export function removeProjectJson(storybook, fs = { lstatSync, rmSync }) {
+  const p = join(storybook, REMOVED);
+  const st = lstatOrAbsent(p, fs.lstatSync);
+  if (!st) return false;
+  if (!st.isFile() || st.isSymbolicLink() || st.nlink > 1) {
+    throw new StageError(`${REMOVED} in the Storybook is not a regular, unlinked file`);
+  }
+  fs.rmSync(p);
   return true;
 }
 
@@ -54,14 +66,15 @@ const copyTree = (from, to) => cpSync(from, to, { recursive: true, errorOnExist:
 
 // `copy` is replaceable only so the tests can reach the staged == built check with a faulty copy.
 export function stageArtifact({ site, storybook, stage }, copy = copyTree) {
-  const removed = removeProjectJson(storybook);
-  if (existsSync(join(site, STORYBOOK_DIR))) {
+  const siteManifest = manifestOf('site', site);
+  manifestOf('Storybook', storybook);
+  if (lstatOrAbsent(join(site, STORYBOOK_DIR), lstatSync)) {
     throw new StageError('the site build already has a storybook entry; it would collide with the Storybook');
   }
-  const siteManifest = manifestOf('site', site);
+  const removed = removeProjectJson(storybook);
   const storybookManifest = manifestOf('Storybook', storybook);
   const dist = join(stage, 'dist');
-  if (existsSync(dist)) throw new StageError(`${dist} already exists`);
+  if (lstatOrAbsent(dist, lstatSync)) throw new StageError(`${dist} already exists`);
   mkdirSync(stage, { recursive: true });
   copy(site, dist);
   copy(storybook, join(dist, STORYBOOK_DIR));

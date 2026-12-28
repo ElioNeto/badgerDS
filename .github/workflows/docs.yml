@@ -37,7 +37,10 @@ name: docs
 # The Storybook output goes through the same check: a hidden file, symlink or special file in it
 # fails the build. One file is excluded, by a fixed rule: dist/storybook/project.json, build
 # metadata that Storybook writes with timestamps (and package manager and versions); it would make
-# every build differ and does not belong on the public site. Nothing else is filtered. The manifest
+# every build differ and does not belong on the public site. It is removed only after both trees
+# passed the contract. Nothing else is filtered. The other clock-derived output, the component
+# manifest (manifests/components.json and .html, with the docgen duration), is not generated at all:
+# packages/stories/.storybook/main.ts sets features.componentsManifest to false. The manifest
 # is computed on the final staged tree (site and Storybook), and the build fails unless it equals
 # the union of the manifests of the two built trees, the Storybook lines under storybook/.
 #
@@ -128,8 +131,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            # Site and Storybook: removes dist/storybook/project.json, checks the contract of both
-            # trees, the collision and staged == built (site/scripts/stage-artifact.mjs).
+            # Site and Storybook: checks both trees and the collision, removes project.json,
+            # then checks staged == built (site/scripts/stage-artifact.mjs).
             digest="$(node site/scripts/stage-artifact.mjs --site site/.vitepress/dist --storybook dist/storybook --stage stage)"
             label="site and Storybook"
           else
