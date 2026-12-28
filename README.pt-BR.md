@@ -5,6 +5,9 @@ agentes.
 
 [Read in English](README.md)
 
+Site de documentação: <https://elioneto.github.io/badgerDS/>. Exemplos dos componentes, React e
+Angular lado a lado: <https://elioneto.github.io/badgerDS/storybook/>.
+
 ## Status
 
 Pré-alfa. O repositório está em construção: a fase F0 (decisão de entrega) e a fase F1 (tokens)

@@ -1,6 +1,22 @@
 name: docs
 
-# Documentation site (VitePress, in site/) and its guarded publication on GitHub Pages.
+# Documentation site (VitePress, in site/) and, on demand, the local Storybook (packages/stories),
+# with their guarded publication on GitHub Pages as one artifact.
+#
+# What runs when:
+#   push, pull_request   light, site-only build (VitePress, no root install, no Storybook): catches
+#                        a broken site cheaply. Its artifact holds the site alone and is never
+#                        deployed (verify and deploy run only on workflow_dispatch).
+#   workflow_dispatch    full build: installs the root workspace, builds the Storybook
+#                        (stories:build) and stages it with the site. This is the only artifact
+#                        that can be scanned and deployed.
+#
+# Artifact layout of a dispatch run (stage/dist, published at https://elioneto.github.io/badgerDS/):
+#   /            the VitePress site (site/.vitepress/dist)
+#   /storybook/  the Storybook build (dist/storybook; its HTML uses relative asset URLs, so it
+#                works under /badgerDS/storybook/)
+# Staging is done by site/scripts/stage-artifact.mjs (Node built-ins only, tested). It fails if
+# the site has its own storybook entry (collision).
 #
 # The repository is public (opened on 2026-12-27, see the ADR section "Evidências externas") and
 # GitHub Pages publishes publicly. For that reason the deploy job stays OFF until the author
@@ -18,12 +34,28 @@ name: docs
 # the contract of the Pages packager, so the manifest covers exactly the files that
 # upload-pages-artifact will include. The intermediate artifact is also uploaded without hidden
 # files, from a non-hidden staging directory.
-# The build job stores dist and its manifest as the artifact "site-dist" and prints the digest in
-# the step summary. The digest to type as artifact_sha256 is the one of the artifact that went
-# through the gate item "Varredura nos artefatos exatos" (terms scan on the exact artifact).
+# The Storybook output goes through the same check: a hidden file, symlink or special file in it
+# fails the build. One file is excluded, by a fixed rule: dist/storybook/project.json, build
+# metadata that Storybook writes with timestamps (and package manager and versions); it would make
+# every build differ and does not belong on the public site. It is removed only after both trees
+# passed the contract. Nothing else is filtered. The other clock-derived output, the component
+# manifest (manifests/components.json and .html, with the docgen duration), is not generated at all:
+# packages/stories/.storybook/main.ts sets features.componentsManifest to false. The manifest
+# is computed on the final staged tree (site and Storybook), and the build fails unless it equals
+# the union of the manifests of the two built trees, the Storybook lines under storybook/.
+#
+# Procedure: a dispatch run without artifact_sha256 builds, uploads "site-dist", prints the digest
+# in the step summary and fails in verify on purpose. The author runs the gate item "Varredura nos
+# artefatos exatos" (terms scan on the exact artifact) on that artifact, which covers the site and
+# the Storybook together, then dispatches again with that digest as artifact_sha256. The second run
+# rebuilds; the deploy only goes ahead if the rebuild has the same digest, which relies on the
+# build being reproducible from the same commit (the reason for the project.json rule).
 #
 # Jobs:
-#   build   contents: read. Builds, checks licenses, writes the manifest, stages and uploads "site-dist".
+#   build   contents: read. Installs and builds the site and checks its licenses; on
+#           workflow_dispatch only, also installs the root workspace (separate lockfile), checks
+#           its licenses and builds the Storybook. Stages, writes the manifest and uploads
+#           "site-dist".
 #   verify  contents: read only (no id-token, no pages). Only on workflow_dispatch. Exact,
 #           case-sensitive checks of event, ref and variable; downloads the artifact, recomputes
 #           the digest from the downloaded files and requires input == recomputed == build output.
@@ -33,13 +65,21 @@ name: docs
 # Any mismatch fails closed. A manual run with the variable unset fails in verify on purpose.
 
 on:
+  # Inputs of the light site-only build: the site (including site/scripts), the license check it
+  # runs with its allowlist, the Node version and this workflow.
   pull_request:
     paths:
       - "site/**"
+      - "scripts/check-licenses.mjs"
+      - ".license-allowlist.json"
+      - ".nvmrc"
       - ".github/workflows/docs.yml"
   push:
     paths:
       - "site/**"
+      - "scripts/check-licenses.mjs"
+      - ".license-allowlist.json"
+      - ".nvmrc"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
     inputs:
@@ -58,7 +98,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     outputs:
       digest: ${{ steps.digest.outputs.digest }}
     steps:
@@ -69,6 +109,15 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable
+      - name: Install root workspace dependencies (Storybook, dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm install --frozen-lockfile
+      - name: Check root workspace licenses (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm run licenses
+      - name: Build Storybook (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm run stories:build
       - name: Install site dependencies
         working-directory: site
         run: pnpm install --frozen-lockfile
@@ -77,20 +126,29 @@ jobs:
       - name: Build site
         working-directory: site
         run: pnpm run build
-      - name: Write manifest, stage artifact and compute digest
+      - name: Stage artifact, write manifest and compute digest
         id: digest
         run: |
           set -euo pipefail
-          mkdir -p stage
-          digest="$(node site/scripts/dist-manifest.mjs site/.vitepress/dist --out stage/dist.manifest.txt)"
-          cp -R --no-dereference site/.vitepress/dist stage/dist
-          staged="$(node site/scripts/dist-manifest.mjs stage/dist)"
-          if [ "${digest}" != "${staged}" ]; then
-            echo "::error::staged tree differs from the built tree"
-            exit 1
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            # Site and Storybook: checks both trees and the collision, removes project.json,
+            # then checks staged == built (site/scripts/stage-artifact.mjs).
+            digest="$(node site/scripts/stage-artifact.mjs --site site/.vitepress/dist --storybook dist/storybook --stage stage)"
+            label="site and Storybook"
+          else
+            # Site only (push, pull_request), as before the Storybook was added.
+            mkdir -p stage
+            digest="$(node site/scripts/dist-manifest.mjs site/.vitepress/dist --out stage/dist.manifest.txt)"
+            cp -R --no-dereference site/.vitepress/dist stage/dist
+            staged="$(node site/scripts/dist-manifest.mjs stage/dist)"
+            if [ "${digest}" != "${staged}" ]; then
+              echo "::error::staged tree differs from the built tree"
+              exit 1
+            fi
+            label="site only, not deployable"
           fi
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "Artifact manifest sha256: ${digest}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Artifact manifest sha256 (${label}): ${digest}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site-dist

@@ -381,6 +381,29 @@ está escrito que não diz.
 - **Varredura nos artefatos exatos** (item 3: digest do tarball npm e do build do Storybook):
   ainda não aplicável, nada foi empacotado nem publicado.
 
+### Storybook no site publicado (2026-12-28)
+
+A pedido do autor, o artefato do site (`site-dist`, workflow `docs.yml`) passa a levar também o
+Storybook de `packages/stories`, em `storybook/` (endereço final
+`https://elioneto.github.io/badgerDS/storybook/`), e só sob demanda: push e pull request continuam
+com o build leve, só do site (sem instalar o workspace raiz e sem Storybook), e o artefato com site
+e Storybook só é montado na execução manual (`workflow_dispatch`), a única que chega a `verify` e
+`deploy`. Não há porta nova nem caminho próprio de publicação: o Storybook passa pela mesma
+barreira do site (execução manual em `main`, `PAGES_DEPLOY_ENABLED` exatamente `true` e digest
+informado igual ao recalculado em `verify` e em `deploy`). O manifesto e o digest cobrem a árvore
+final, site e Storybook juntos, com o mesmo contrato de arquivos regulares e não ocultos; arquivo
+oculto, link simbólico ou arquivo especial na saída do Storybook falha o build. A única exclusão é
+`project.json` na raiz da saída do Storybook: o Storybook grava ali metadados do build (horários,
+gerenciador de pacotes, versões), que mudariam o digest a cada build e não precisam estar no site
+público; ele só é apagado depois que as duas árvores passaram no contrato. O outro dado derivado
+do relógio, o manifesto de componentes do Storybook (`manifests/components.json` e
+`components.html`, com a duração do docgen), deixou de ser gerado: `features.componentsManifest`
+fica `false` em `packages/stories/.storybook/main.ts`, e nada mais é excluído. Sem essa exclusão a segunda execução manual, a que leva o digest varrido, nunca teria o
+mesmo digest da primeira. Por isso a varredura de termos do artefato exato (item "Varredura nos
+artefatos exatos") vale também para o Storybook: o digest digitado no deploy é o do artefato
+inteiro que passou pela varredura, e o build reprodutível a partir do mesmo commit garante que a
+reconstrução da execução de deploy é igual a ele.
+
 ## Bootstrap das guardas de CI
 
 Os jobs `identity` e `gitleaks` do `ci.yml` usam script, política (`.identity-policy.json`) e
