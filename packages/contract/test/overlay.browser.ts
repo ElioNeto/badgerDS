@@ -5,14 +5,12 @@ import '../../react/src/base.css';
 import { Component, createComponent, signal } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import { BdsDialog, BdsMenu, BdsTooltip } from '../../angular/test/navigation-components';
-import { createElement, useState } from 'react';
+import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { Dialog } from '../../react/src/dialog';
-import { Tooltip } from '../../react/src/tooltip';
-import { Menu } from '../../react/src/menu';
+import { ReactFixture } from './overlay-fixture';
 import { expectNoViolations } from '../../react/test/axe';
 
 class AngularFixture { readonly outer = signal(false); readonly inner = signal(false); modal = true; }
@@ -29,21 +27,6 @@ Component({ selector: 'overlay-test', imports: [BdsDialog, BdsMenu, BdsTooltip],
     </bds-dialog>
   </bds-dialog>
 ` })(AngularFixture);
-
-function ReactFixture({ modal }: Readonly<{ modal: boolean }>) {
-  const [outer, setOuter] = useState(false);
-  const [inner, setInner] = useState(false);
-  return createElement('div', null,
-    createElement('button', { type: 'button', 'data-open': true, onClick: () => setOuter(true) }, 'Open'),
-    createElement(Menu, { label: 'Actions', items: [{ value: 'open', label: 'Open dialog' }], onSelect: () => setOuter(true) }),
-    createElement(Dialog, { open: outer, modal, labelledBy: 'react-outer', onCloseRequested: () => setOuter(false), children: [
-      createElement('h2', { id: 'react-outer' }, 'Outer'),
-      createElement(Tooltip, { content: 'Helpful text', children: createElement('button', { type: 'button', 'data-help': true, 'aria-describedby': undefined }, 'Help') }),
-      createElement('button', { type: 'button', 'data-nested': true, onClick: () => setInner(true) }, 'Nested'),
-      createElement('button', { type: 'button', 'data-last': true, onClick: () => setOuter(false) }, 'Close'),
-      createElement(Dialog, { open: inner, labelledBy: 'react-inner', onCloseRequested: () => setInner(false), children: [
-        createElement('h2', { id: 'react-inner' }, 'Inner'), createElement('button', { type: 'button', onClick: () => setInner(false) }, 'Close inner')] })] }));
-}
 
 async function mount(framework: string, modal = true) {
   const host = document.body.appendChild(document.createElement('div'));

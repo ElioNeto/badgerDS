@@ -43,10 +43,10 @@ function wrap(event: KeyboardEvent<HTMLDialogElement>) {
   nodes.sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
   if (!nodes.length) { event.preventDefault(); dialog.focus(); return; }
   const active = dialog.ownerDocument.activeElement;
-  const edge = event.shiftKey ? nodes[0] : nodes[nodes.length - 1];
+  const edge = event.shiftKey ? nodes[0] : nodes.at(-1);
   if (active !== edge) return;
   event.preventDefault();
-  (event.shiftKey ? nodes[nodes.length - 1] : nodes[0]).focus();
+  (event.shiftKey ? nodes.at(-1)! : nodes[0]).focus();
 }
 
 export function Dialog({ open, modal = true, labelledBy, children, onCloseRequested, onClose }: Readonly<DialogProps>) {
@@ -54,11 +54,11 @@ export function Dialog({ open, modal = true, labelledBy, children, onCloseReques
   const release = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     const dialog = ref.current!;
-    if (!open) { if (dialog.open) dialog.close(); return; }
+    if (!open) { if (dialog.open) { dialog.close(); } return; }
     if (!dialog.open) { if (modal) dialog.showModal(); else dialog.show(); }
     const unlock = modal ? lockScroll(dialog.ownerDocument) : undefined;
     release.current = unlock;
-    return () => { if (dialog.open) dialog.close(); unlock?.(); if (release.current === unlock) release.current = undefined; };
+    return () => { if (dialog.open) { dialog.close(); } unlock?.(); if (release.current === unlock) { release.current = undefined; } };
   }, [open, modal]);
   return <dialog ref={ref} className="bds-dialog" aria-labelledby={labelledBy} onKeyDown={wrap}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); onCloseRequested?.(); }}
