@@ -240,6 +240,30 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  packages/angular:
+    devDependencies:
+      '@angular/core':
+        specifier: 22.3.4
+        version: 22.3.4(@angular/compiler@22.3.4)(rxjs@7.8.2)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
+  packages/contract:
+    devDependencies:
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
+  packages/react:
+    devDependencies:
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   packages/tokens:
     devDependencies:
       ajv:

@@ -1,0 +1,32 @@
+{
+  "name": "@teamcode/badgerds-angular",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Native Angular components of badgerDS (ADR-0004, approach B). Pre-alpha, not published.",
+  "license": "MIT",
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.3.4"
+  },
+  "devDependencies": {
+    "@angular/core": "22.3.4",
+    "typescript": "6.0.3"
+  }
+}

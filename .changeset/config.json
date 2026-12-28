@@ -5,6 +5,9 @@
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
   "ignore": [
+    "@teamcode/badgerds-angular",
+    "@teamcode/badgerds-contract",
+    "@teamcode/badgerds-react",
     "spike-a-lit",
     "spike-a-lit-angular",
     "spike-a-lit-react",

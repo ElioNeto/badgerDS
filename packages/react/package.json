@@ -1,0 +1,31 @@
+{
+  "name": "@teamcode/badgerds-react",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Native React components of badgerDS (ADR-0004, approach B). Pre-alpha, not published.",
+  "license": "MIT",
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "typescript": "6.0.3"
+  }
+}
