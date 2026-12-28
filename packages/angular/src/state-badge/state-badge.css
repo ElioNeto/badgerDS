@@ -1,0 +1,50 @@
+/*
+ * State badge: the glyph and the label of an agent state on the state color (ADR-0002: color is never the only
+ * signal). The fill is color.state.<state>, the glyph (currentColor) and the label are color.text.on-state, whose
+ * contrast against every state fill is in the contrast matrix of the tokens. Not interactive: no focus style. In forced
+ * colors the fill is dropped by the browser, so a transparent border, present in every mode to keep the size, becomes
+ * the forced text color. Logical properties only. This file is identical in packages/react and packages/angular; the
+ * parity suite in packages/contract fails if the two copies differ.
+ */
+.bds-state-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border: var(--stroke-1) solid transparent;
+  background-color: var(--bds-state-badge-fill, var(--color-state-running));
+  color: var(--color-text-on-state);
+  font-family: var(--font-family-interface);
+  white-space: nowrap;
+}
+
+.bds-state-badge[data-state="running"] {
+  --bds-state-badge-fill: var(--color-state-running);
+}
+
+.bds-state-badge[data-state="awaiting-approval"] {
+  --bds-state-badge-fill: var(--color-state-awaiting-approval);
+}
+
+.bds-state-badge[data-state="denied"] {
+  --bds-state-badge-fill: var(--color-state-denied);
+}
+
+.bds-state-badge[data-state="limit-reached"] {
+  --bds-state-badge-fill: var(--color-state-limit-reached);
+}
+
+.bds-state-badge[data-state="done"] {
+  --bds-state-badge-fill: var(--color-state-done);
+}
+
+.bds-state-badge[data-state="account-switched"] {
+  --bds-state-badge-fill: var(--color-state-account-switched);
+}
+
+@media (forced-colors: active) {
+  .bds-state-badge {
+    border-color: CanvasText;
+  }
+}

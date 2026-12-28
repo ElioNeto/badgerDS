@@ -6,8 +6,9 @@ import { createComponent, reflectComponentType, type ApplicationRef, type Compon
 import { createApplication } from '@angular/platform-browser';
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsIcon } from '@teamcode/badgerds-angular';
+import { BdsIcon, BdsStateBadge } from '@teamcode/badgerds-angular';
 
 export interface AngularAdapterOptions {
   /** CSS selector of each part of the contract, searched inside the mount container. */
@@ -84,3 +85,13 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
 
 // Registered components.
 export const iconAdapter = () => new AngularAdapter(BdsIcon, iconContract, { parts: { root: 'svg' } });
+export const stateBadgeAdapter = () => new AngularAdapter(BdsStateBadge, stateBadgeContract, { parts: stateBadgeParts, value: stateBadgeValue });
+
+/** Parts of the state badge, the same selectors in both packages. */
+export const stateBadgeParts = { root: '.bds-state-badge', icon: '.bds-state-badge svg', label: '.bds-state-badge__label' };
+
+/** The value of the state badge: its state (data-state) and the text of its label. */
+export const stateBadgeValue = (locate: PartLocator): JsonValue => ({
+  state: locate('root')?.getAttribute('data-state') ?? null,
+  label: locate('label')?.textContent ?? null,
+});

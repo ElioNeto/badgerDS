@@ -2,11 +2,12 @@
 // It is generic: a component is registered with its contract and a CSS selector per part, at the end of this file.
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { Icon, type IconProps } from '../src/index';
+import { Icon, StateBadge, type IconProps, type StateBadgeProps } from '../src/index';
 
 type Props = Record<string, unknown>;
 
@@ -91,3 +92,14 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
 
 // Registered components.
 export const iconAdapter = () => new ReactAdapter<IconProps>(Icon, iconContract, { parts: { root: 'svg' } });
+export const stateBadgeAdapter = () =>
+  new ReactAdapter<StateBadgeProps>(StateBadge, stateBadgeContract, { parts: stateBadgeParts, value: stateBadgeValue });
+
+/** Parts of the state badge, the same selectors in both packages. */
+export const stateBadgeParts = { root: '.bds-state-badge', icon: '.bds-state-badge svg', label: '.bds-state-badge__label' };
+
+/** The value of the state badge: its state (data-state) and the text of its label. */
+export const stateBadgeValue = (locate: PartLocator): JsonValue => ({
+  state: locate('root')?.getAttribute('data-state') ?? null,
+  label: locate('label')?.textContent ?? null,
+});
