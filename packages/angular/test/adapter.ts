@@ -5,10 +5,11 @@ import '@angular/compiler';
 import { createComponent, reflectComponentType, type ApplicationRef, type ComponentRef, type Type } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
+import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
-import { focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsIcon, BdsStateBadge, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
+import { BdsButton, BdsIcon, BdsStateBadge, ICON_GLYPHS } from '@teamcode/badgerds-angular';
 
 export interface AngularAdapterOptions {
   /** CSS selector of each part of the contract, searched inside the mount container. */
@@ -17,7 +18,7 @@ export interface AngularAdapterOptions {
   value?: (locate: PartLocator) => JsonValue;
 }
 
-type Subscribable = { subscribe(next: (detail: JsonValue) => void): unknown };
+type Subscribable = { subscribe(next: (detail: unknown) => void): unknown };
 
 export class AngularAdapter<P extends object> implements Adapter<P> {
   /** The element that holds the component host; `null` when nothing is mounted. */
@@ -48,7 +49,11 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
     this.ref = createComponent(this.component, { environmentInjector: this.app.injector, hostElement: host });
     this.events = [];
     for (const { name } of this.contract.events) {
-      (this.ref.instance as Record<string, Subscribable>)[name]!.subscribe((detail) => this.events.push({ name, detail }));
+      // An output of the component, or else a DOM event that bubbles to the host (e.g. `click` of a button).
+      const output = (this.ref.instance as Record<string, Subscribable | undefined>)[name];
+      const record = (detail: unknown) => this.events.push({ name, detail: eventDetail(detail) });
+      if (typeof output?.subscribe === 'function') output.subscribe(record);
+      else host.addEventListener(name, record);
     }
     for (const [name, value] of Object.entries(props)) this.ref.setInput(name, value);
     this.app.attachView(this.ref.hostView);
@@ -63,6 +68,7 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
   }
 
   async act(step: Step): Promise<void> {
+    if (step.kind === 'submit' || step.kind === 'reset') throw new Error(`step "${step.kind}" needs a form adapter`);
     if (step.kind !== 'setProps') await performDomStep(step, this.locate);
     else for (const [name, value] of Object.entries(step.props)) this.ref?.setInput(name, value);
     await this.settle();
@@ -102,3 +108,11 @@ export const stateBadgeValue = (locate: PartLocator): JsonValue => ({
   glyph: drawnGlyph(locate('icon')),
   label: locate('label')?.textContent ?? null,
 });
+
+/** Parts of the button, the same selectors in both packages. */
+export const buttonParts = { root: 'button.bds-button' };
+
+/** The value of the button: the text of its label. */
+export const buttonValue = (locate: PartLocator): JsonValue => locate('root')?.querySelector('.bds-button__label')?.textContent ?? null;
+
+export const buttonAdapter = () => new AngularAdapter(BdsButton, buttonContract, { parts: buttonParts, value: buttonValue });

@@ -1,3 +1,4 @@
 // Public entry point of the React components: each component folder (src/<name>/index.ts) is re-exported here.
+export * from './button/index.js';
 export * from './icon/index.js';
 export * from './state-badge/index.js';

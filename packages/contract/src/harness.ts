@@ -43,6 +43,16 @@ function snapshot(observation: Observation): Observation {
   events.forEach((e, i) => {
     if (typeof e?.name !== 'string' || !('detail' in e)) throw new TypeError(`observation.events[${i}] must be { name, detail }`);
   });
+  if ('form' in observation) {
+    const { form } = observation;
+    if (typeof form !== 'object' || form === null || Array.isArray(form)) throw new TypeError('observation.form must be an object');
+    if (typeof form.touched !== 'boolean') throw new TypeError('observation.form.touched must be a boolean');
+    if (typeof form.valid !== 'boolean') throw new TypeError('observation.form.valid must be a boolean');
+    const entries = form.submitted;
+    if (entries !== null && !(Array.isArray(entries) && entries.every((e) => Array.isArray(e) && e.length === 2 && e.every((v) => typeof v === 'string')))) {
+      throw new TypeError('observation.form.submitted must be null or a list of [name, value] strings');
+    }
+  }
   return JSON.parse(JSON.stringify(observation)) as Observation;
 }
 
@@ -58,6 +68,9 @@ export function checkExpectation(expect: Expectation, observation: Observation):
     }
   }
   if ('events' in expect) diffs.push(...diffJson('events', expect.events, observation.events));
+  for (const [name, value] of Object.entries(expect.form ?? {})) {
+    diffs.push(...diffJson(`form.${name}`, value as JsonValue, observation.form?.[name as keyof typeof observation.form]));
+  }
   return diffs;
 }
 

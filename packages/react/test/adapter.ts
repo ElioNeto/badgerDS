@@ -1,13 +1,14 @@
 // Adapter between the neutral contract scenarios and the React implementation (Adapter of @teamcode/badgerds-contract).
 // It is generic: a component is registered with its contract and a CSS selector per part, at the end of this file.
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
+import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
-import { focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
+import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { ICON_GLYPHS, Icon, StateBadge, type IconProps, type StateBadgeProps } from '../src/index';
+import { Button, ICON_GLYPHS, Icon, StateBadge, type ButtonProps, type IconProps, type StateBadgeProps } from '../src/index';
 
 type Props = Record<string, unknown>;
 
@@ -16,6 +17,12 @@ export interface ReactAdapterOptions {
   parts: Record<string, string>;
   /** Reads the component value; the observation has `null` without it. */
   value?: (locate: PartLocator) => JsonValue;
+  /**
+   * The owner of a controlled value: when the scenario gives `prop` (e.g. `checked`), the adapter sets it from the detail
+   * of `event` (e.g. `changed`) and renders again, as a parent holding the state does. Without `prop` in the scenario
+   * the component stays uncontrolled.
+   */
+  model?: { prop: string; event: string };
 }
 
 /** `changed` -> `onChanged`: the React callback prop of a contract event. */
@@ -46,7 +53,16 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
     this.root = createRoot(this.container);
     this.events = [];
     this.props = { ...(props as Props) };
-    for (const { name } of this.contract.events) this.props[callbackOf(name)] = (detail: JsonValue) => this.events.push({ name, detail });
+    const model = this.options.model && this.options.model.prop in this.props ? this.options.model : null;
+    for (const { name } of this.contract.events) {
+      this.props[callbackOf(name)] = (detail: unknown) => {
+        this.events.push({ name, detail: eventDetail(detail) });
+        if (model?.event === name) {
+          this.props[model.prop] = detail;
+          this.render();
+        }
+      };
+    }
     this.render();
     await this.settle();
     return {
@@ -59,6 +75,7 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
   }
 
   async act(step: Step): Promise<void> {
+    if (step.kind === 'submit' || step.kind === 'reset') throw new Error(`step "${step.kind}" needs a form adapter`);
     if (step.kind !== 'setProps') await performDomStep(step, this.locate);
     else {
       Object.assign(this.props, step.props);
@@ -110,3 +127,12 @@ export const stateBadgeValue = (locate: PartLocator): JsonValue => ({
   glyph: drawnGlyph(locate('icon')),
   label: locate('label')?.textContent ?? null,
 });
+
+/** Parts of the button, the same selectors in both packages. */
+export const buttonParts = { root: 'button.bds-button' };
+
+/** The value of the button: the text of its label. */
+export const buttonValue = (locate: PartLocator): JsonValue => locate('root')?.querySelector('.bds-button__label')?.textContent ?? null;
+
+export const buttonAdapter = () => new ReactAdapter<ButtonProps>(Button, buttonContract, { parts: buttonParts, value: buttonValue });
+
