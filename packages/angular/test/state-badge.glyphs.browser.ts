@@ -115,8 +115,10 @@ describe('state glyphs have distinct silhouettes (ADR-0002, condition 2)', () =>
       cleanups.push(() => handle.unmount());
       masks.push(await silhouette(adapter.locate('root') as SVGSVGElement, RASTER));
     }
+    const value = iou(masks[0]!, masks[1]!);
+    console.info(`Silhouette IoU of the info (circle) and error (octagon) icons: ${value.toFixed(2)}`);
     expect(iou(masks[0]!, masks[2]!)).toBe(1);
-    expect(iou(masks[0]!, masks[1]!)).toBeGreaterThan(SILHOUETTE_MAX_IOU);
+    expect(value).toBeGreaterThan(SILHOUETTE_MAX_IOU);
   });
 });
 
