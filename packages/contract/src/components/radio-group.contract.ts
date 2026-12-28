@@ -6,7 +6,7 @@
 // radio. A disabled group is a disabled fieldset: no radio is focusable or submitted. `changed` carries the value of the
 // radio the user selected.
 //
-// The scenarios mount a group with three radios, given by the `options` prop (the `Radio` children: React children,
+// The scenarios mount a group with three radios, given by the adapter-only `options` fixture (the `Radio` children: React children,
 // Angular projected content). The plain scenarios keep `value` in step with `changed`; the form scenarios mount the
 // group in a native form once per binding (React controlled `value` and uncontrolled `defaultValue`, Angular reactive
 // and template-driven), where `value` is the initial value of the form (`null`: nothing selected) and `disabled`
@@ -138,6 +138,41 @@ const field = { label, name: 'choice', options: options() };
 
 const formScenarios: Scenario[] = [
   {
+    name: 'required: a checked radio that becomes disabled still satisfies the group but is omitted from FormData',
+    states: ['option-disabled', 'selected'],
+    props: { ...field, required: true, value: 'a' },
+    steps: [{ kind: 'setProps', props: { options: options('a') } }, { kind: 'submit' }],
+    expect: { value: 'a', form: { valid: true, submitted: [] }, events: [] },
+  },
+  {
+    name: 'required: removing the checked radio leaves the remaining enabled radio missing a selection',
+    states: ['invalid', 'none-selected'],
+    props: { ...field, required: true, value: 'a' },
+    steps: [{ kind: 'setProps', props: { options: [{ value: 'b', label: 'Second' }] } }, { kind: 'submit' }],
+    expect: { value: null, form: { valid: false, submitted: [] }, events: [] },
+  },
+  {
+    name: 'required: removing all radios leaves no native control to validate or submit',
+    states: ['none-selected'],
+    props: { ...field, required: true, value: 'a' },
+    steps: [{ kind: 'setProps', props: { options: [] } }, { kind: 'submit' }],
+    expect: { value: null, form: { valid: true, submitted: [] }, events: [] },
+  },
+  {
+    name: 'required: a group with only disabled options has no candidate for constraint validation',
+    states: ['option-disabled', 'none-selected'],
+    props: { ...field, required: true, value: null, options: [{ value: 'a', label: 'First', disabled: true }] },
+    steps: [{ kind: 'submit' }],
+    expect: { value: null, form: { valid: true, submitted: [] }, events: [] },
+  },
+  {
+    name: 'required: an explicitly selected empty string is a submitted radio value',
+    states: ['selected'],
+    props: { ...field, required: true, value: '', options: [{ value: '', label: 'Empty' }, { value: 'a', label: 'First' }] },
+    steps: [{ kind: 'submit' }],
+    expect: { value: '', form: { valid: true, submitted: [['choice', '']] }, events: [] },
+  },
+  {
     name: 'value: the initial value is rendered and submitted',
     states: ['selected'],
     props: { ...field, value: 'b' },
@@ -163,7 +198,7 @@ const formScenarios: Scenario[] = [
     states: ['invalid'],
     props: { ...field, value: null, required: true },
     steps: [{ kind: 'submit' }],
-    expect: { form: { valid: false, submitted: [] } },
+    expect: { aria: { root: { 'aria-required': 'true' } }, form: { valid: false, submitted: [] } },
   },
   {
     name: 'validation: selecting a radio of a required group makes it valid',
@@ -232,7 +267,9 @@ export const contract: ComponentContract = {
     },
     { name: 'name', type: 'string', required: false, description: 'Native name of every radio; submitted as name=value. Generated when absent, so the radios always form one group.' },
     { name: 'disabled', type: 'boolean', required: false, default: false, description: 'Native disabled fieldset: no radio is focusable, submitted or validated. Angular forms: the disabled state of the control.' },
-    { name: 'required', type: 'boolean', required: false, default: false, description: 'A radio must be selected: native required on the radios; Angular forms: a required error while none is.' },
+    { name: 'required', type: 'boolean', required: false, default: false, description: 'When any radio is enabled, one must be checked. A checked empty string is submitted as an empty value; a checked disabled radio satisfies required but is omitted from submission.' },
+  ],
+  fixtureProps: [
     {
       name: 'options',
       type: 'Array<{ value: string; label: string; disabled?: boolean }>',

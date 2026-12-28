@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, booleanAttribute, computed, effect, forwardRef, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ViewEncapsulation, booleanAttribute, computed, effect, forwardRef, input, output, signal } from '@angular/core';
 import { NG_VALIDATORS, NG_VALUE_ACCESSOR, type AbstractControl, type ControlValueAccessor, type ValidationErrors, type Validator } from '@angular/forms';
 
 /**
@@ -47,8 +47,9 @@ export class BdsSwitch implements ControlValueAccessor, Validator {
   /** The user toggled the switch; the new value. Not emitted when the input or the form sets the value. */
   readonly changed = output<boolean>();
 
-  /** The on/off state: follows the input, the form (writeValue) and the user. */
-  protected readonly state = linkedSignal(() => this.checked());
+  /** Undefined until a forms directive attaches the value accessor. */
+  private readonly formValue = signal<boolean | undefined>(undefined);
+  protected readonly state = computed(() => this.formValue() ?? this.checked());
   private readonly formDisabled = signal(false);
   protected readonly isDisabled = computed(() => this.disabled() || this.formDisabled());
 
@@ -65,13 +66,14 @@ export class BdsSwitch implements ControlValueAccessor, Validator {
   }
 
   protected toggle(checked: boolean): void {
-    this.state.set(checked);
+    // Without a form directive the browser owns checkedness and resets it to the input's default.
+    if (this.formValue() !== undefined) this.formValue.set(checked);
     this.onChange(checked);
     this.changed.emit(checked);
   }
 
   writeValue(value: unknown): void {
-    this.state.set(value === true);
+    this.formValue.set(value === true);
   }
 
   registerOnChange(fn: (checked: boolean) => void): void {

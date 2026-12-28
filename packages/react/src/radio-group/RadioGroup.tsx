@@ -19,7 +19,7 @@ export interface RadioGroupProps {
   value?: string | null;
   /** Initial value of an uncontrolled group; a form reset restores it. */
   defaultValue?: string | null;
-  /** Native name of every radio, submitted as name=value. Generated when absent, so the radios always form one group. */
+  /** Native name of every radio, submitted as name=value. Generated when absent or empty. */
   name?: string;
   /** Disables the whole group (native disabled fieldset): no radio is focusable, submitted or validated. */
   disabled?: boolean;
@@ -39,11 +39,12 @@ export interface RadioGroupProps {
  */
 export function RadioGroup({ label, value, defaultValue, name, disabled, required, onChanged, onBlur, children }: RadioGroupProps) {
   const generated = useId();
-  const group: Group = { name: name ?? generated, value, defaultValue, required, onChanged };
+  const group: Group = { name: name || generated, value, defaultValue, required, onChanged };
   return (
     <fieldset
       className="bds-radio-group"
       role="radiogroup"
+      aria-required={required || undefined}
       disabled={disabled}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.(event);

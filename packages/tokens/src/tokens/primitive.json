@@ -258,6 +258,10 @@
     "$type": "dimension"
   },
   "font": {
+    "weight": {
+      "$type": "number",
+      "medium": { "$value": 500 }
+    },
     "family": {
       "$type": "fontFamily",
       "sans": {

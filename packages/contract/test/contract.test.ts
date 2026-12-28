@@ -20,6 +20,15 @@ describe('validateContract', () => {
     expect(validateContract(minimal())).toEqual([]);
   });
 
+  it('validates adapter fixture inputs separately from the public API', () => {
+    const c = minimal();
+    c.fixtureProps = [{ name: 'options', type: 'array', required: true, description: 'Projected test content.' }];
+    expect(validateContract(c)).toContain('scenario "starts off": missing required prop "options"');
+    c.scenarios[0]!.props.options = [];
+    expect(validateContract(c)).toEqual([]);
+    expect(c.props.map((prop) => prop.name)).not.toContain('options');
+  });
+
   it('reports a state without a scenario', () => {
     const c = minimal();
     c.states.push({ name: 'on', description: 'Pressed.' });

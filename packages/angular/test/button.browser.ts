@@ -71,6 +71,17 @@ describe('button contract scenarios', () => {
 });
 
 describe('button accessibility', () => {
+  it('does not propagate clicks on focus-room padding or loading activations', async () => {
+    for (const props of [{}, { disabled: true }, { loading: true }]) {
+      const { adapter, button } = await mountButton({ label: 'Save', ...props });
+      let calls = 0;
+      adapter.container!.addEventListener('click', () => { calls += 1; });
+      (button.parentElement as HTMLElement).click();
+      if (props.loading) await userEvent.click(button);
+      if (props.disabled) (button.querySelector('.bds-button__label') as HTMLElement).click();
+      expect(calls).toBe(0);
+    }
+  });
   for (const scenario of contract.scenarios) {
     it(`has no axe violation: ${scenario.name} (${scenario.states.join(', ')})`, async () => {
       const { adapter } = await mountButton(scenario.props);

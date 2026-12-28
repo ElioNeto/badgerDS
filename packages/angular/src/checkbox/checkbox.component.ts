@@ -51,8 +51,9 @@ export class BdsCheckbox implements ControlValueAccessor, Validator {
   /** The user toggled the box; the new checked value. Not emitted when the input or the form sets the value. */
   readonly changed = output<boolean>();
 
-  /** The checked state: follows the input, the form (writeValue) and the user. */
-  protected readonly state = linkedSignal(() => this.checked());
+  /** Undefined until a forms directive attaches the value accessor. */
+  private readonly formValue = signal<boolean | undefined>(undefined);
+  protected readonly state = computed(() => this.formValue() ?? this.checked());
   protected readonly mixed = linkedSignal(() => this.indeterminate());
   private readonly formDisabled = signal(false);
   protected readonly isDisabled = computed(() => this.disabled() || this.formDisabled());
@@ -70,14 +71,15 @@ export class BdsCheckbox implements ControlValueAccessor, Validator {
   }
 
   protected toggle(checked: boolean): void {
-    this.state.set(checked);
+    // Without a form directive the browser owns checkedness and resets it to the input's default.
+    if (this.formValue() !== undefined) this.formValue.set(checked);
     this.mixed.set(false);
     this.onChange(checked);
     this.changed.emit(checked);
   }
 
   writeValue(value: unknown): void {
-    this.state.set(value === true);
+    this.formValue.set(value === true);
   }
 
   registerOnChange(fn: (checked: boolean) => void): void {

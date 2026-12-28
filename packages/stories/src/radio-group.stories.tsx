@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { BdsRadio, BdsRadioGroup } from '@teamcode/badgerds-angular';
 import { Radio, RadioGroup, type RadioProps } from '@teamcode/badgerds-react';
 import { AngularComponent } from './angular';
+import { RequiredFieldExample } from './required-field';
 
 // Radio group: one story per visual state of the contract (no selection, selected, a disabled radio, a disabled group;
 // focus is shown by tabbing into any story; invalid and touched are form states with no look of their own), React and
@@ -34,12 +35,12 @@ Component({
   template: `<bds-radio-group [label]="label" [value]="value" [disabled]="disabled">@for (o of options; track o.value) {<bds-radio [value]="o.value" [label]="o.label" [disabled]="!!o.disabled" />}</bds-radio-group>`,
 })(AngularGroup);
 
-function Pair({ options, ...props }: GroupStory) {
+function Pair({ options, value, ...props }: GroupStory) {
   return (
     <div style={{ display: 'flex', alignItems: 'start', gap: 'var(--space-5)' }}>
       <div style={group}>
         <span style={caption}>React</span>
-        <RadioGroup {...props}>
+        <RadioGroup {...props} defaultValue={value}>
           {options.map((option) => (
             <Radio key={option.value} {...option} />
           ))}
@@ -47,7 +48,7 @@ function Pair({ options, ...props }: GroupStory) {
       </div>
       <div style={group}>
         <span style={caption}>Angular</span>
-        <AngularComponent component={AngularGroup} inputs={{ ...props, options }} />
+        <AngularComponent component={AngularGroup} inputs={{ ...props, value, options }} />
       </div>
     </div>
   );
@@ -65,3 +66,5 @@ export const NoneSelected = story({ label: 'Choice', value: null, options });
 export const Selected = story({ label: 'Choice', value: 'b', options });
 export const OptionDisabled = story({ label: 'Choice', value: 'a', options: options.map((o) => (o.value === 'b' ? { ...o, disabled: true } : o)) });
 export const Disabled = story({ label: 'Choice', value: 'a', disabled: true, options });
+
+export const RequiredAndTouched: StoryObj = { render: () => <RequiredFieldExample field="radio-group" /> };

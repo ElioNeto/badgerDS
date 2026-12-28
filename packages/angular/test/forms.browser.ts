@@ -8,7 +8,7 @@ import '../src/base.css';
 import { FormControl, FormGroup } from '@angular/forms';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkboxFormAdapter, radioGroupFormAdapter, switchFormAdapter } from './adapter';
+import { checkboxAdapter, checkboxFormAdapter, radioGroupAdapter, radioGroupFormAdapter, switchAdapter, switchFormAdapter } from './adapter';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -83,6 +83,73 @@ for (const [name, formAdapter] of [['checkbox', checkboxFormAdapter], ['switch',
   });
 });
 
+describe('plain HTML form reset without Angular forms directives', () => {
+  function nativeForm(container: HTMLElement) {
+    const form = document.body.appendChild(document.createElement('form'));
+    form.append(container);
+    cleanups.push(() => form.remove());
+    return form;
+  }
+
+  for (const [name, makeAdapter] of [['checkbox', checkboxAdapter], ['switch', switchAdapter]] as const) {
+    for (const checked of [true, false]) {
+      it(`resets the ${name} to ${checked} and the next toggle still works`, async () => {
+        const adapter = await mount(makeAdapter(), { label: 'Option', name: 'choice', checked });
+        const form = nativeForm(adapter.container!);
+        const input = adapter.locate('root') as HTMLInputElement;
+        await adapter.act({ kind: 'click', target: 'root' });
+        expect(input.checked).toBe(!checked);
+        form.reset();
+        expect(input.checked).toBe(checked);
+        expect(new FormData(form).has('choice')).toBe(checked);
+        await adapter.act({ kind: 'click', target: 'root' });
+        expect(input.checked).toBe(!checked);
+        expect(adapter.observe().events.map((event) => event.detail)).toEqual([!checked, !checked]);
+      });
+    }
+  }
+
+  it('keeps the browser selection when a selected radio changes its value in place', async () => {
+    const second = { value: 'b', label: 'Second' };
+    const options = [{ value: 'a', label: 'First' }, second];
+    const adapter = await mount(radioGroupAdapter(), { label: 'Choice', name: 'choice', required: true, options });
+    const form = nativeForm(adapter.container!);
+    const radio = adapter.locate('radio-b') as HTMLInputElement;
+    expect(form.checkValidity()).toBe(false);
+    await adapter.act({ kind: 'click', target: 'radio-b' });
+    expect(new FormData(form).get('choice')).toBe('b');
+
+    second.value = 'c';
+    await adapter.act({ kind: 'setProps', props: { options: [...options] } });
+    expect(adapter.locate('radio-c')).toBe(radio);
+    expect(radio.checked).toBe(true);
+    expect(form.checkValidity()).toBe(true);
+    expect([...new FormData(form)]).toEqual([['choice', 'c']]);
+
+    form.reset();
+    expect(radio.checked).toBe(false);
+    expect(form.checkValidity()).toBe(false);
+    expect([...new FormData(form)]).toEqual([]);
+    expect(adapter.observe().events.map((event) => event.detail)).toEqual(['b']);
+  });
+
+  for (const value of ['a', null]) {
+    it(`resets the radios to ${value} and respects the next owner update`, async () => {
+      const options = [{ label: 'First', value: 'a' }, { label: 'Second', value: 'b' }];
+      const adapter = await mount(radioGroupAdapter(), { label: 'Choice', name: 'choice', options, value });
+      const form = nativeForm(adapter.container!);
+      await adapter.act({ kind: 'click', target: 'radio-b' });
+      expect(new FormData(form).get('choice')).toBe('b');
+      form.reset();
+      expect(new FormData(form).get('choice')).toBe(value);
+      await adapter.act({ kind: 'click', target: 'radio-b' });
+      expect(adapter.observe().events.map((event) => event.detail)).toEqual(['b', 'b']);
+      await adapter.act({ kind: 'setProps', props: { value: value === null ? 'a' : null } });
+      expect(new FormData(form).get('choice')).toBe(value === null ? 'a' : null);
+    });
+  }
+});
+
 describe('radio group in Angular forms', () => {
   const props = { label: 'Choice', name: 'choice', options: [{ value: 'a', label: 'First' }, { value: 'b', label: 'Second' }] };
 
@@ -128,6 +195,46 @@ describe('radio group in Angular forms', () => {
       expect(adapter.control.errors).toBeNull();
     }
   });
+
+  for (const mode of ['reactive', 'template'] as const) {
+    it(`${mode}: required follows the projected radio group without changing the model`, async () => {
+      const adapter = await mount(radioGroupFormAdapter(mode), { ...props, value: 'c', required: true });
+      const option = { value: 'c', label: 'Third' };
+      expect(adapter.control.errors).toEqual({ required: true });
+
+      await adapter.act({ kind: 'setProps', props: { options: [...props.options, option] } });
+      expect(adapter.control.valid).toBe(true);
+      expect(new FormData(adapter.form).get('choice')).toBe('c');
+
+      const radio = adapter.locate('radio-c');
+      option.value = 'renamed';
+      await adapter.act({ kind: 'setProps', props: { options: [...props.options, option] } });
+      expect(adapter.form.querySelector('input[value="renamed"]')).toBe(radio);
+      expect(adapter.control.errors).toEqual({ required: true });
+      expect(adapter.control.value).toBe('c');
+      expect(adapter.form.checkValidity()).toBe(false);
+      expect(new FormData(adapter.form).has('choice')).toBe(false);
+      option.value = 'c';
+      await adapter.act({ kind: 'setProps', props: { options: [...props.options, option] } });
+      expect(adapter.control.valid).toBe(true);
+
+      await adapter.act({ kind: 'setProps', props: { options: [...props.options, { ...option, disabled: true }] } });
+      expect(adapter.control.valid).toBe(true);
+      expect(new FormData(adapter.form).has('choice')).toBe(false);
+
+      await adapter.act({ kind: 'setProps', props: { options: [option] } });
+      expect(adapter.control.valid).toBe(true);
+      await adapter.act({ kind: 'setProps', props: { options: [] } });
+      expect(adapter.control.valid).toBe(true);
+      await adapter.act({ kind: 'setProps', props: { options: props.options } });
+      expect(adapter.control.errors).toEqual({ required: true });
+      await adapter.act({ kind: 'setProps', props: { required: false } });
+      expect(adapter.control.valid).toBe(true);
+      expect(adapter.control.value).toBe('c');
+      expect(adapter.control.pristine).toBe(true);
+      expect(adapter.ref!.instance.events).toEqual([]);
+    });
+  }
 
   it('template-driven: ngModel follows the user, and resetForm restores the value', async () => {
     const adapter = await mount(radioGroupFormAdapter('template'), { ...props, value: 'a' });

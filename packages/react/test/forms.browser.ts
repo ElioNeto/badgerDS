@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Checkbox, Switch } from '../src/index';
+import { Checkbox, Radio, RadioGroup, Switch } from '../src/index';
 import { RadioGroupFixture, type RadioGroupFixtureProps } from './adapter';
 
 const cleanups: (() => unknown)[] = [];
@@ -99,6 +99,40 @@ describe('radio group in React forms', () => {
     expect(a.validity.valueMissing).toBe(true);
     await userEvent.click(a);
     expect(form.checkValidity()).toBe(true);
+  });
+
+  it('keeps the browser selection when a selected radio changes its value in place', async () => {
+    function Group({ second }: { second: string }) {
+      return createElement(RadioGroup, { label: 'Choice', name: 'choice', required: true },
+        createElement(Radio, { label: 'First', value: 'a' }),
+        createElement(Radio, { label: 'Second', value: second }),
+      );
+    }
+    const { form, rerender } = render(Group, { second: 'b' });
+    const radio = form.querySelector<HTMLInputElement>('input[value="b"]')!;
+    expect(form.checkValidity()).toBe(false);
+    await userEvent.click(radio);
+    expect(new FormData(form).get('choice')).toBe('b');
+    rerender({ second: 'c' });
+    expect(form.querySelector('input[value="c"]')).toBe(radio);
+    expect(radio.checked).toBe(true);
+    expect(form.checkValidity()).toBe(true);
+    expect([...new FormData(form)]).toEqual([['choice', 'c']]);
+    form.reset();
+    expect(radio.checked).toBe(false);
+    expect(form.checkValidity()).toBe(false);
+    expect([...new FormData(form)]).toEqual([]);
+  });
+
+  it('blocks native form submission while the required group is empty', async () => {
+    const { form } = render(RadioGroupFixture, { label: 'Choice', options, required: true });
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', onSubmit);
+    form.requestSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    await userEvent.click(form.querySelector('input')!);
+    form.requestSubmit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('calls onBlur when focus leaves the group, not when it moves between its radios', async () => {

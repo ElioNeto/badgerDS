@@ -9,16 +9,17 @@ function duplicates(names: string[]): string[] {
 export function validateContract(contract: ComponentContract): string[] {
   const problems: string[] = [];
   const parts = new Set(contract.parts);
-  const props = new Set(contract.props.map((p) => p.name));
+  const scenarioProps = [...contract.props, ...(contract.fixtureProps ?? [])];
+  const props = new Set(scenarioProps.map((p) => p.name));
   const states = new Set(contract.states.map((s) => s.name));
   const events = new Set(contract.events.map((e) => e.name));
-  const required = new Set(contract.props.filter((p) => p.required).map((p) => p.name));
+  const required = new Set(scenarioProps.filter((p) => p.required).map((p) => p.name));
 
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(contract.name)) problems.push(`name "${contract.name}" is not kebab-case`);
   if (!parts.has('root')) problems.push('parts must include "root"');
   for (const [kind, names] of [
     ['part', contract.parts],
-    ['prop', contract.props.map((p) => p.name)],
+    ['prop', scenarioProps.map((p) => p.name)],
     ['event', contract.events.map((e) => e.name)],
     ['state', contract.states.map((s) => s.name)],
     ['scenario', [...contract.scenarios, ...(contract.formScenarios ?? [])].map((s) => s.name)],

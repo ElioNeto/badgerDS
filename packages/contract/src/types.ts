@@ -118,6 +118,8 @@ export interface ComponentContract {
   /** Named parts the steps and observations refer to; `root` is the main interactive element. */
   parts: string[];
   props: PropSpec[];
+  /** Adapter-only scenario inputs used to construct projected or child content. */
+  fixtureProps?: PropSpec[];
   events: EventSpec[];
   states: StateSpec[];
   keyboard: KeyBinding[];

@@ -19,7 +19,7 @@ export type ButtonType = 'button' | 'submit' | 'reset';
   encapsulation: ViewEncapsulation.None,
   styleUrl: './button.css',
   host: { style: 'display: contents' },
-  template: `<span class="bds-focus-room"><button
+  template: `<span class="bds-focus-room" (click)="ignoreRoomClick($event)"><button
     [attr.type]="type()"
     [attr.class]="'bds-button bds-button--' + variant() + ' bds-button--' + size() + ' bds-focus'"
     [disabled]="disabled()"
@@ -40,6 +40,10 @@ export class BdsButton {
   readonly loading = input(false, { transform: booleanAttribute });
   /** Native type. Default `button`, so the button never submits a form by accident. */
   readonly type = input<ButtonType>('button');
+
+  protected ignoreRoomClick(event: Event): void {
+    if (this.disabled() || event.target === event.currentTarget) event.stopPropagation();
+  }
 
   protected swallowWhileLoading(event: Event): void {
     if (!this.loading()) return;

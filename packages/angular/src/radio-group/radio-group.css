@@ -18,7 +18,7 @@
   margin-block-end: var(--space-1);
   padding: 0;
   color: var(--color-text-primary);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .bds-radio-group:disabled .bds-radio-group__label {
