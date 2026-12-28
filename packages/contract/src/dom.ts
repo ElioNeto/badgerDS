@@ -49,6 +49,13 @@ export function focusedPart(contract: ComponentContract, locate: PartLocator): s
   return contract.parts.find((part) => locate(part) === active) ?? contract.parts.find((part) => locate(part)?.contains(active)) ?? null;
 }
 
+/**
+ * A disabled control, or the label of one. A user can click it and nothing happens; Playwright would wait for it to
+ * become enabled instead, so the click on it is forced.
+ */
+const isDisabledTarget = (element: Element) =>
+  element.matches(':disabled') || element.closest('label')?.control?.matches(':disabled') === true;
+
 /** Escapes the characters the keyboard syntax of userEvent reads as key descriptors. */
 const literal = (text: string) => text.replace(/[{[]/g, (c) => c + c);
 
@@ -61,7 +68,8 @@ function keyboardOf(key: string): string {
 }
 
 /**
- * Performs a DOM step on its part: `focus` and `blur` call the element methods, `click` is a real pointer click,
+ * Performs a DOM step on its part: `focus` and `blur` call the element methods, `click` is a real pointer click (forced
+ * on a disabled control or its label),
  * `press` a real key press (after focusing its target, if it has one) and `type` real typing. `setProps`, `submit` and
  * `reset` belong to the adapter.
  */
@@ -76,7 +84,7 @@ export async function performDomStep(step: Exclude<Step, { kind: 'setProps' }>, 
   if (!element) throw new Error(`part "${step.target}" is not rendered`);
   if (step.kind === 'focus') (element as HTMLElement | SVGElement).focus();
   else if (step.kind === 'blur') (element as HTMLElement | SVGElement).blur();
-  else if (step.kind === 'click') await userEvent.click(element);
+  else if (step.kind === 'click') await userEvent.click(element, { force: isDisabledTarget(element) });
   else if (step.kind === 'type') await userEvent.type(element, literal(step.text));
   else {
     (element as HTMLElement | SVGElement).focus();

@@ -74,3 +74,14 @@ describe('formEntries', () => {
     expect(formEntries(container.querySelector('form')!)).toEqual([['a', 'on'], ['r', 'x']]);
   });
 });
+
+describe('performDomStep on disabled controls', () => {
+  it('clicks a disabled control and the label of one without waiting, and nothing happens', async () => {
+    container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = '<label data-part="label"><input type="checkbox" data-part="root" disabled> Text</label>';
+    const locate = (part: string) => container!.querySelector(`[data-part="${part}"]`);
+    await performDomStep({ kind: 'click', target: 'label' }, locate);
+    await performDomStep({ kind: 'click', target: 'root' }, locate);
+    expect((locate('root') as HTMLInputElement).checked).toBe(false);
+  });
+});

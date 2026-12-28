@@ -6,10 +6,12 @@ import { createComponent, reflectComponentType, type ApplicationRef, type Compon
 import { createApplication } from '@angular/platform-browser';
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
+import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsButton, BdsIcon, BdsStateBadge, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { BdsButton, BdsCheckbox, BdsIcon, BdsStateBadge, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { AngularFormAdapter, type AngularFormMode } from './forms';
 
 export interface AngularAdapterOptions {
   /** CSS selector of each part of the contract, searched inside the mount container. */
@@ -116,3 +118,23 @@ export const buttonParts = { root: 'button.bds-button' };
 export const buttonValue = (locate: PartLocator): JsonValue => locate('root')?.querySelector('.bds-button__label')?.textContent ?? null;
 
 export const buttonAdapter = () => new AngularAdapter(BdsButton, buttonContract, { parts: buttonParts, value: buttonValue });
+
+/** Parts of the checkbox, the same selectors in both packages. */
+export const checkboxParts = { root: 'input.bds-checkbox__input', label: '.bds-checkbox__label' };
+
+/** The value of the checkbox: the native checked and indeterminate state of its input. */
+export const checkboxValue = (locate: PartLocator): JsonValue => {
+  const input = locate('root') as HTMLInputElement | null;
+  return input && { checked: input.checked, indeterminate: input.indeterminate };
+};
+
+export const checkboxAdapter = () => new AngularAdapter(BdsCheckbox, checkboxContract, { parts: checkboxParts, value: checkboxValue });
+export const checkboxFormAdapter = (mode: AngularFormMode) =>
+  new AngularFormAdapter(
+    checkboxContract,
+    { parts: checkboxParts, value: checkboxValue, form: { selector: 'bds-checkbox', imports: [BdsCheckbox], inputs: ['label', 'name', 'required', 'indeterminate'], model: 'checked' } },
+    mode,
+  );
+
+/** The form bindings a form control is tested in, in this package. */
+export const formModes = ['reactive', 'template'] as const satisfies readonly AngularFormMode[];

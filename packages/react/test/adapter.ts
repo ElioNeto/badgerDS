@@ -2,13 +2,15 @@
 // It is generic: a component is registered with its contract and a CSS selector per part, at the end of this file.
 import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Observation, Step } from '@teamcode/badgerds-contract';
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
+import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
 import { createElement, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { Button, ICON_GLYPHS, Icon, StateBadge, type ButtonProps, type IconProps, type StateBadgeProps } from '../src/index';
+import { Button, Checkbox, ICON_GLYPHS, Icon, StateBadge, type ButtonProps, type CheckboxProps, type IconProps, type StateBadgeProps } from '../src/index';
+import { ReactFormAdapter, type ReactFormMode } from './forms';
 
 type Props = Record<string, unknown>;
 
@@ -136,3 +138,19 @@ export const buttonValue = (locate: PartLocator): JsonValue => locate('root')?.q
 
 export const buttonAdapter = () => new ReactAdapter<ButtonProps>(Button, buttonContract, { parts: buttonParts, value: buttonValue });
 
+/** Parts of the checkbox, the same selectors in both packages. */
+export const checkboxParts = { root: 'input.bds-checkbox__input', label: '.bds-checkbox__label' };
+
+/** The value of the checkbox: the native checked and indeterminate state of its input. */
+export const checkboxValue = (locate: PartLocator): JsonValue => {
+  const input = locate('root') as HTMLInputElement | null;
+  return input && { checked: input.checked, indeterminate: input.indeterminate };
+};
+
+export const checkboxAdapter = () =>
+  new ReactAdapter<CheckboxProps>(Checkbox, checkboxContract, { parts: checkboxParts, value: checkboxValue, model: { prop: 'checked', event: 'changed' } });
+export const checkboxFormAdapter = (mode: ReactFormMode) =>
+  new ReactFormAdapter<CheckboxProps>(Checkbox, checkboxContract, { parts: checkboxParts, value: checkboxValue, model: { prop: 'checked', defaultProp: 'defaultChecked', event: 'changed' } }, mode);
+
+/** The form bindings a form control is tested in, in this package. */
+export const formModes = ['controlled', 'uncontrolled'] as const satisfies readonly ReactFormMode[];

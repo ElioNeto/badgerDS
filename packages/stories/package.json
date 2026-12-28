@@ -13,6 +13,7 @@
     "@angular/common": "22.3.4",
     "@angular/compiler": "22.3.4",
     "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
     "@angular/platform-browser": "22.3.4",
     "@storybook/react-vite": "11.1.0",
     "@teamcode/badgerds-angular": "workspace:*",
