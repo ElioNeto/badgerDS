@@ -8,6 +8,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./components/*": "./src/components/*.contract.ts",
+    "./dom": "./src/dom.ts",
     "./package.json": "./package.json",
     "./visual-config": "./src/visual-config.ts",
     "./visual-page": "./src/visual-page.ts"
