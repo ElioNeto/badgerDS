@@ -8,3 +8,5 @@ export * from './radio-group/index.js';
 export * from './select/index.js';
 export * from './state-badge/index.js';
 export * from './switch/index.js';
+export * from './tabs/index.js';
+export * from './menu/index.js';

@@ -8,3 +8,5 @@ export * from './radio-group/index';
 export * from './select/index';
 export * from './state-badge/index';
 export * from './switch/index';
+export * from './tabs/index';
+export * from './menu/index';
