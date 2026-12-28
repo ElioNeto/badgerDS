@@ -39,7 +39,7 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
     return this.container?.querySelector(selector) ?? null;
   };
 
-  mount(props: P): Handle {
+  async mount(props: P): Promise<Handle> {
     if (this.container) throw new Error('already mounted');
     this.container = document.body.appendChild(document.createElement('div'));
     this.root = createRoot(this.container);
@@ -47,6 +47,7 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
     this.props = { ...(props as Props) };
     for (const { name } of this.contract.events) this.props[callbackOf(name)] = (detail: JsonValue) => this.events.push({ name, detail });
     this.render();
+    await this.settle();
     return {
       unmount: () => {
         flushSync(() => this.root?.unmount());
@@ -57,18 +58,30 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
   }
 
   async act(step: Step): Promise<void> {
-    if (step.kind !== 'setProps') return performDomStep(step, this.locate);
-    Object.assign(this.props, step.props);
-    this.render();
+    if (step.kind !== 'setProps') await performDomStep(step, this.locate);
+    else {
+      Object.assign(this.props, step.props);
+      this.render();
+    }
+    await this.settle();
   }
 
   observe(): Observation {
     return {
       value: this.options.value?.(this.locate) ?? null,
       focus: focusedPart(this.contract, this.locate),
-      aria: readAria(this.contract, this.locate),
+      aria: readAria(this.contract, this.locate, this.container),
       events: [...this.events],
     };
+  }
+
+  /**
+   * The counterpart of the Angular adapter's tick + whenStable: lets effects, state updates scheduled by event handlers
+   * and a frame run, then flushes what React still has pending, before the next step or the observation.
+   */
+  private async settle(): Promise<void> {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    flushSync(() => undefined);
   }
 
   private render(): void {

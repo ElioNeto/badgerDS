@@ -56,6 +56,18 @@ export interface ParityFailure {
 
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}.`) || path.startsWith(`${prefix}[`);
 
+/** Gives every observation the union of the parts and attributes the others have, `null` where it lacks them. */
+function fillMissingAria(observations: Observation[]): void {
+  for (const observation of observations) {
+    for (const other of observations) {
+      for (const [part, attrs] of Object.entries(other.aria)) {
+        const own = (observation.aria[part] ??= {});
+        for (const name of Object.keys(attrs)) if (!Object.hasOwn(own, name)) own[name] = null;
+      }
+    }
+  }
+}
+
 /**
  * Runs every scenario of `contract` on every adapter (named, e.g. `{ react, angular }`), checks each against the
  * expectation and compares each adapter's observation with the first adapter's. `[]` means full parity.
@@ -71,6 +83,7 @@ export async function runParity(contract: ComponentContract, adapters: Record<st
   for (const scenario of contract.scenarios) {
     const results: ScenarioResult[] = [];
     for (const name of names) results.push(await runScenario(adapters[name]!, scenario));
+    fillMissingAria(results.map((r) => r.observation));
     names.forEach((name, i) => {
       const result = results[i]!;
       if (result.diffs.length > 0) failures.push({ scenario: scenario.name, adapter: name, kind: 'expectation', diffs: result.diffs });

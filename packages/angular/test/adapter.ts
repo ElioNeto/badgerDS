@@ -71,7 +71,7 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
     return {
       value: this.options.value?.(this.locate) ?? null,
       focus: focusedPart(this.contract, this.locate),
-      aria: readAria(this.contract, this.locate),
+      aria: readAria(this.contract, this.locate, this.container),
       events: [...this.events],
     };
   }

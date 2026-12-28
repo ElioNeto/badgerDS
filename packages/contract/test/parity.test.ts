@@ -8,7 +8,11 @@ type Props = { label?: string };
 class FakeAdapter implements Adapter<Props> {
   private label: string | undefined;
   private focus: string | null = null;
-  constructor(private readonly role = 'img', private readonly focusOnClick = false) {}
+  constructor(
+    private readonly role = 'img',
+    private readonly focusOnClick = false,
+    private readonly extra: Record<string, string> = {},
+  ) {}
   mount(props: Props): Handle {
     this.label = props.label;
     this.focus = null;
@@ -23,7 +27,7 @@ class FakeAdapter implements Adapter<Props> {
     return {
       value: null,
       focus: this.focus,
-      aria: { root: { role: labelled ? this.role : null, 'aria-label': labelled ? (this.label as string) : null } },
+      aria: { root: { role: labelled ? this.role : null, 'aria-label': labelled ? (this.label as string) : null, ...this.extra } },
       events: [],
     };
   }
@@ -63,6 +67,13 @@ describe('runParity', () => {
   it('reports a divergence the expectation does not cover, comparing each adapter with the first one', async () => {
     const failures = await runParity(contract, { react: new FakeAdapter(), angular: new FakeAdapter('img', true) });
     expect(failures).toEqual([{ scenario: 'labelled', adapter: 'angular', kind: 'parity', diffs: [{ path: 'focus', a: null, b: 'root' }] }]);
+  });
+
+  it('fails on an attribute only one adapter has, even when no scenario expects it (missing side reads null)', async () => {
+    const failures = await runParity(contract, { react: new FakeAdapter(), angular: new FakeAdapter('img', false, { 'aria-describedby': 'hint' }) });
+    expect(failures).toEqual(
+      ['decorative', 'labelled'].map((scenario) => ({ scenario, adapter: 'angular', kind: 'parity', diffs: [{ path: 'aria.root.aria-describedby', a: null, b: 'hint' }] })),
+    );
   });
 
   it('accepts a documented idiomatic divergence and fails on one that no longer happens', async () => {
