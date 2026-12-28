@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./components/*": "./src/components/*.contract.ts",
+    "./browser-commands": "./src/browser-commands.ts",
     "./dom": "./src/dom.ts",
     "./package.json": "./package.json",
     "./visual-config": "./src/visual-config.ts",
@@ -18,13 +19,21 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "visual": "node visual/run.mjs verify",
-    "visual:update": "node visual/run.mjs update"
+    "visual:update": "node visual/run.mjs update",
+    "test:browser": "corepack pnpm --dir ../angular run build && vitest run --config test/vitest.config.ts"
   },
   "devDependencies": {
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
     "@teamcode/badgerds-tokens": "workspace:*",
     "@types/node": "24.19.5",
     "@vitest/browser-playwright": "5.1.2",
     "playwright": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rxjs": "7.8.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }
