@@ -8,11 +8,12 @@ import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Obser
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as inputContract } from '@teamcode/badgerds-contract/components/input';
 import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
 import { eventDetail, focusedPart, performDomStep, readAria, type PartLocator } from '@teamcode/badgerds-contract/dom';
-import { BdsButton, BdsCheckbox, BdsIcon, BdsRadio, BdsRadioGroup, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
+import { BdsButton, BdsCheckbox, BdsIcon, BdsInput, BdsRadio, BdsRadioGroup, BdsStateBadge, BdsSwitch, ICON_GLYPHS } from '@teamcode/badgerds-angular';
 import { AngularFormAdapter, type AngularFormMode } from './forms';
 
 export interface AngularAdapterOptions {
@@ -94,6 +95,18 @@ export class AngularAdapter<P extends object> implements Adapter<P> {
 }
 
 // Registered components.
+export const inputParts = { root: 'input.bds-input__control', label: '.bds-input__label' };
+export const inputValue = (locate: PartLocator): JsonValue => (locate('root') as HTMLInputElement | null)?.value ?? null;
+export const inputAdapter = () => new AngularAdapter(BdsInput, inputContract, { parts: inputParts, value: inputValue });
+export const inputFormAdapter = (mode: AngularFormMode) => new AngularFormAdapter(inputContract, {
+  parts: inputParts,
+  value: inputValue,
+  form: {
+    selector: 'bds-input', imports: [BdsInput], model: 'value',
+    inputs: ['label', 'name', 'type', 'invalid', 'describedBy', 'required', 'readOnly'],
+  },
+}, mode);
+
 export const iconAdapter = () => new AngularAdapter(BdsIcon, iconContract, { parts: { root: 'svg' } });
 export const stateBadgeAdapter = () => new AngularAdapter(BdsStateBadge, stateBadgeContract, { parts: stateBadgeParts, value: stateBadgeValue });
 
