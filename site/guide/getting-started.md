@@ -20,6 +20,9 @@ These are planned and may change with the phase F0 decision:
 - `angular`: Angular components.
 - `docs`: Storybook and guides.
 
+The component examples, with React and Angular side by side, are in the
+[Storybook](../storybook/){target="_self"}.
+
 ## Developing in the repository
 
 Requirements: the Node version pinned in `.nvmrc`. pnpm is not assumed to be on your PATH, so run

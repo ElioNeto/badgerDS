@@ -15,6 +15,9 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'Decisions', link: '/reference/decisions' },
+      // The Storybook is a separate static app in the same artifact (/badgerDS/storybook/): target
+      // makes the VitePress router leave the click to the browser instead of routing it client-side.
+      { text: 'Components', link: '/storybook/', target: '_self' },
     ],
     sidebar: [
       {
@@ -29,7 +32,10 @@ export default defineConfig({
       },
       {
         text: 'Reference',
-        items: [{ text: 'Decisions', link: '/reference/decisions' }],
+        items: [
+          { text: 'Decisions', link: '/reference/decisions' },
+          { text: 'Components (Storybook)', link: '/storybook/', target: '_self' },
+        ],
       },
     ],
     outline: { level: [2, 3] },
