@@ -98,6 +98,17 @@ for (const framework of ['React', 'Angular']) {
     expect(buttons[1].getAttribute('aria-selected')).toBe('false');
   });
 
+  it(`${framework}: activating an enabled menu item emits its value and restores focus`, async () => {
+    const { host, events, settle } = await mount(framework, 'menu', {});
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup=menu]')!;
+    trigger.focus(); await userEvent.keyboard('{ArrowUp}'); await settle();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await userEvent.keyboard('{Enter}'); await settle();
+    expect(events).toEqual(['archive']);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it(`${framework}: Tab leaves the menu for the next control`, async () => {
     const { host, settle } = await mount(framework, 'menu', {});
     const next = document.body.appendChild(document.createElement('button'));
