@@ -2,6 +2,7 @@
 export * from './button/index';
 export * from './checkbox/index';
 export * from './icon/index';
+export * from './input/index';
 export * from './radio-group/index';
 export * from './state-badge/index';
 export * from './switch/index';

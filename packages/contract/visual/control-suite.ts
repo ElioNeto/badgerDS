@@ -14,9 +14,11 @@ interface ControlVisual<Props> {
   screenshot: string;
   states: readonly Props[];
   gap: string;
+  columnWidth?: string;
   focusPart?: string;
   tabToLast?: boolean;
   testName?: string;
+  renderDescriptions?(container: HTMLElement, props: Props): void;
 }
 
 export const buttonVisual = {
@@ -64,6 +66,34 @@ export const switchVisual = {
   ],
 } as const;
 
+export const inputVisual = {
+  suite: 'input visual',
+  screenshot: 'inputs',
+  gap: 'var(--space-2) var(--space-4)',
+  columnWidth: '12rem',
+  tabToLast: true,
+  states: [
+    { label: 'Empty (required)', required: true },
+    { label: 'Read-only', value: 'Published', readOnly: true },
+    { label: 'Disabled', value: 'Unavailable', disabled: true },
+    { label: 'Invalid', invalid: true, required: true, describedBy: 'title-error' },
+    { label: 'Counted after blur', value: 'Draft', describedBy: 'title-count' },
+    { label: 'Focused', describedBy: 'title-hint' },
+  ],
+  // These descriptions are consumer content, rendered beside the native labelled input.
+  renderDescriptions(container: HTMLElement, props: { label: string; describedBy?: string; value?: string }) {
+    if (!props.describedBy) return;
+    const descriptions: Record<string, string> = {
+      'title-hint': 'Use a short title.',
+      'title-error': 'Enter a title.',
+      'title-count': `${props.value?.length ?? 0} characters`,
+    };
+    const description = container.appendChild(document.createElement('div'));
+    description.id = props.describedBy;
+    description.textContent = descriptions[props.describedBy];
+  },
+} as const;
+
 const options = [
   { value: 'a', label: 'First' },
   { value: 'b', label: 'Second' },
@@ -95,12 +125,13 @@ export function controlVisualSuite<Props>(spec: ControlVisual<Props>, createAdap
 
     it(spec.testName ?? 'matches the Linux baseline: every state, the last one with keyboard focus', async () => {
       const grid = document.body.appendChild(document.createElement('div'));
-      grid.style.cssText = `display: grid; grid-template-columns: repeat(2, max-content); gap: ${spec.gap}; padding: var(--space-4); inline-size: max-content`;
+      grid.style.cssText = `display: grid; grid-template-columns: repeat(2, ${spec.columnWidth ?? 'max-content'}); gap: ${spec.gap}; padding: var(--space-4); inline-size: max-content`;
       const targets: HTMLElement[] = [];
       for (const props of spec.states) {
         const adapter = createAdapter();
         handles.push(await adapter.mount(props));
         grid.append(adapter.container!);
+        spec.renderDescriptions?.(adapter.container!, props);
         targets.push(adapter.locate(spec.focusPart ?? 'root') as HTMLElement);
       }
 

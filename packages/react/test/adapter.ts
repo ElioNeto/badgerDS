@@ -4,6 +4,7 @@ import type { Adapter, ComponentContract, EmittedEvent, Handle, JsonValue, Obser
 import { contract as buttonContract } from '@teamcode/badgerds-contract/components/button';
 import { contract as checkboxContract } from '@teamcode/badgerds-contract/components/checkbox';
 import { contract as iconContract } from '@teamcode/badgerds-contract/components/icon';
+import { contract as inputContract } from '@teamcode/badgerds-contract/components/input';
 import { contract as radioGroupContract } from '@teamcode/badgerds-contract/components/radio-group';
 import { contract as stateBadgeContract } from '@teamcode/badgerds-contract/components/state-badge';
 import { contract as switchContract } from '@teamcode/badgerds-contract/components/switch';
@@ -16,6 +17,7 @@ import {
   Checkbox,
   ICON_GLYPHS,
   Icon,
+  Input,
   Radio,
   RadioGroup,
   StateBadge,
@@ -23,6 +25,7 @@ import {
   type ButtonProps,
   type CheckboxProps,
   type IconProps,
+  type InputProps,
   type RadioGroupProps,
   type RadioProps,
   type StateBadgeProps,
@@ -128,6 +131,14 @@ export class ReactAdapter<P extends object> implements Adapter<P> {
 }
 
 // Registered components.
+const inputOptions = {
+  parts: { root: 'input.bds-input__control', label: '.bds-input__label' },
+  value: (locate: PartLocator) => (locate('root') as HTMLInputElement).value,
+  model: { prop: 'value', defaultProp: 'defaultValue', event: 'changed' },
+};
+export const inputAdapter = () => new ReactAdapter<InputProps>(Input, inputContract, inputOptions);
+export const inputFormAdapter = (mode: ReactFormMode) => new ReactFormAdapter<InputProps>(Input, inputContract, inputOptions, mode);
+
 export const iconAdapter = () => new ReactAdapter<IconProps>(Icon, iconContract, { parts: { root: 'svg' } });
 export const stateBadgeAdapter = () =>
   new ReactAdapter<StateBadgeProps>(StateBadge, stateBadgeContract, { parts: stateBadgeParts, value: stateBadgeValue });
