@@ -3,8 +3,40 @@
 // takes focus, so it has no keyboard map.
 import type { ComponentContract, Scenario } from '../types';
 
-/** The generic glyphs. The agent-state glyphs are added by the state badge task, which extends this list. */
-export const iconNames = ['check', 'indeterminate', 'chevron-down', 'chevron-right', 'close', 'info', 'warning', 'error', 'arrow-up', 'arrow-down', 'search'] as const;
+/**
+ * The glyph of each agent state (ADR-0002). PROVISIONAL names, pending the author's confirmation: renaming a glyph is
+ * its line here plus the same line in the glyphs.ts of packages/react and packages/angular (the icon suites and the
+ * parity suite fail while they disagree).
+ */
+export const stateIconNames = {
+  running: 'state-running',
+  'awaiting-approval': 'state-awaiting-approval',
+  denied: 'state-denied',
+  'limit-reached': 'state-limit-reached',
+  done: 'state-done',
+  'account-switched': 'state-account-switched',
+} as const;
+
+/** Every glyph: the generic ones, then the agent-state ones. */
+export const iconNames = [
+  'check',
+  'indeterminate',
+  'chevron-down',
+  'chevron-right',
+  'close',
+  'info',
+  'warning',
+  'error',
+  'arrow-up',
+  'arrow-down',
+  'search',
+  stateIconNames.running,
+  stateIconNames['awaiting-approval'],
+  stateIconNames.denied,
+  stateIconNames['limit-reached'],
+  stateIconNames.done,
+  stateIconNames['account-switched'],
+] as const;
 
 export type IconName = (typeof iconNames)[number];
 
