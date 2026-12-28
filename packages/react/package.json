@@ -19,17 +19,25 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:browser": "vitest run --config test/vitest.config.ts"
+    "test:browser": "vitest run --config test/vitest.config.ts",
+    "visual": "node ../contract/visual/run.mjs verify packages/react",
+    "visual:update": "node ../contract/visual/run.mjs update packages/react"
   },
   "peerDependencies": {
     "react": "^19.3.1"
   },
   "devDependencies": {
+    "@teamcode/badgerds-contract": "workspace:*",
+    "@teamcode/badgerds-tokens": "workspace:*",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@vitest/browser-playwright": "5.1.2",
     "axe-core": "4.14.1",
     "playwright": "1.66.1",
     "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   },

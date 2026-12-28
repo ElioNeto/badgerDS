@@ -1,0 +1,29 @@
+/*
+ * Icon: an inline SVG on a 24x24 grid, stroked with currentColor, so it takes the text color around it and, in forced
+ * colors, the forced text color. Sizes come from the spacing scale of the tokens. This file is identical in
+ * packages/react and packages/angular; the parity suite in packages/contract fails if the two copies differ.
+ */
+.bds-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  inline-size: var(--bds-icon-size, var(--space-5));
+  block-size: var(--bds-icon-size, var(--space-5));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-2);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bds-icon--sm {
+  --bds-icon-size: var(--space-4);
+}
+
+.bds-icon--md {
+  --bds-icon-size: var(--space-5);
+}
+
+.bds-icon--lg {
+  --bds-icon-size: var(--space-6);
+}

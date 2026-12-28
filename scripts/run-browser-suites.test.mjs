@@ -9,7 +9,7 @@ const repo = fileURLToPath(new URL('..', import.meta.url));
 
 describe('browser suites gate', () => {
   it('registers the required suites and each has a test:browser script', () => {
-    expect(REQUIRED.map((s) => s.name).sort()).toEqual(['@teamcode/badgerds-angular', '@teamcode/badgerds-react', 'spike-a-lit-angular', 'spike-b-angular', 'spike-b-react']);
+    expect(REQUIRED.map((s) => s.name).sort()).toEqual(['@teamcode/badgerds-angular', '@teamcode/badgerds-contract', '@teamcode/badgerds-react', 'spike-a-lit-angular', 'spike-b-angular', 'spike-b-react']);
     expect(checkSuites(repo)).toEqual([]);
   });
 

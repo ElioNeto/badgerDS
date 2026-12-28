@@ -1,3 +1,2 @@
-// Public entry point of the Angular components. Each component is added here and as its own secondary
-// entry point (subpath in package.json "exports") when it lands.
-export {};
+// Public entry point of the Angular components: each component folder (src/<name>/index.ts) is re-exported here.
+export * from './icon/index';
