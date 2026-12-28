@@ -32,10 +32,7 @@ export default defineConfig({
       },
       {
         text: 'Reference',
-        items: [
-          { text: 'Decisions', link: '/reference/decisions' },
-          { text: 'Components (Storybook)', link: '/storybook/', target: '_self' },
-        ],
+        items: [{ text: 'Decisions', link: '/reference/decisions' }],
       },
     ],
     outline: { level: [2, 3] },

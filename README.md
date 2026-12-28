@@ -4,6 +4,9 @@ A dark-first design system for React and Angular, built for agent-orchestration 
 
 [Leia em português](README.pt-BR.md)
 
+Documentation site: <https://elioneto.github.io/badgerDS/>. Component examples, React and Angular
+side by side: <https://elioneto.github.io/badgerDS/storybook/>.
+
 ## Status
 
 Pre-alpha. The repository is under construction: phase F0 (delivery decision) and phase F1
