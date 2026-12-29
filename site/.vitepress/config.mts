@@ -27,6 +27,7 @@ export default defineConfig({
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Accessibility', link: '/guide/accessibility' },
           { text: 'Security', link: '/guide/security' },
+          { text: 'Approval integration', link: '/guide/approval-integration' },
           { text: 'Roadmap', link: '/guide/roadmap' },
         ],
       },

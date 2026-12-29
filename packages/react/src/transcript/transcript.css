@@ -1,0 +1,11 @@
+.bds-transcript {
+  color: var(--color-text-primary);
+  background: var(--color-surface-base);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.bds-transcript > p { margin: 0; color: var(--color-text-secondary); }
+.bds-transcript > p:not(:empty) + [role="log"]:has(li) { margin-block-start: var(--space-3); }
+.bds-transcript ol { margin: 0; padding: 0; list-style-position: inside; }
+.bds-transcript li + li { margin-block-start: var(--space-3); }
+.bds-transcript li > p { margin: var(--space-1) 0 0; white-space: pre-wrap; }

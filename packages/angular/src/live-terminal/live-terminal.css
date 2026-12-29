@@ -1,0 +1,14 @@
+.bds-live-terminal {
+  color: var(--color-text-primary);
+  background: var(--color-surface-base);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.bds-live-terminal > p { margin: 0; color: var(--color-text-secondary); }
+.bds-live-terminal > p:not(:empty) + [role="log"]:has(pre) { margin-block-start: var(--space-3); }
+.bds-live-terminal pre {
+  margin: 0;
+  min-block-size: 1lh;
+  font-family: var(--font-family-code);
+  white-space: pre-wrap;
+}

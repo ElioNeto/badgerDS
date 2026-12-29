@@ -1,0 +1,55 @@
+.bds-session-list__frame.bds-focus-room {
+  display: block;
+}
+
+.bds-session-list {
+  color: var(--color-text-primary);
+  font-family: var(--font-family-interface);
+  overflow-wrap: anywhere;
+}
+
+.bds-session-list ul {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.bds-session-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--space-6);
+  min-inline-size: var(--space-5);
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-1) solid var(--input-border);
+  background-color: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.bds-session-list__row[aria-current] {
+  border-inline-start: var(--focus-width) solid var(--color-accent-default);
+  font-weight: var(--font-weight-medium);
+}
+
+.bds-session-list__summary {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.bds-session-list__description {
+  color: var(--color-text-secondary);
+}
+
+.bds-session-list .bds-state-badge {
+  max-inline-size: 100%;
+  white-space: normal;
+}
