@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewEncapsulation, afterNextRender, inject, input, output, viewChild } from '@angular/core';
 
 export interface TableColumn { key: string; label: string; sortable?: boolean }
 export interface TableRow { id: string; cells: Readonly<Record<string, string | number | null>> }
@@ -7,7 +7,7 @@ export interface TableSort { key: string; direction: 'ascending' | 'descending' 
 @Component({
   selector: 'bds-table', changeDetection: ChangeDetectionStrategy.OnPush, encapsulation: ViewEncapsulation.None,
   host: { style: 'display: contents' }, styleUrl: './table.css',
-  template: `<div class="bds-table-scroll bds-focus" role="region" [attr.aria-label]="caption()" tabindex="0">
+  template: `<section #scroll class="bds-table-scroll bds-focus" [attr.aria-label]="caption()">
     <table class="bds-table"><caption>{{ caption() }}</caption><thead><tr>
       @for (column of columns(); track column.key) {
         <th scope="col" [attr.aria-sort]="sort()?.key === column.key ? sort()?.direction : null">
@@ -19,7 +19,7 @@ export interface TableSort { key: string; direction: 'ascending' | 'descending' 
     </tr></thead><tbody>
       @for (row of rows(); track row.id) { <tr>@for (column of columns(); track column.key) { <td>{{ row.cells[column.key] ?? '' }}</td> }</tr> }
     </tbody></table>
-  </div>`,
+  </section>`,
 })
 export class BdsTable {
   readonly caption = input.required<string>();
@@ -27,6 +27,23 @@ export class BdsTable {
   readonly rows = input.required<readonly TableRow[]>();
   readonly sort = input<TableSort>();
   readonly sortChange = output<TableSort>();
+  private readonly scroll = viewChild.required<ElementRef<HTMLElement>>('scroll');
+  private readonly destroy = inject(DestroyRef);
+  constructor() {
+    afterNextRender(() => {
+      const region = this.scroll().nativeElement;
+      const update = () => {
+        if (region.scrollWidth > region.clientWidth) region.tabIndex = 0;
+        else region.removeAttribute('tabindex');
+      };
+      const observer = new ResizeObserver(update);
+      observer.observe(region);
+      const table = region.querySelector('table');
+      if (table) observer.observe(table);
+      update();
+      this.destroy.onDestroy(() => observer.disconnect());
+    });
+  }
   protected requestSort(key: string): void {
     const current = this.sort();
     const direction = current?.key === key && current.direction === 'ascending' ? 'descending' : 'ascending';

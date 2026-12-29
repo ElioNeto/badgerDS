@@ -19,8 +19,9 @@ Table renders native table elements and preserves the supplied row order. The
 consumer applies sorting and updates `sort` after receiving `sortChange`; a
 header activation requests ascending order for a new column and toggles an
 ascending column to descending. Column keys and row IDs must be unique. The
-scroll region has an accessible name from the caption and uses inline-size
-container queries to keep long sortable headings and their focus ring visible.
+scroll region has an accessible name from the caption, becomes keyboard-focusable
+when it overflows, and uses inline-size container queries to keep long sortable
+headings and their focus ring visible.
 
 ## Timed notifications
 

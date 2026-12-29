@@ -8,7 +8,7 @@ import { BdsTable } from '../../angular/test/navigation-components';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Table, type TableProps } from '../../react/src/table';
 import { expectNoViolations } from '../../react/test/axe';
@@ -117,7 +117,7 @@ for (const framework of ['React', 'Angular'] as const) {
     ] };
     const handle = await fixture.adapter.mount(props);
     onTestFinished(() => handle.unmount());
-    const region = fixture.host().querySelector<HTMLElement>('[role=region]')!;
+    const region = fixture.host().querySelector<HTMLElement>('section.bds-table-scroll')!;
     region.style.width = '180px';
     expect(region.scrollWidth).toBeGreaterThan(region.clientWidth);
     const last = region.querySelectorAll<HTMLButtonElement>('th button')[3];
@@ -132,5 +132,26 @@ for (const framework of ['React', 'Angular'] as const) {
     const room = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
     expect(inner.left - room).toBeGreaterThanOrEqual(outer.left);
     expect(inner.right + room).toBeLessThanOrEqual(outer.right);
+  });
+
+  it(`${framework}: an unsortable wide table can be scrolled with the keyboard`, async () => {
+    const fixture = tableAdapter(framework);
+    const handle = await fixture.adapter.mount({ caption: 'Wide table', columns: [
+      { key: 'one', label: 'First very wide heading' }, { key: 'two', label: 'Second very wide heading' },
+    ], rows: [] });
+    onTestFinished(() => handle.unmount());
+    const region = fixture.host().querySelector<HTMLElement>('section.bds-table-scroll')!;
+    region.style.width = '150px';
+    expect(region.scrollWidth).toBeGreaterThan(region.clientWidth);
+    await vi.waitFor(() => expect(region.getAttribute('tabindex')).toBe('0'));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(region);
+    await userEvent.keyboard('{ArrowRight}');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(region.scrollLeft).toBeGreaterThan(0);
+    region.style.maxWidth = 'none';
+    region.style.width = '2000px';
+    expect(region.scrollWidth).toBeLessThanOrEqual(region.clientWidth);
+    await vi.waitFor(() => expect(region.hasAttribute('tabindex')).toBe(false));
   });
 }
