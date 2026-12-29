@@ -13,7 +13,11 @@ export function captureSessionFocus(region: HTMLElement | null): SessionFocus | 
 export function restoreSessionFocus(snapshot: SessionFocus | null): void {
   if (!snapshot) return;
   const { region, button, rows } = snapshot;
-  if (!region.isConnected || region.ownerDocument.activeElement !== region.ownerDocument.body) return;
+  const doc = region.ownerDocument;
+  if (!region.isConnected || !doc.hasFocus() || doc.activeElement !== doc.body) return;
+  // A shadow root reports null when removal leaves no focused row.
+  const root = region.getRootNode() as Document | ShadowRoot;
+  if (root !== doc && root.activeElement) return;
   if (region.contains(button)) {
     button.focus({ preventScroll: true });
     return;

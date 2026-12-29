@@ -5,12 +5,10 @@ export interface SessionFocus {
 }
 
 export function captureSessionFocus(region: HTMLElement | null): SessionFocus | null {
-  if (!region) return null;
-  const doc = region.ownerDocument;
-  const root = region.getRootNode();
-  // The document exposes the host when focus is inside a shadow tree.
-  const active = doc.defaultView && root instanceof doc.defaultView.ShadowRoot
-    ? root.activeElement : doc.activeElement;
+  if (!region?.isConnected) return null;
+  // A connected region's root is a Document or ShadowRoot, even after adoption into another realm.
+  const root = region.getRootNode() as Document | ShadowRoot;
+  const active = root.activeElement;
   if (!active || !region.contains(active)) return null;
   const button = active.closest('button');
   if (!button || button !== active) return null;
@@ -20,7 +18,10 @@ export function captureSessionFocus(region: HTMLElement | null): SessionFocus | 
 export function restoreSessionFocus(snapshot: SessionFocus | null): void {
   if (!snapshot) return;
   const { region, button, rows } = snapshot;
-  if (!region.isConnected || region.ownerDocument.activeElement !== region.ownerDocument.body) return;
+  const doc = region.ownerDocument;
+  if (!region.isConnected || !doc.hasFocus() || doc.activeElement !== doc.body) return;
+  const root = region.getRootNode() as Document | ShadowRoot;
+  if (root !== doc && root.activeElement) return;
   if (region.contains(button)) {
     button.focus({ preventScroll: true });
     return;

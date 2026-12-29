@@ -21,7 +21,7 @@ import type { Adapter, ComponentContract, EmittedEvent, JsonValue } from '../src
 
 type Framework = 'React' | 'Angular';
 
-function fixture(framework: Framework, contract: ComponentContract) {
+function fixture(framework: Framework, contract: ComponentContract, container: HTMLElement | ShadowRoot = document.body) {
   const isList = contract === sessions;
   let host: HTMLElement;
   let update: (props: Record<string, JsonValue>) => void;
@@ -37,7 +37,7 @@ function fixture(framework: Framework, contract: ComponentContract) {
   const record = (detail: { id: string }) => { events.push({ name: isList ? 'sessionSelect' : 'action', detail }); };
   const adapter: Adapter = {
     async mount(initial) {
-      host = document.body.appendChild(document.createElement('div'));
+      host = container.appendChild(container.ownerDocument.createElement('div'));
       events.length = 0;
       let destroy: () => void;
       if (framework === 'React') {
@@ -93,29 +93,55 @@ for (const contract of [sessions, indicator]) {
 }
 
 const untrusted = '<b>literal</b> javascript:example \u001b]2;title\u0007';
-it.each(['document', 'shadow root'] as const)('React restores row focus in an iframe %s', tree => {
-  const frame = document.body.appendChild(document.createElement('iframe'));
-  const doc = frame.contentDocument!;
-  const host = doc.body.appendChild(doc.createElement('div'));
-  const shadow = tree === 'shadow root' ? host.attachShadow({ mode: 'open' }) : null;
-  const scope = shadow ?? doc;
-  const root = createRoot(shadow ?? host);
-  onTestFinished(() => { root.unmount(); frame.remove(); });
-
-  const rows = [{ id: 'a', label: 'First' }, { id: 'b', label: 'Next' }];
-  const update = (sessions: typeof rows) => flushSync(() => root.render(createElement(SessionList, {
-    sessions, label: 'Sessions', emptyLabel: 'None',
-  })));
-  update(rows);
-  const [first, next] = scope.querySelectorAll('button');
-  first.focus();
-  expect(document.activeElement).toBe(frame);
-  expect(scope.activeElement).toBe(first);
-  update([rows[1]]);
-  expect(scope.activeElement).toBe(next);
-});
-
 for (const framework of ['React', 'Angular'] as const) {
+  it.each(['document', 'shadow root', 'adopted shadow root'] as const)(
+    `${framework} restores row focus in an iframe %s`, async tree => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      onTestFinished(() => { frame.remove(); window.focus(); });
+      const doc = frame.contentDocument!;
+      const hostDocument = tree === 'adopted shadow root' ? document : doc;
+      const host = hostDocument.createElement('div');
+      const shadow = tree === 'document' ? null : host.attachShadow({ mode: 'open' });
+      doc.body.appendChild(host);
+      const scope = shadow ?? doc;
+      const view = fixture(framework, sessions, shadow ?? host);
+      const rows = [{ id: 'a', label: 'First' }, { id: 'b', label: 'Next' }];
+      const handle = await view.adapter.mount({ sessions: rows, label: 'Sessions', emptyLabel: 'None' });
+      onTestFinished(() => handle.unmount());
+      const [first, next] = view.host().querySelectorAll('button');
+      first.focus();
+      expect(document.activeElement).toBe(frame);
+      expect(scope.activeElement).toBe(first);
+      view.update({ sessions: [rows[1]] });
+      expect(scope.activeElement).toBe(next);
+    },
+  );
+
+  it.each(['parent document', 'same shadow root'] as const)(
+    `${framework} preserves focus sent to the %s by a removed row's blur handler`, async destination => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      onTestFinished(() => { frame.remove(); window.focus(); });
+      const doc = frame.contentDocument!;
+      // With body as host, document.activeElement alone cannot distinguish the two buttons.
+      const shadow = doc.body.attachShadow({ mode: 'open' });
+      const outside = destination === 'parent document'
+        ? document.body.appendChild(document.createElement('button'))
+        : shadow.appendChild(doc.createElement('button'));
+      onTestFinished(() => outside.remove());
+      const view = fixture(framework, sessions, shadow);
+      const rows = [{ id: 'a', label: 'First' }, { id: 'b', label: 'Next' }];
+      const handle = await view.adapter.mount({ sessions: rows, label: 'Sessions', emptyLabel: 'None' });
+      onTestFinished(() => handle.unmount());
+      const first = view.host().querySelector('button')!;
+      first.focus();
+      expect(shadow.activeElement).toBe(first);
+      expect(doc.activeElement).toBe(doc.body);
+      first.addEventListener('blur', () => outside.focus(), { once: true });
+      view.update({ sessions: [rows[1]] });
+      const scope = destination === 'parent document' ? document : shadow;
+      expect(scope.activeElement).toBe(outside);
+    },
+  );
   for (const state of ['loading', 'empty'] as const) {
     it(`${framework} keeps the entire region focus ring inside a clipping panel when ${state}`, async () => {
       const view = fixture(framework, sessions);
