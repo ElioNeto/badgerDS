@@ -15,3 +15,4 @@ export * from './dialog/index';
 export * from './banner/index';
 export * from './skeleton/index';
 export * from './toast/index';
+export * from './table/index';

@@ -15,3 +15,4 @@ export * from './dialog/index.js';
 export * from './banner/index.js';
 export * from './skeleton/index.js';
 export * from './toast/index.js';
+export * from './table/index.js';
