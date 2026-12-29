@@ -28,11 +28,11 @@ async function mount(framework: Framework, component: 'approval' | 'diff', view:
     events.push(intent);
     duringEvent?.();
   }
-  let update: (next: View) => void;
+  let update: (next: View, labels?: typeof approvalLabels) => void;
   if (framework === 'React') {
     const root = createRoot(host);
-    update = next => flushSync(() => root.render(component === 'approval'
-      ? createElement(ApprovalCard, { view: next as ApprovalView, labels: approvalLabels, onDecisionRequest })
+    update = (next, labels = approvalLabels) => flushSync(() => root.render(component === 'approval'
+      ? createElement(ApprovalCard, { view: next as ApprovalView, labels, onDecisionRequest })
       : createElement(Diff, { view: next as DiffView, label, labels: diffLabels })));
     onTestFinished(() => { root.unmount(); host.remove(); });
   } else {
@@ -43,7 +43,11 @@ async function mount(framework: Framework, component: 'approval' | 'diff', view:
     else ref.setInput('label', label);
     ref.setInput('labels', component === 'approval' ? approvalLabels : diffLabels);
     app.attachView(ref.hostView);
-    update = next => { ref.setInput('view', next); app.tick(); };
+    update = (next, labels) => {
+      ref.setInput('view', next);
+      if (labels) ref.setInput('labels', labels);
+      app.tick();
+    };
     onTestFinished(() => { app.destroy(); host.remove(); });
   }
   const locate = (part: string) => {
@@ -254,6 +258,26 @@ for (const framework of ['React', 'Angular'] as const) {
     expect(f.host.querySelector('button')).toBe(approve);
     await userEvent.keyboard('{/Space}');
     expect(f.events).toEqual([{ requestId: initial.id, version: initial.version, state: 'pending', decision: 'approve' }]);
+  });
+
+  it(framework + ' commits the displayed revision and action together on a labels-only update', async () => {
+    const request = { ...initial };
+    const view = { state: 'ready', request } as const;
+    const f = await mount(framework, 'approval', view);
+    f.host.querySelector('button')!.focus();
+    await userEvent.keyboard('{Space>}');
+    request.version = 3;
+    const labels = { ...approvalLabels, version: 'Version', approve: 'Approve revision' };
+    f.update(view, labels);
+    expect(f.locate('status')?.textContent).toContain('Version 3');
+    await userEvent.keyboard('{/Space}');
+    expect(f.events).toEqual([]);
+    const [approve, deny] = f.host.querySelectorAll('button');
+    expect(approve.textContent).toBe(labels.approve);
+    f.onEvent(() => deny.click());
+    approve.focus();
+    await userEvent.keyboard(' ');
+    expect(f.events).toEqual([{ requestId: request.id, version: 3, state: 'pending', decision: 'approve' }]);
   });
 
   it(framework + ' retires a replaced ID on a reused request object', async () => {

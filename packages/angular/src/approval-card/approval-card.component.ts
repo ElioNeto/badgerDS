@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, input, output, signal, type OnChanges } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ViewEncapsulation, input, output, signal, type OnChanges } from '@angular/core';
 import { BdsButton } from '../button/button.component';
 import { ApprovalHistory } from './history';
 import type { ApprovalDecisionRequest, ApprovalLabels, ApprovalRequest, ApprovalView } from './types';
@@ -8,16 +8,13 @@ import type { ApprovalDecisionRequest, ApprovalLabels, ApprovalRequest, Approval
   encapsulation: ViewEncapsulation.None, styleUrl: './approval-card.css', host: { style: 'display: contents' },
   template: `<section class="bds-approval-card" [attr.aria-label]="labels().region">
     <div role="status" aria-live="polite" aria-atomic="true" class="bds-approval-card__status">
-      @let model = view();
-      @if (model.state === 'ready') {
-        <strong>{{ model.request.title }}</strong>
-        <span>{{ model.request.id }} · {{ labels().version }} {{ model.request.version }} · <span data-status>{{ labels()[status()] }}</span></span>
-      } @else { {{ model.message }} }
+      @if (renderedRequests[0]; as request) {
+        <strong>{{ request.title }}</strong>
+        <span>{{ request.id }} · {{ labels().version }} {{ request.version }} · <span data-status>{{ labels()[status()] }}</span></span>
+      } @else { {{ message }} }
     </div>
-    @if (model.state === 'ready' && model.request.description) {
-      <p class="bds-approval-card__detail">{{ model.request.description }}</p>
-    }
-    @for (target of actionTargets(); track target.version + ':' + target.id) {
+    @for (target of renderedRequests; track target.version + ':' + target.id) {
+      @if (target.description) { <p class="bds-approval-card__detail">{{ target.description }}</p> }
       @if (status() === 'pending' || status() === 'sent') {
         <div class="bds-approval-card__actions">
           <bds-button [label]="labels().approve" [disabled]="status() === 'sent'" (click)="propose(target, 'approve')" />
@@ -33,18 +30,22 @@ export class BdsApprovalCard implements OnChanges {
   readonly decisionRequest = output<ApprovalDecisionRequest>();
   private readonly history = new ApprovalHistory();
   protected readonly status = signal<ReturnType<ApprovalHistory['status']>>('pending');
-  // Track the rendered target independently of later mutations of the consumer's request.
-  protected readonly actionTargets = computed(() => {
-    const view = this.view();
-    return view.state === 'ready' ? [{ id: view.request.id, version: view.request.version }] : [];
-  });
+  protected renderedRequests: readonly ApprovalRequest[] = [];
+  protected message = '';
 
   ngOnChanges(): void {
     const view = this.view();
-    if (view.state === 'ready') {
-      this.history.observe(view.request);
-      this.status.set(this.history.status(view.request));
+    if (view.state !== 'ready') {
+      this.renderedRequests = [];
+      this.message = view.message;
+      return;
     }
+    // Labels can trigger this check even when the consumer mutates and reuses the view.
+    const { id, version, state, title, description } = view.request;
+    const request = { id, version, state, title, description };
+    this.history.observe(request);
+    this.status.set(this.history.status(request));
+    this.renderedRequests = [request];
   }
 
   protected propose(target: Pick<ApprovalRequest, 'id' | 'version'>, decision: ApprovalDecisionRequest['decision']): void {

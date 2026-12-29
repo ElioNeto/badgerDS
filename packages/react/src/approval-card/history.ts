@@ -30,8 +30,8 @@ export function createApprovalHistory() {
   }
 
   function claim({ id, version, state }: RequestRevision) {
-    if (!current || current.id !== id || current.version !== version) return false;
-    if (current.state !== 'pending' || state !== 'pending') return false;
+    if (current?.state !== 'pending' || state !== 'pending') return false;
+    if (current.id !== id || current.version !== version) return false;
     current.state = 'sent';
     return true;
   }
