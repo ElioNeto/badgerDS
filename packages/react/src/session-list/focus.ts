@@ -5,8 +5,15 @@ export interface SessionFocus {
 }
 
 export function captureSessionFocus(region: HTMLElement | null): SessionFocus | null {
-  const button = region?.querySelector<HTMLButtonElement>('button:focus');
-  if (!region || !button) return null;
+  if (!region) return null;
+  const doc = region.ownerDocument;
+  const root = region.getRootNode();
+  // The document exposes the host when focus is inside a shadow tree.
+  const active = doc.defaultView && root instanceof doc.defaultView.ShadowRoot
+    ? root.activeElement : doc.activeElement;
+  if (!active || !region.contains(active)) return null;
+  const button = active.closest('button');
+  if (!button || button !== active) return null;
   return { region, button, rows: Array.from(region.querySelectorAll('button')) };
 }
 

@@ -105,6 +105,20 @@ for (const contract of [transcript, terminal]) {
       expect(host.querySelectorAll(tag)).toHaveLength(2);
     });
 
+    it(`${framework} ${contract.name}: discards the prefix before reading records and ignores overflowing offsets`, async () => {
+      const capacity = isTerminal ? 200 : 100;
+      const values = makeEntries(Array.from({ length: capacity + 1 }, (_, index) => String(index)));
+      Object.defineProperty(values, 0, { get() { throw new Error('Discarded record was read'); } });
+      const fixture = await mount({ [field]: values, offset: Number.MAX_SAFE_INTEGER });
+      const visible = () => Array.from(fixture.host().querySelectorAll(tag));
+      const before = visible();
+      expect(before.map(row => row.textContent)).toEqual(Array.from({ length: capacity }, (_, index) => String(index + 1)));
+      fixture.set({ offset: 0 });
+      const after = visible();
+      expect(after).toHaveLength(capacity);
+      expect(after.every((row, index) => row === before[index])).toBe(true);
+    });
+
     it(`${framework} ${contract.name}: rotating a caller-bounded window adds one row without rewriting retained text`, async () => {
       const capacity = isTerminal ? 200 : 100;
       const values = Array.from({ length: capacity }, (_, i) => i % 2 ? 'Repeated' : 'Item ' + i);

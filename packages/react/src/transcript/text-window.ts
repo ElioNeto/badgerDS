@@ -1,22 +1,28 @@
 export type LogState = 'ready' | 'loading' | 'empty' | 'error' | 'limit';
 
+/** Accept the producer's offset only when every record can have an exact numeric key. */
+function safeOffset(offset: number, length: number): number {
+  const largestOffset = Number.MAX_SAFE_INTEGER - Math.max(0, length - 1);
+  return Number.isSafeInteger(offset) && offset >= 0 && offset <= largestOffset ? offset : 0;
+}
+
 /** Inspect only the newest records, even when the producer supplies a large backlog. */
 export function logWindow<T, U>(
   source: readonly T[], state: LogState, capacity: number, offset: number,
   project: (item: T) => { value: U; truncated: boolean },
-) {
-  const entries: { index: number; value: U }[] = [];
-  if (state === 'loading' || state === 'error' || state === 'empty') return { state, entries };
-  const start = Math.max(0, source.length - capacity);
-  const validOffset = Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(offset + Math.max(0, source.length - 1));
-  const firstIndex = validOffset ? offset : 0;
-  let limited = state === 'limit' || start > 0 || firstIndex > 0;
-  for (let index = start; index < source.length; index++) {
-    const item = project(source[index]!);
-    limited ||= item.truncated;
-    entries.push({ index: firstIndex + index, value: item.value });
-  }
-  if (limited) return { state: 'limit' as const, entries };
-  const visibleState: LogState = entries.length ? 'ready' : 'empty';
-  return { state: visibleState, entries };
+): { state: LogState; entries: { index: number; value: U }[] } {
+  if (state !== 'ready' && state !== 'limit') return { state, entries: [] };
+  const length = source.length;
+  const visibleCount = Math.min(capacity, length);
+  const start = length - visibleCount;
+  const base = safeOffset(offset, length);
+  let limited = state === 'limit' || start > 0 || base > 0;
+  const entries = Array.from({ length: visibleCount }, (_, position) => {
+    const index = start + position;
+    const { value, truncated } = project(source[index]!);
+    limited ||= truncated;
+    return { index: base + index, value };
+  });
+  if (limited) return { state: 'limit', entries };
+  return { state: entries.length ? 'ready' : 'empty', entries };
 }

@@ -93,6 +93,28 @@ for (const contract of [sessions, indicator]) {
 }
 
 const untrusted = '<b>literal</b> javascript:example \u001b]2;title\u0007';
+it.each(['document', 'shadow root'] as const)('React restores row focus in an iframe %s', tree => {
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const doc = frame.contentDocument!;
+  const host = doc.body.appendChild(doc.createElement('div'));
+  const shadow = tree === 'shadow root' ? host.attachShadow({ mode: 'open' }) : null;
+  const scope = shadow ?? doc;
+  const root = createRoot(shadow ?? host);
+  onTestFinished(() => { root.unmount(); frame.remove(); });
+
+  const rows = [{ id: 'a', label: 'First' }, { id: 'b', label: 'Next' }];
+  const update = (sessions: typeof rows) => flushSync(() => root.render(createElement(SessionList, {
+    sessions, label: 'Sessions', emptyLabel: 'None',
+  })));
+  update(rows);
+  const [first, next] = scope.querySelectorAll('button');
+  first.focus();
+  expect(document.activeElement).toBe(frame);
+  expect(scope.activeElement).toBe(first);
+  update([rows[1]]);
+  expect(scope.activeElement).toBe(next);
+});
+
 for (const framework of ['React', 'Angular'] as const) {
   for (const state of ['loading', 'empty'] as const) {
     it(`${framework} keeps the entire region focus ring inside a clipping panel when ${state}`, async () => {
@@ -168,6 +190,27 @@ for (const framework of ['React', 'Angular'] as const) {
     view.update({ sessions: order.map(session) });
     expect(document.activeElement).toBe(list.getByRole('button', { name: expected, exact: true }).element());
     expect(view.events).toEqual([]);
+  });
+
+  it(`${framework} leaves focus outside the list when a formerly focused row is removed`, async () => {
+    const view = fixture(framework, sessions);
+    const rows = [{ id: 'a', label: 'One' }, { id: 'b', label: 'Two' }];
+    const handle = await view.adapter.mount({ label: 'Sessions', emptyLabel: 'None', sessions: rows });
+    onTestFinished(() => handle.unmount());
+    const outside = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => outside.remove());
+
+    view.locate('first')!.focus();
+    outside.focus();
+    view.update({ sessions: [rows[1]] });
+    expect(document.activeElement).toBe(outside);
+
+    const last = view.locate('first')!;
+    last.focus();
+    last.blur();
+    expect(document.activeElement).toBe(document.body);
+    view.update({ sessions: [] });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it(`${framework} updates one persistent live region with the agent name and literal status`, async () => {
