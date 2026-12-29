@@ -14,12 +14,14 @@ import type { ApprovalDecisionRequest, ApprovalLabels, ApprovalRequest, Approval
         <span>{{ model.request.id }} · {{ labels().version }} {{ model.request.version }} · <span data-status>{{ labels()[status()] }}</span></span>
       } @else { {{ model.message }} }
     </div>
-    @for (request of requests(); track request.version + ':' + request.id) {
-      @if (request.description) { <p class="bds-approval-card__detail">{{ request.description }}</p> }
+    @if (model.state === 'ready' && model.request.description) {
+      <p class="bds-approval-card__detail">{{ model.request.description }}</p>
+    }
+    @for (target of actionTargets(); track target.version + ':' + target.id) {
       @if (status() === 'pending' || status() === 'sent') {
         <div class="bds-approval-card__actions">
-          <bds-button [label]="labels().approve" [disabled]="status() === 'sent'" (click)="propose(request, 'approve')" />
-          <bds-button [label]="labels().deny" variant="secondary" [disabled]="status() === 'sent'" (click)="propose(request, 'deny')" />
+          <bds-button [label]="labels().approve" [disabled]="status() === 'sent'" (click)="propose(target, 'approve')" />
+          <bds-button [label]="labels().deny" variant="secondary" [disabled]="status() === 'sent'" (click)="propose(target, 'deny')" />
         </div>
       }
     }
@@ -31,9 +33,10 @@ export class BdsApprovalCard implements OnChanges {
   readonly decisionRequest = output<ApprovalDecisionRequest>();
   private readonly history = new ApprovalHistory();
   protected readonly status = signal<ReturnType<ApprovalHistory['status']>>('pending');
-  protected readonly requests = computed(() => {
+  // Track the rendered target independently of later mutations of the consumer's request.
+  protected readonly actionTargets = computed(() => {
     const view = this.view();
-    return view.state === 'ready' ? [view.request] : [];
+    return view.state === 'ready' ? [{ id: view.request.id, version: view.request.version }] : [];
   });
 
   ngOnChanges(): void {
@@ -44,11 +47,11 @@ export class BdsApprovalCard implements OnChanges {
     }
   }
 
-  protected propose(request: ApprovalRequest, decision: ApprovalDecisionRequest['decision']): void {
+  protected propose(target: Pick<ApprovalRequest, 'id' | 'version'>, decision: ApprovalDecisionRequest['decision']): void {
     const current = this.view();
-    if (current.state !== 'ready' || current.request.id !== request.id ||
-        current.request.version !== request.version || current.request.state !== 'pending' || !this.history.claim(request)) return;
+    if (current.state !== 'ready' || current.request.id !== target.id ||
+        current.request.version !== target.version || !this.history.claim(current.request)) return;
     this.status.set('sent');
-    this.decisionRequest.emit({ requestId: request.id, version: request.version, state: 'pending', decision });
+    this.decisionRequest.emit({ requestId: target.id, version: target.version, state: 'pending', decision });
   }
 }

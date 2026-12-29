@@ -222,6 +222,40 @@ for (const framework of ['React', 'Angular'] as const) {
     expect(f.events).toEqual([]);
   });
 
+  for (const change of ['version', 'id'] as const) {
+    it(framework + ' discards a held Space after the ' + change + ' of a reused request changes', async () => {
+      const request = { ...initial };
+      const f = await mount(framework, 'approval', { state: 'ready', request });
+      const previous = f.host.querySelector('button')!;
+      previous.focus();
+      await userEvent.keyboard('{Space>}');
+      expect(f.events).toEqual([]);
+      if (change === 'version') request.version++;
+      else request.id = 'replacement';
+      f.update({ state: 'ready', request });
+      await userEvent.keyboard('{/Space}');
+      expect(f.events).toEqual([]);
+      expect(previous.isConnected).toBe(false);
+
+      const [approve, deny] = f.host.querySelectorAll('button');
+      f.onEvent(() => deny.click());
+      approve.focus();
+      await userEvent.keyboard(' ');
+      expect(f.events).toEqual([{ requestId: request.id, version: request.version, state: 'pending', decision: 'approve' }]);
+    });
+  }
+
+  it(framework + ' keeps a held Space on the same approval target across a refresh', async () => {
+    const f = await mount(framework, 'approval', ready());
+    const approve = f.host.querySelector('button')!;
+    approve.focus();
+    await userEvent.keyboard('{Space>}');
+    f.update(ready());
+    expect(f.host.querySelector('button')).toBe(approve);
+    await userEvent.keyboard('{/Space}');
+    expect(f.events).toEqual([{ requestId: initial.id, version: initial.version, state: 'pending', decision: 'approve' }]);
+  });
+
   it(framework + ' retires a replaced ID on a reused request object', async () => {
     const request = { ...initial };
     const f = await mount(framework, 'approval', { state: 'ready', request });
