@@ -20,8 +20,13 @@ export function restoreSessionFocus(snapshot: SessionFocus | null): void {
   const { region, button, rows } = snapshot;
   const doc = region.ownerDocument;
   if (!region.isConnected || !doc.hasFocus() || doc.activeElement !== doc.body) return;
-  const root = region.getRootNode() as Document | ShadowRoot;
-  if (root !== doc && root.activeElement) return;
+  // A blur handler can move focus into an outer shadow tree while the document still reports body.
+  let tree = region.getRootNode();
+  while (tree !== doc) {
+    const shadow = tree as ShadowRoot;
+    if (shadow.activeElement) return;
+    tree = shadow.host.getRootNode();
+  }
   if (region.contains(button)) {
     button.focus({ preventScroll: true });
     return;

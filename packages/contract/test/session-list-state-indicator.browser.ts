@@ -142,6 +142,34 @@ for (const framework of ['React', 'Angular'] as const) {
       expect(scope.activeElement).toBe(outside);
     },
   );
+  it.each(['redirected', 'released'] as const)(
+    `${framework} handles %s focus during loading inside nested shadow roots`, async focus => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      onTestFinished(() => { frame.remove(); window.focus(); });
+      const doc = frame.contentDocument!;
+      const outer = doc.body.attachShadow({ mode: 'closed' });
+      const outside = outer.appendChild(doc.createElement('button'));
+      const middle = outer.appendChild(doc.createElement('div')).attachShadow({ mode: 'closed' });
+      const inner = middle.appendChild(doc.createElement('div')).attachShadow({ mode: 'closed' });
+      const view = fixture(framework, sessions, inner);
+      const handle = await view.adapter.mount({
+        label: 'Sessions', emptyLabel: 'None', sessions: [{ id: 'a', label: 'First' }],
+      });
+      onTestFinished(() => handle.unmount());
+      const row = view.host().querySelector('button')!;
+      row.focus();
+      expect(inner.activeElement).toBe(row);
+      if (focus === 'redirected') row.addEventListener('blur', () => outside.focus(), { once: true });
+      view.update({ feedback: { kind: 'loading', label: 'Loading' } });
+      expect(doc.activeElement).toBe(doc.body);
+      if (focus === 'redirected') {
+        expect(outer.activeElement).toBe(outside);
+        expect(inner.activeElement).toBeNull();
+      } else {
+        expect(inner.activeElement).toBe(view.locate('root'));
+      }
+    },
+  );
   for (const state of ['loading', 'empty'] as const) {
     it(`${framework} keeps the entire region focus ring inside a clipping panel when ${state}`, async () => {
       const view = fixture(framework, sessions);
