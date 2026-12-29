@@ -9,8 +9,9 @@ import { type TranscriptNotices, transcriptWindow, type TranscriptState, type Tr
   host: { style: 'display: contents' },
   styleUrl: './transcript.css',
   template: `<div class="bds-transcript" [attr.data-state]="view().state">
-    <p [attr.role]="view().state === 'error' ? 'alert' : 'status'">{{ copy().notice }}</p>
-    <div role="log" [attr.aria-label]="copy().label" aria-relevant="additions text" [attr.aria-busy]="view().state === 'loading'">
+    <p>@if (view().state === 'error') { <span role="alert">{{ copy().notice }}</span> }
+      @else { <output>{{ copy().notice }}</output> }</p>
+    <div [style.margin-block-start]="copy().notice ? null : '0'" role="log" [attr.aria-label]="copy().label" aria-relevant="additions text" [attr.aria-busy]="view().state === 'loading'">
       <ol>@for (entry of view().entries; track entry.index) {
         <li><strong>{{ entry.value.author }}</strong><p>{{ entry.value.text }}</p></li>
       }</ol>

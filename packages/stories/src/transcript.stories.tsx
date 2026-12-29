@@ -4,6 +4,7 @@ import { BdsTranscript } from '@teamcode/badgerds-angular';
 import { Transcript, type TranscriptState } from '@teamcode/badgerds-react';
 import { useState } from 'react';
 import { AngularComponent } from './angular';
+import { createLogWindowFixture } from './log-window-fixture';
 
 export default { title: 'Composites/Transcript' } satisfies Meta;
 const sample = [{ author: 'Operator', text: 'Check the build.' }, { author: 'Agent', text: 'The build is ready.' }];
@@ -12,14 +13,7 @@ const notices = {
   loading: 'Loading transcript…', empty: 'No messages yet.',
   error: 'Could not load the transcript.', limit: 'Showing a partial transcript.',
 };
-const nextEntry = (count: number) => ({ author: 'Agent', text: `Update ${count + 1}` });
-// The consumer keeps three records and supplies the number discarded before the window.
-const initial = { entries: sample, offset: 0 };
-function append(current: typeof initial) {
-  const entries = [...current.entries, nextEntry(current.offset + current.entries.length)];
-  const discarded = Math.max(0, entries.length - 3);
-  return { entries: entries.slice(discarded), offset: current.offset + discarded };
-}
+const { initial, append } = createLogWindowFixture(sample, count => ({ author: 'Agent', text: `Update ${count + 1}` }));
 const layout = { display: 'grid', gap: 'var(--space-4)' };
 
 class AngularStream {

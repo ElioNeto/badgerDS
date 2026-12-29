@@ -4,6 +4,7 @@ import { BdsLiveTerminal } from '@teamcode/badgerds-angular';
 import { LiveTerminal, type LiveTerminalState } from '@teamcode/badgerds-react';
 import { useState } from 'react';
 import { AngularComponent } from './angular';
+import { createLogWindowFixture } from './log-window-fixture';
 
 export default { title: 'Composites/Live terminal' } satisfies Meta;
 const sample = ['Starting task', 'Task ready'];
@@ -12,14 +13,7 @@ const notices = {
   loading: 'Connecting to terminal…', empty: 'Waiting for output.',
   error: 'Could not read terminal output.', limit: 'Showing partial terminal output.',
 };
-const nextEntry = (count: number) => `Output line ${count + 1}`;
-// The consumer keeps three records and supplies the number discarded before the window.
-const initial = { entries: sample, offset: 0 };
-function append(current: typeof initial) {
-  const entries = [...current.entries, nextEntry(current.offset + current.entries.length)];
-  const discarded = Math.max(0, entries.length - 3);
-  return { entries: entries.slice(discarded), offset: current.offset + discarded };
-}
+const { initial, append } = createLogWindowFixture(sample, count => `Output line ${count + 1}`);
 const layout = { display: 'grid', gap: 'var(--space-4)' };
 
 class AngularStream {

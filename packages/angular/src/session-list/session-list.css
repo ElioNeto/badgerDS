@@ -8,12 +8,13 @@
   overflow-wrap: anywhere;
 }
 
+.bds-session-list > output { display: block; }
+
 .bds-session-list ul {
   display: grid;
   gap: var(--space-1);
   padding: 0;
   margin: 0;
-  list-style: none;
 }
 
 .bds-session-list__row {

@@ -45,9 +45,9 @@ export interface AccountChipProps {
 
 type PickerProps = Omit<AccountChipProps, 'state'>;
 
-function AccountPicker({ labels, accounts, activeId, taskInProgress, onSwitchRequested }: PickerProps) {
+function AccountPicker({ labels, accounts, activeId, taskInProgress, onSwitchRequested }: Readonly<PickerProps>) {
   const [pending, setPending] = useState<AccountSwitch | null>(null);
-  const target = pending && pending.fromId === activeId ? accounts.find(account => account.id === pending.toId) : undefined;
+  const target = pending?.fromId === activeId ? accounts.find(account => account.id === pending.toId) : undefined;
   const titleId = useId();
   useLayoutEffect(() => {
     if (!target) setPending(null);

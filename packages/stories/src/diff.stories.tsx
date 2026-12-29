@@ -20,5 +20,5 @@ export const Changes = example({ state: 'ready', changes: diffLines('Preview\nDr
 export const LiteralText = example({ state: 'ready', changes: diffLines('Open preview', '<a href="javascript:void(0)">Open preview</a>') });
 export const Loading = example({ state: 'loading', message: 'Loading comparison…' });
 export const Empty = example({ state: 'empty', message: 'No changes to display.' });
-export const Error = example({ state: 'error', message: 'The comparison could not be loaded.' });
+export const error = example({ state: 'error', message: 'The comparison could not be loaded.' });
 export const Limit = example({ state: 'limit', message: 'The comparison exceeds the preview limit.' });

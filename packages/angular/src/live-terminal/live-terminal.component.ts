@@ -9,7 +9,8 @@ import { type LiveTerminalNotices, terminalWindow, type LiveTerminalState } from
   host: { style: 'display: contents' },
   styleUrl: './live-terminal.css',
   template: `<div class="bds-live-terminal" [attr.data-state]="view().state">
-    <p [attr.role]="view().state === 'error' ? 'alert' : 'status'">{{ copy().notice }}</p>
+    @if (view().state === 'error') { <p role="alert">{{ copy().notice }}</p> }
+    @else { <output>{{ copy().notice }}</output> }
     <div role="log" [attr.aria-label]="copy().label" aria-relevant="additions text" [attr.aria-busy]="view().state === 'loading'">
       @for (entry of view().entries; track entry.index) { <pre>{{ entry.value }}</pre> }
     </div>

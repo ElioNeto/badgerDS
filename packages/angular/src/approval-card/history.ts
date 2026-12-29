@@ -7,7 +7,7 @@ export class ApprovalHistory {
   private sent = false;
 
   observe(request: ApprovalRequest | undefined) {
-    if (!request || !request.id || !Number.isSafeInteger(request.version) || this.retired.has(request.id)) return;
+    if (!request?.id || !Number.isSafeInteger(request.version) || this.retired.has(request.id)) return;
     if (this.current?.id !== request.id) {
       if (this.current) this.retired.add(this.current.id);
       this.sent = false;

@@ -16,7 +16,7 @@ export function LiveTerminal({ label, notices, lines = [], offset = 0, state = '
   const view = useMemo(() => terminalWindow(lines, state, offset), [lines, state, offset]);
   const copy = logLabels(label, notices, view.state);
   return <div className="bds-live-terminal" data-state={view.state}>
-    <p role={view.state === 'error' ? 'alert' : 'status'}>{copy.notice}</p>
+    {view.state === 'error' ? <p role="alert">{copy.notice}</p> : <output>{copy.notice}</output>}
     <div role="log" aria-label={copy.label} aria-relevant="additions text" aria-busy={view.state === 'loading'}>
       {view.entries.map(({ index, value }) => <pre key={index}>{value}</pre>)}
     </div>

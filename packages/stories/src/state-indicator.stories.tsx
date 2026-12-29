@@ -16,7 +16,7 @@ const states: StateIndicatorData[] = [
   { kind: 'ready', state: 'account-switched', label: 'Account switched' },
 ];
 
-function Examples({ data }: { data: StateIndicatorData[] }) {
+function Examples({ data }: Readonly<{ data: readonly StateIndicatorData[] }>) {
   return <>
     <h3>React</h3>
     {data.map(item => <StateIndicator key={item.label} agentId="reviewer" agentLabel="Reviewer" data={item} />)}
@@ -29,7 +29,7 @@ function Examples({ data }: { data: StateIndicatorData[] }) {
 export const AgentStates: StoryObj = { render: () => <Examples data={states} /> };
 export const Loading: StoryObj = { render: () => <Examples data={[{ kind: 'loading', label: 'Checking status…' }]} /> };
 export const Empty: StoryObj = { render: () => <Examples data={[{ kind: 'empty', label: 'No activity yet' }]} /> };
-export const Error: StoryObj = { render: () => <Examples data={[{ kind: 'error', label: 'Status unavailable' }]} /> };
+export const error: StoryObj = { render: () => <Examples data={[{ kind: 'error', label: 'Status unavailable' }]} /> };
 export const Limit: StoryObj = { render: () => <Examples data={[{ kind: 'limit', label: 'Status update limit reached' }]} /> };
 
 class AngularAction {

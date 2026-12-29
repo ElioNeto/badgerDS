@@ -37,7 +37,7 @@ Component({ selector: 'bds-story-kanban', imports: [BdsKanban], template: `
   <bds-kanban [labels]="labels" label="Design tasks" [columns]="columns()" [state]="state" (moveRequested)="move($event)" />
 ` })(AngularBoardExample);
 
-function Board({ state = 'ready' }: { state?: KanbanState }) {
+function Board({ state = 'ready' }: Readonly<{ state?: KanbanState }>) {
   const [columns, setColumns] = useState(initial);
   return <>
     <h3>React</h3>
@@ -50,5 +50,5 @@ function Board({ state = 'ready' }: { state?: KanbanState }) {
 export const Ready: StoryObj = { render: () => <Board /> };
 export const Loading: StoryObj = { render: () => <Board state="loading" /> };
 export const Empty: StoryObj = { render: () => <Board state="empty" /> };
-export const Error: StoryObj = { render: () => <Board state="error" /> };
+export const error: StoryObj = { render: () => <Board state="error" /> };
 export const Limit: StoryObj = { render: () => <Board state="limit" /> };

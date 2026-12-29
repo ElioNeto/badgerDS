@@ -48,5 +48,5 @@ export const Approved = example({ state: 'ready', request: { ...request, state: 
 export const Denied = example({ state: 'ready', request: { ...request, state: 'denied' } });
 export const Loading = example({ state: 'loading', message: 'Loading request…' });
 export const Empty = example({ state: 'empty', message: 'No approval requests.' });
-export const Error = example({ state: 'error', message: 'The request could not be loaded.' });
+export const error = example({ state: 'error', message: 'The request could not be loaded.' });
 export const Limit = example({ state: 'limit', message: 'The approval queue limit was reached.' });

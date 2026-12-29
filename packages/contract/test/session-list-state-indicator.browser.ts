@@ -28,9 +28,9 @@ function fixture(framework: Framework, contract: ComponentContract) {
   const events: EmittedEvent[] = [];
   function locate(part: string) {
     const selectors: Record<string, string> = {
-      root: isList ? 'section' : '.bds-state-indicator', message: '[role="status"]',
+      root: isList ? 'section' : '.bds-state-indicator', message: 'output, [role="status"]',
       first: 'li:first-child button', second: 'li:nth-child(2) button',
-      status: '[role="status"]', action: 'button',
+      status: 'output, [role="status"]', action: 'button',
     };
     return host.querySelector<HTMLElement>(selectors[part]);
   }
@@ -79,7 +79,7 @@ function fixture(framework: Framework, contract: ComponentContract) {
       const status = locate('status')!;
       const value: JsonValue = isList
         ? { rows: [...host.querySelectorAll('.bds-session-list__summary > :first-child')].map(row => row.textContent!), message: status.textContent! }
-        : { name: status.firstElementChild!.textContent!, label: status.lastElementChild!.textContent!, badge: status.querySelector('[data-state]')?.getAttribute('data-state') ?? null };
+        : { name: status.firstElementChild!.textContent!, label: status.lastElementChild!.textContent!, badge: status.querySelector<HTMLElement>('[data-state]')?.dataset.state ?? null };
       return { value, focus: focusedPart(contract, locate), aria: readAria(contract, locate, host), events };
     },
   };
@@ -101,7 +101,13 @@ for (const framework of ['React', 'Angular'] as const) {
       const panel = document.body.appendChild(document.createElement('div'));
       panel.style.cssText = 'width: 240px; overflow: hidden';
       panel.append(view.host());
-      onTestFinished(() => { handle.unmount(); panel.remove(); });
+      onTestFinished(async () => {
+        try {
+          await handle.unmount();
+        } finally {
+          panel.remove();
+        }
+      });
 
       await userEvent.tab();
       expect(document.activeElement).toBe(view.locate('first'));
@@ -112,8 +118,8 @@ for (const framework of ['React', 'Angular'] as const) {
       expect(document.activeElement).toBe(region);
       const style = getComputedStyle(region);
       expect(style.outlineStyle).toBe('solid');
-      const width = parseFloat(style.outlineWidth);
-      const offset = parseFloat(style.outlineOffset);
+      const width = Number.parseFloat(style.outlineWidth);
+      const offset = Number.parseFloat(style.outlineOffset);
       expect(width).toBeGreaterThanOrEqual(2);
       expect(offset).toBeGreaterThan(0);
       const clip = panel.getBoundingClientRect();

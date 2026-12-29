@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import './kanban.css';
 
 export type KanbanState = 'ready' | 'loading' | 'empty' | 'error' | 'limit';
@@ -25,6 +25,7 @@ export interface KanbanProps {
 }
 
 export function Kanban({ label, labels, columns, state = 'ready', onMoveRequested }: Readonly<KanbanProps>) {
+  const titlePrefix = useId();
   const board = useRef<HTMLElement>(null);
   const initiated = useRef<{ button: HTMLButtonElement; move: KanbanMove; parked: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -72,15 +73,15 @@ export function Kanban({ label, labels, columns, state = 'ready', onMoveRequeste
     {empty && <p>{labels.empty}</p>}
     {state === 'limit' && <p>{labels.limit}</p>}
     {(state === 'ready' || state === 'limit') && <div className="bds-kanban__columns">
-      {columns.map(column => <section key={column.id} className="bds-kanban__column" aria-label={column.title}>
+      {columns.map((column, columnIndex) => <section key={column.id} className="bds-kanban__column" aria-label={column.title}>
         <h3>{column.title}</h3>
         {column.cards.length === 0 ? <p>{labels.emptyColumn}</p> : <ul className="bds-kanban__cards">
-          {column.cards.map(card => <li className="bds-kanban__card" key={card.id}>
-            <span tabIndex={-1} className="bds-kanban__title bds-focus" data-card-id={card.id}>{card.title}</span>
+          {column.cards.map((card, cardIndex) => <li className="bds-kanban__card" key={card.id}>
+            <span id={`${titlePrefix}-${columnIndex}-${cardIndex}`} tabIndex={-1} className="bds-kanban__title bds-focus" data-card-id={card.id}>{card.title}</span>
             {state === 'ready' && columns.filter(dest => dest.id !== column.id).map(dest =>
               <span key={dest.id} className="bds-focus-room">
                 <button type="button" className="bds-kanban__move bds-focus"
-                  aria-description={card.title} onClick={event => {
+                  aria-describedby={`${titlePrefix}-${columnIndex}-${cardIndex}`} onClick={event => {
                     const move = { cardId: card.id, fromColumnId: column.id, toColumnId: dest.id };
                     const button = event.currentTarget;
                     initiated.current = button.ownerDocument.activeElement === button ? { button, move, parked: false } : null;

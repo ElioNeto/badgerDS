@@ -27,9 +27,9 @@ export interface SessionSelection { id: string }
   host: { style: 'display: contents' },
   template: `<div class="bds-session-list__frame bds-focus-room">
     <section class="bds-session-list bds-focus" tabindex="-1" [attr.aria-label]="label()">
-      <div role="status" aria-atomic="true">{{ feedback()?.label ?? (sessions().length ? '' : emptyLabel()) }}</div>
+      <output aria-atomic="true">{{ feedback()?.label ?? (sessions().length ? '' : emptyLabel()) }}</output>
       @if ((!feedback() || feedback()?.kind === 'limit') && sessions().length) {
-        <ul role="list">
+        <ul>
           @for (session of sessions(); track session.id) {
             <li class="bds-focus-room">
               <button type="button" class="bds-session-list__row bds-focus"

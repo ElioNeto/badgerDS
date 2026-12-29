@@ -9,7 +9,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, onTestFinished } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { BdsAccountChip, BdsKanban } from '../../angular/test/account-chip-kanban-components';
 import { AccountChip, type AccountChipProps } from '../../react/src/account-chip';
 import { Kanban, type KanbanProps } from '../../react/src/kanban';
@@ -33,9 +33,9 @@ function fixture(contract: ComponentContract, framework: Framework) {
   };
   function locate(part: string) {
     if (part === 'cancel' || part === 'confirm') {
-      return host.querySelectorAll('dialog[open] button')[part === 'cancel' ? 0 : 1] ?? null;
+      return host.querySelectorAll<HTMLButtonElement>('dialog[open] button')[part === 'cancel' ? 0 : 1] ?? null;
     }
-    return host.querySelector(selectors[part]);
+    return host.querySelector<HTMLElement>(selectors[part]);
   }
   const adapter: Adapter = {
     async mount(props) {
@@ -82,7 +82,15 @@ function fixture(contract: ComponentContract, framework: Framework) {
     },
     observe() {
       const value = contract === chip ? locate('announcement')?.textContent : host.querySelector('.bds-kanban > p')?.textContent;
-      return { value: value ?? null, focus: focusedPart(contract, locate), aria: readAria(contract, locate), events };
+      const aria = readAria(contract, locate);
+      const move = locate('move');
+      if (move) {
+        const title = move.closest('li')?.querySelector('[data-card-id]');
+        expect(title?.id).toBeTruthy();
+        expect(move.getAttribute('aria-describedby')).toBe(title?.id);
+        aria.move['aria-describedby'] = '@card-title';
+      }
+      return { value: value ?? null, focus: focusedPart(contract, locate), aria, events };
     },
   };
   return { adapter, locate, events, host: () => host, update: (next: Inputs) => update(next) };
@@ -206,7 +214,7 @@ for (const framework of ['React', 'Angular'] as const) {
     const button = view.locate('move')!;
     // Chromium returns viewport coordinates for the control inside Vitest's test iframe.
     const session = cdp() as CDPSession;
-    button.setAttribute('data-touch-target', 'kanban');
+    button.dataset.touchTarget = 'kanban';
     await session.send('DOM.getDocument', { depth: -1, pierce: true });
     const { searchId } = await session.send('DOM.performSearch', { query: '[data-touch-target="kanban"]' });
     const { nodeIds } = await session.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 });
@@ -285,7 +293,7 @@ for (const framework of ['React', 'Angular'] as const) {
     const host = view.host();
     const move = view.locate('move') as HTMLButtonElement;
     expect(move.textContent).toBe('Move to Done');
-    expect(move.getAttribute('aria-description')).toBe(hostile);
+    await expect.element(page.elementLocator(move)).toHaveAccessibleDescription(hostile);
     expect(move.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     expect(host.querySelector('a, img, script, [draggable=true]')).toBeNull();
     await expectNoViolations(host, { theme: 'dark' });

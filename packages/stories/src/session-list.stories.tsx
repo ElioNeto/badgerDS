@@ -24,7 +24,7 @@ Component({
     [feedback]="feedback" [selectedId]="selectedId()" (sessionSelect)="selectedId.set($event.id)" />`,
 })(AngularSessions);
 
-function Examples({ items, feedback }: { items: readonly SessionListItem[]; feedback?: SessionListFeedback }) {
+function Examples({ items, feedback }: Readonly<{ items: readonly SessionListItem[]; feedback?: SessionListFeedback }>) {
   const [selectedId, setSelectedId] = useState('layout');
   return <>
     <h3>React</h3>
@@ -38,5 +38,5 @@ function Examples({ items, feedback }: { items: readonly SessionListItem[]; feed
 export const Ready: StoryObj = { render: () => <Examples items={sessions} /> };
 export const Loading: StoryObj = { render: () => <Examples items={[]} feedback={{ kind: 'loading', label: 'Loading sessions…' }} /> };
 export const Empty: StoryObj = { render: () => <Examples items={[]} /> };
-export const Error: StoryObj = { render: () => <Examples items={[]} feedback={{ kind: 'error', label: 'Sessions could not be loaded.' }} /> };
+export const error: StoryObj = { render: () => <Examples items={[]} feedback={{ kind: 'error', label: 'Sessions could not be loaded.' }} /> };
 export const Limit: StoryObj = { render: () => <Examples items={sessions} feedback={{ kind: 'limit', label: 'Showing the first two sessions.' }} /> };

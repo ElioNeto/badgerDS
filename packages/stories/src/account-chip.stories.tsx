@@ -27,7 +27,7 @@ Component({ selector: 'bds-story-account-chip', imports: [BdsAccountChip], templ
     [state]="state" (switchRequested)="activeId.set($event.toId)" />
 ` })(AngularAccountExample);
 
-function Accounts({ taskInProgress = false, state = 'ready' }: { taskInProgress?: boolean; state?: AccountChipState }) {
+function Accounts({ taskInProgress = false, state = 'ready' }: Readonly<{ taskInProgress?: boolean; state?: AccountChipState }>) {
   const [activeId, setActiveId] = useState('studio');
   return <>
     <h3>React</h3>
@@ -41,5 +41,5 @@ export const Ready: StoryObj = { render: () => <Accounts /> };
 export const TaskInProgress: StoryObj = { render: () => <Accounts taskInProgress /> };
 export const Loading: StoryObj = { render: () => <Accounts state="loading" /> };
 export const Empty: StoryObj = { render: () => <Accounts state="empty" /> };
-export const Error: StoryObj = { render: () => <Accounts state="error" /> };
+export const error: StoryObj = { render: () => <Accounts state="error" /> };
 export const Limit: StoryObj = { render: () => <Accounts state="limit" /> };

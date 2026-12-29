@@ -13,11 +13,11 @@ export function displayText(source: string, maxUnits: number, multiline = false)
   if (truncated && multiline && source[end - 1] === '\r' && source[end] === '\n') end--;
   if (truncated && /[\uD800-\uDBFF]/.test(source.charAt(end - 1))) end--;
   let text = source.slice(0, end);
-  if (multiline) text = text.replace(/\r\n/g, '\n');
+  if (multiline) text = text.replaceAll('\r\n', '\n');
   text = text.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, char => {
     if (char === '\t' || (char === '\n' && multiline)) return char;
-    const code = char.charCodeAt(0);
-    if (code < 32) return String.fromCharCode(0x2400 + code);
+    const code = char.codePointAt(0)!;
+    if (code < 32) return String.fromCodePoint(0x2400 + code);
     return code === 127 ? '␡' : '�';
   });
   return truncated ? text + '…' : text;
@@ -39,6 +39,7 @@ export function logWindow<T, U>(
     limited ||= item.truncated;
     entries.push({ index: firstIndex + index, value: item.value });
   }
-  const visibleState: LogState = limited ? 'limit' : entries.length ? 'ready' : 'empty';
+  if (limited) return { state: 'limit' as const, entries };
+  const visibleState: LogState = entries.length ? 'ready' : 'empty';
   return { state: visibleState, entries };
 }

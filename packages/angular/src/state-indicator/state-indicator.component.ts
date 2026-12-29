@@ -34,6 +34,7 @@ export class BdsStateIndicator {
   readonly action = output<StateIndicatorAction>();
   protected readonly badgeState = computed(() => {
     const data = this.data();
-    return data.kind === 'ready' ? data.state : data.kind === 'limit' ? 'limit-reached' : undefined;
+    if (data.kind === 'ready') return data.state;
+    return data.kind === 'limit' ? 'limit-reached' : undefined;
   });
 }

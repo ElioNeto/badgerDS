@@ -44,8 +44,8 @@ export class SessionList extends Component<SessionListProps> {
     const showSessions = (!feedback || feedback.kind === 'limit') && sessions.length > 0;
     return <div className="bds-session-list__frame bds-focus-room">
       <section ref={this.list} className="bds-session-list bds-focus" tabIndex={-1} aria-label={label}>
-        <div role="status" aria-atomic="true">{feedback?.label ?? (sessions.length ? '' : emptyLabel)}</div>
-        {showSessions && <ul role="list">
+        <output aria-atomic="true">{feedback?.label ?? (sessions.length ? '' : emptyLabel)}</output>
+        {showSessions && <ul>
           {sessions.map(session => <li key={session.id} className="bds-focus-room">
             <button type="button" className="bds-session-list__row bds-focus"
               aria-current={session.id === selectedId ? 'true' : undefined}

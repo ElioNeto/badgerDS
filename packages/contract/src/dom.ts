@@ -47,7 +47,10 @@ export function readAria(contract: ComponentContract, locate: PartLocator, scope
     const element = locate(part);
     if (!element) continue;
     parts.add(element);
-    aria[part] = Object.fromEntries([...new Set([...floor, ...ariaOf(element)])].sort().map((name) => [name, element.getAttribute(name)]));
+    aria[part] = Object.fromEntries([...new Set([...floor, ...ariaOf(element)])].sort().map((name) => {
+      const implicitStatus = name === 'role' && element instanceof HTMLOutputElement;
+      return [name, element.getAttribute(name) ?? (implicitStatus ? 'status' : null)];
+    }));
   }
   normalizeComboboxAria(contract, locate, aria);
   const outside: Record<string, string | null> = {};
