@@ -13,6 +13,16 @@ The icon (`src/components/icon.contract.ts`) is the reference; copy its layout.
 5. **Stories.** Add `packages/stories/src/<name>.stories.tsx` with one story per contract state, the React component next to the Angular one through `AngularComponent` (`src/angular.tsx`). `corepack pnpm run stories:build` builds the packages and the static Storybook.
 6. **Visual snapshot.** Add `visual/tests/<name>.visual.ts` in both packages (mounted through the adapter). With Docker running, `corepack pnpm --dir packages/react run visual:update` writes the Linux baseline in the pinned image and `visual` compares against it; the same for Angular. Commit the PNGs under `visual/__screenshots__/`.
 
+## Tables
+
+Table renders native table elements and preserves the supplied row order. The
+consumer applies sorting and updates `sort` after receiving `sortChange`; a
+header activation requests ascending order for a new column and toggles an
+ascending column to descending. Column keys and row IDs must be unique. The
+scroll region has an accessible name from the caption, becomes keyboard-focusable
+when it overflows, and uses inline-size container queries to keep long sortable
+headings and their focus ring visible.
+
 ## Timed notifications
 
 ToastRegion is persistent by default. If the consumer enables `autoDismiss`, the
