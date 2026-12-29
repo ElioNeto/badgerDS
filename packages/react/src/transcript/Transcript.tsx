@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { logLabels } from './text-window.js';
+import { logLabels } from './display-text.js';
 import { type TranscriptNotices, transcriptWindow, type TranscriptState, type TranscriptMessage } from './transcript-data.js';
 import './transcript.css';
 

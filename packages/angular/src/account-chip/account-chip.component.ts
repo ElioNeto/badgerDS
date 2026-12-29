@@ -4,37 +4,10 @@ import {
 } from '@angular/core';
 import { BdsButton } from '../button/button.component';
 import { BdsDialog } from '../dialog/dialog.component';
+import { accountLabel, accountMessage } from './format';
+import type { AccountChipLabels, AccountChipState, AccountOption, AccountSwitch } from './types';
 
-export type AccountChipState = 'ready' | 'loading' | 'empty' | 'error' | 'limit';
-export interface AccountOption {
-  id: string;
-  name: string;
-  /** Localized account label, including any context needed to distinguish namesakes. Defaults to name. */
-  displayLabel?: string;
-}
-
-function accountMessage(template: string, account: AccountOption | undefined): string {
-  const label = account?.displayLabel ?? account?.name ?? '';
-  return template.replace(/\{account\}|\{id\}/g, token => token === '{id}' ? account?.id ?? '' : label);
-}
-
-export interface AccountSwitch { fromId: string | null; toId: string }
-
-export interface AccountChipLabels {
-  /** Use {account} for the current label and optionally {id} for its ID. */
-  current: string;
-  noActive: string;
-  switchAccount: string;
-  /** Use {account} for the destination label and optionally {id} for its ID. */
-  confirmTitle: string;
-  taskInProgress: string;
-  cancel: string;
-  confirm: string;
-  loading: string;
-  empty: string;
-  error: string;
-  limit: string;
-}
+export type { AccountChipLabels, AccountChipState, AccountOption, AccountSwitch } from './types';
 
 let nextId = 0;
 @Component({
@@ -50,7 +23,7 @@ let nextId = 0;
       <span class="bds-account-chip__picker bds-focus-room">
         <select #picker class="bds-focus" [attr.aria-label]="labels().switchAccount" (change)="request(picker)">
           <option value="" disabled selected>{{ labels().switchAccount }}</option>
-          @for (account of choices(); track account.id) { <option [value]="account.id">{{ account.displayLabel ?? account.name }}</option> }
+          @for (account of choices(); track account.id) { <option [value]="account.id">{{ accountLabel(account) }}</option> }
         </select>
       </span>
       <bds-dialog [open]="!!target()" [labelledBy]="titleId" (closeRequested)="pending.set(null)">
@@ -69,6 +42,7 @@ export class BdsAccountChip implements OnChanges {
   readonly state = input<AccountChipState>('ready');
   readonly taskInProgress = input(false, { transform: booleanAttribute });
   readonly switchRequested = output<AccountSwitch>();
+  protected readonly accountLabel = accountLabel;
   protected readonly titleId = `${inject(APP_ID)}-account-switch-${++nextId}`;
   protected readonly pending = signal<AccountSwitch | null>(null);
   protected readonly choices = computed(() => this.accounts().filter(account => account.id !== this.activeId()));

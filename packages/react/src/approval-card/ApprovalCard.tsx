@@ -1,6 +1,6 @@
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { Button } from '../button/Button.js';
-import { ApprovalHistory } from './history.js';
+import { createApprovalHistory } from './history.js';
 import type { ApprovalDecisionRequest, ApprovalLabels, ApprovalView } from './types.js';
 import './approval-card.css';
 
@@ -11,33 +11,35 @@ export interface ApprovalCardProps {
 }
 
 export function ApprovalCard({ view, labels, onDecisionRequest }: Readonly<ApprovalCardProps>) {
-  const [history] = useState(() => new ApprovalHistory());
+  const [history] = useState(createApprovalHistory);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   const request = view.state === 'ready' ? view.request : undefined;
-  const activeRequest = useRef(request);
+  // The consumer can reuse the same object across revisions. Retain the identity shown in this render.
+  const rendered = request && { id: request.id, version: request.version, state: request.state };
+  const activeRequest = useRef<typeof rendered>(undefined);
   useLayoutEffect(() => {
-    activeRequest.current = request;
-    history.observe(request);
+    activeRequest.current = rendered;
+    if (rendered) history.observe(rendered);
     return () => { activeRequest.current = undefined; };
-  }, [history, request]);
-  const status = request && history.status(request);
+  });
+  const status = rendered && history.status(rendered);
 
   function propose(decision: ApprovalDecisionRequest['decision']) {
-    if (!request || activeRequest.current !== request || !history.claim(request)) return;
+    if (!rendered || activeRequest.current !== rendered || view.state !== 'ready' || !history.claim(view.request)) return;
     refresh();
-    onDecisionRequest({ requestId: request.id, version: request.version, state: 'pending', decision });
+    onDecisionRequest({ requestId: rendered.id, version: rendered.version, state: 'pending', decision });
   }
 
   return <section className="bds-approval-card" aria-label={labels.region}>
     <div role="status" aria-live="polite" aria-atomic="true" className="bds-approval-card__status">
-      {view.state === 'ready' && status ? <>
-        <strong>{view.request.title}</strong>
-        <span>{view.request.id} · {labels.version} {view.request.version} · <span data-status>{labels[status]}</span></span>
+      {rendered && status ? <>
+        <strong>{request?.title}</strong>
+        <span>{rendered.id} · {labels.version} {rendered.version} · <span data-status>{labels[status]}</span></span>
       </> : view.state !== 'ready' && view.message}
     </div>
     {request?.description && <p className="bds-approval-card__detail">{request.description}</p>}
-    {request && (status === 'pending' || status === 'sent') &&
-      <div key={request.version + ':' + request.id} className="bds-approval-card__actions">
+    {rendered && (status === 'pending' || status === 'sent') &&
+      <div key={rendered.version + ':' + rendered.id} className="bds-approval-card__actions">
         <Button label={labels.approve} disabled={status === 'sent'} onClick={() => propose('approve')} />
         <Button label={labels.deny} variant="secondary" disabled={status === 'sent'} onClick={() => propose('deny')} />
       </div>}

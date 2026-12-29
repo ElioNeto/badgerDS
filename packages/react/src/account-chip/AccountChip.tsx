@@ -2,46 +2,10 @@ import { useId, useLayoutEffect, useState } from 'react';
 import { Button } from '../button/Button.js';
 import { Dialog } from '../dialog/Dialog.js';
 import './account-chip.css';
+import { accountLabel, accountMessage } from './format.js';
+import type { AccountChipProps, AccountSwitch } from './types.js';
 
-export type AccountChipState = 'ready' | 'loading' | 'empty' | 'error' | 'limit';
-export interface AccountOption {
-  id: string;
-  name: string;
-  /** Localized account label, including any context needed to distinguish namesakes. Defaults to name. */
-  displayLabel?: string;
-}
-
-function accountMessage(template: string, account: AccountOption | undefined): string {
-  const label = account?.displayLabel ?? account?.name ?? '';
-  return template.replace(/\{account\}|\{id\}/g, token => token === '{id}' ? account?.id ?? '' : label);
-}
-
-export interface AccountSwitch { fromId: string | null; toId: string }
-
-export interface AccountChipLabels {
-  /** Use {account} for the current label and optionally {id} for its ID. */
-  current: string;
-  noActive: string;
-  switchAccount: string;
-  /** Use {account} for the destination label and optionally {id} for its ID. */
-  confirmTitle: string;
-  taskInProgress: string;
-  cancel: string;
-  confirm: string;
-  loading: string;
-  empty: string;
-  error: string;
-  limit: string;
-}
-
-export interface AccountChipProps {
-  labels: AccountChipLabels;
-  accounts: readonly AccountOption[];
-  activeId: string | null;
-  taskInProgress?: boolean;
-  state?: AccountChipState;
-  onSwitchRequested?: (request: AccountSwitch) => void;
-}
+export type { AccountChipLabels, AccountChipState, AccountOption, AccountSwitch, AccountChipProps } from './types.js';
 
 type PickerProps = Omit<AccountChipProps, 'state'>;
 
@@ -68,7 +32,7 @@ function AccountPicker({ labels, accounts, activeId, taskInProgress, onSwitchReq
       }}>
         <option value="" disabled>{labels.switchAccount}</option>
         {accounts.filter(account => account.id !== activeId).map(account =>
-          <option key={account.id} value={account.id}>{account.displayLabel ?? account.name}</option>)}
+          <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
       </select>
     </span>
     <Dialog open={Boolean(target)} labelledBy={titleId} onCloseRequested={() => setPending(null)}>

@@ -12,7 +12,7 @@ export const contract: ComponentContract = {
   props: [
     { name: 'label', type: 'string', required: true, description: 'Visible caption identifying the comparison.' },
     { name: 'labels', type: 'DiffLabels', required: true, description: 'Consumer-supplied labels for change kinds and an empty result.' },
-    { name: 'view', type: 'DiffView', required: true, description: 'A ready sequence of text runs compatible with jsdiff diffLines (value, added, removed), or a loading/empty/error/limit message. Each run keeps its text and whitespace, including line endings.' },
+    { name: 'view', type: 'DiffView', required: true, description: 'A ready sequence of jsdiff-compatible text runs (value, added, removed), or a loading/empty/error/limit message. Text and line endings are preserved. Supply a unique, stable string id on each run to retain identity across insertions of identical runs. The first occurrence of an ID uses that ID. Later occurrences and runs without IDs use a separate fallback keyed by kind, value and occurrence among fallback runs. Duplicate IDs preserve the displayed snapshot order and text, but run identity is unspecified. Inserting or removing identical fallback runs can shift their matches.' },
   ],
   events: [], keyboard: [],
   states: [

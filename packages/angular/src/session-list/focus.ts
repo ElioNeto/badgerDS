@@ -21,7 +21,8 @@ export function restoreSessionFocus(snapshot: SessionFocus | null): void {
 
   // Prefer the next surviving session in the previous order, then the nearest predecessor.
   const index = rows.indexOf(button);
-  const neighbors = rows.slice(index + 1).concat(rows.slice(0, index).reverse());
-  const target = neighbors.find(row => region.contains(row)) ?? region.querySelector('button') ?? region;
+  const target = rows.find((row, i) => i > index && region.contains(row))
+    ?? rows.findLast((row, i) => i < index && region.contains(row))
+    ?? region.querySelector('button') ?? region;
   target.focus();
 }

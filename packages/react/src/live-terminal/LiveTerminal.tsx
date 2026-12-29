@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { logLabels } from '../transcript/text-window.js';
+import { logLabels } from '../transcript/display-text.js';
 import { type LiveTerminalNotices, terminalWindow, type LiveTerminalState } from './terminal-data.js';
 import './live-terminal.css';
 

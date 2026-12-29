@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, input } from '@angular/core';
-import { logLabels } from '../transcript/text-window';
+import { logLabels } from '../transcript/display-text';
 import { type LiveTerminalNotices, terminalWindow, type LiveTerminalState } from './terminal-data';
 
 @Component({

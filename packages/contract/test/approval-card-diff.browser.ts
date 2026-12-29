@@ -8,7 +8,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, onTestFinished } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BdsApprovalCard, BdsDiff } from '../../angular/test/approval-card-diff-components';
 import { ApprovalCard, type ApprovalDecisionRequest, type ApprovalRequest, type ApprovalView } from '../../react/src/approval-card';
 import { Diff, type DiffView } from '../../react/src/diff';
@@ -49,7 +49,8 @@ async function mount(framework: Framework, component: 'approval' | 'diff', view:
   const locate = (part: string) => {
     if (part === 'approve') return host.querySelectorAll('button')[0];
     if (part === 'deny') return host.querySelectorAll('button')[1];
-    return host.querySelector(part === 'status' ? '[role="status"]' : 'section, figure');
+    if (part === 'status') return page.elementLocator(host).getByRole('status').elements()[0] ?? null;
+    return host.querySelector('section, figure');
   };
   update(view);
   return { host, update, events, locate, onEvent: (fn: () => void) => { duringEvent = fn; } };
@@ -62,6 +63,65 @@ const hostile = '<img src=x onerror="document.title=1"><a href="javascript:void(
   '\u001b]0;changed\u0007\u001b]52;c;YQ==\u0007\u001b]8;;javascript:void(0)\u0007link\u001b]8;;\u0007';
 
 for (const framework of ['React', 'Angular'] as const) {
+  it(framework + ' removes obsolete runs after a duplicate ID is dropped and the survivors reorder', async () => {
+    const changes = [{ id: 'x', value: 'A' }, { id: 'x', value: 'B' }, { id: 'y', value: 'C' }];
+    const fixture = await mount(framework, 'diff', { state: 'ready', changes });
+    const values = () => [...fixture.host.querySelectorAll('code')].map(code => code.textContent);
+    expect(values()).toEqual(['A', 'B', 'C']);
+    fixture.update({ state: 'ready', changes: [changes[2], changes[1]] });
+    expect(values()).toEqual(['C', 'B']);
+    fixture.update({ state: 'ready', changes });
+    expect(values()).toEqual(['A', 'B', 'C']);
+  });
+
+  it(framework + ' keeps a unique ID distinct from generated occurrence keys', async () => {
+    const explicit = { id: '0:unchanged:A', value: 'explicit' };
+    const changes = [{ id: 'x', value: 'X' }, { id: 'x', value: 'A' }, { value: 'A' }, explicit];
+    const fixture = await mount(framework, 'diff', { state: 'ready', changes });
+    const explicitNode = fixture.host.querySelectorAll('code')[3];
+    fixture.update({ state: 'ready', changes: [explicit, { value: 'A' }] });
+    const nodes = [...fixture.host.querySelectorAll('code')];
+    expect(nodes.map(code => code.textContent)).toEqual(['explicit', 'A']);
+    expect(nodes[0]).toBe(explicitNode);
+  });
+
+  it(framework + ' retains the selected duplicate when an identical run with its own ID is inserted', async () => {
+    const changes = [{ id: 'first', value: 'same' }, { id: '<b>target</b>', value: 'same' }];
+    const fixture = await mount(framework, 'diff', { state: 'ready', changes });
+    const before = [...fixture.host.querySelectorAll('code')];
+    const text = before[1].firstChild!;
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(text, 1, text, 3);
+    onTestFinished(() => selection.removeAllRanges());
+    fixture.update({ state: 'ready', changes: [{ id: 'new', value: 'same' }, ...changes.map(run => ({ ...run }))] });
+    const after = fixture.host.querySelectorAll('code');
+    expect(after).toHaveLength(3);
+    expect(after[1]).toBe(before[0]);
+    expect(after[2]).toBe(before[1]);
+    expect(selection.anchorNode).toBe(text);
+    expect(selection.focusNode).toBe(text);
+    expect(selection.toString()).toBe('am');
+    expect(fixture.host.querySelector('b')).toBeNull();
+  });
+
+  it(framework + ' preserves repeated diff nodes and the selected text when a run is prepended', async () => {
+    const changes = [{ value: 'repeated' }, { value: 'repeated', added: true }, { value: 'repeated' }];
+    const fixture = await mount(framework, 'diff', { state: 'ready', changes });
+    const before = [...fixture.host.querySelectorAll('[data-change]')];
+    const text = before[2].querySelector('code')!.firstChild!;
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(text, 2, text, 6);
+    onTestFinished(() => selection.removeAllRanges());
+
+    fixture.update({ state: 'ready', changes: [{ value: 'prefix' }, ...changes.map(run => ({ ...run }))] });
+    const after = fixture.host.querySelectorAll('[data-change]');
+    expect(after).toHaveLength(4);
+    before.forEach((run, index) => expect(after[index + 1]).toBe(run));
+    expect(selection.anchorNode).toBe(text);
+    expect(selection.focusNode).toBe(text);
+    expect(selection.toString()).toBe('peat');
+  });
+
   for (const [component, contract] of [['approval', approval], ['diff', diff]] as const) {
     for (const scenario of contract.scenarios) {
       it(framework + ' ' + contract.name + ': ' + scenario.name, async () => {
@@ -76,7 +136,11 @@ for (const framework of ['React', 'Angular'] as const) {
         expect(value).toEqual(scenario.expect.value);
         expect(fixture.events.map(detail => ({ name: 'decisionRequest', detail }))).toEqual(scenario.expect.events);
         for (const [part, attributes] of Object.entries(scenario.expect.aria ?? {})) {
-          for (const [attr, expected] of Object.entries(attributes)) expect(fixture.locate(part)?.getAttribute(attr)).toBe(expected);
+          for (const [attr, expected] of Object.entries(attributes)) {
+            const el = fixture.locate(part)!;
+            if (attr === 'role') await expect.element(page.elementLocator(el)).toHaveRole(expected!);
+            else expect(el.getAttribute(attr)).toBe(expected);
+          }
         }
         if (component === 'approval' && value !== 'Awaiting approval' && value !== 'Decision requested') {
           expect(fixture.host.querySelector('button')).toBeNull();
@@ -143,6 +207,89 @@ for (const framework of ['React', 'Angular'] as const) {
     expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
     expect(f.host.querySelector('button')).toBeNull();
     expect(f.events).toEqual([]);
+  });
+
+  it(framework + ' rejects reopening a terminal state on a reused request object', async () => {
+    const request = { ...initial };
+    const f = await mount(framework, 'approval', { state: 'ready', request });
+    request.state = 'approved';
+    f.update({ state: 'ready', request });
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.approved);
+    request.state = 'pending';
+    f.update({ state: 'ready', request });
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+    expect(f.host.querySelector('button')).toBeNull();
+    expect(f.events).toEqual([]);
+  });
+
+  it(framework + ' retires a replaced ID on a reused request object', async () => {
+    const request = { ...initial };
+    const f = await mount(framework, 'approval', { state: 'ready', request });
+    request.id = 'replacement';
+    f.update({ state: 'ready', request });
+    const replacement = f.host.querySelector('button')!;
+    request.id = initial.id;
+    f.update({ state: 'ready', request });
+    replacement.click();
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+    expect(f.host.querySelector('button')).toBeNull();
+    expect(f.events).toEqual([]);
+  });
+
+  it(framework + ' accepts the newly rendered revision on a reused request object exactly once', async () => {
+    const request = { ...initial };
+    const f = await mount(framework, 'approval', { state: 'ready', request });
+    const previous = f.host.querySelector('button')!;
+    request.version++;
+    previous.click();
+    expect(f.events).toEqual([]);
+    f.update({ state: 'ready', request });
+    previous.click();
+    const [approve, deny] = f.host.querySelectorAll('button');
+    f.onEvent(() => deny.click());
+    approve.click();
+    expect(f.events).toEqual([{ requestId: initial.id, version: 3, state: 'pending', decision: 'approve' }]);
+  });
+
+  it(framework + ' retains a sent intent across interrupted views and allows the next revision once', async () => {
+    const f = await mount(framework, 'approval', ready());
+    const card = page.getByRole('region', { name: approvalLabels.region });
+    const approve = card.getByRole('button', { name: approvalLabels.approve });
+    const deny = card.getByRole('button', { name: approvalLabels.deny });
+    await approve.click();
+    f.update({ state: 'loading', message: 'Refreshing request' });
+    f.update(ready({ id: 'invalid-revision', version: 1.5 }));
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+    f.update(ready({ version: 1 }));
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+    f.update(ready());
+    await expect.element(deny).toBeDisabled();
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.sent);
+
+    f.update(ready({ version: 3 }));
+    await deny.click();
+    await expect.element(approve).toBeDisabled();
+    expect(f.events).toEqual([
+      { requestId: initial.id, version: 2, state: 'pending', decision: 'approve' },
+      { requestId: initial.id, version: 3, state: 'pending', decision: 'deny' },
+    ]);
+  });
+
+  it(framework + ' ignores conflicting terminal updates without advancing the accepted revision', async () => {
+    const f = await mount(framework, 'approval', ready({ state: 'denied' }));
+    for (const state of ['approved', 'pending'] as const) {
+      f.update(ready({ version: 9, state }));
+      expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+      expect(f.host.querySelector('button')).toBeNull();
+    }
+    f.update(ready({ state: 'denied', version: 3 }));
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.denied);
+    f.update(ready({ id: 'replacement', version: 1 }));
+    f.update(ready({ state: 'denied', version: 10 }));
+    expect(f.host.querySelector('[data-status]')?.textContent).toBe(approvalLabels.obsolete);
+    f.update(ready({ id: 'replacement', version: 1 }));
+    await page.elementLocator(f.host).getByRole('button', { name: approvalLabels.approve }).click();
+    expect(f.events).toEqual([{ requestId: 'replacement', version: 1, state: 'pending', decision: 'approve' }]);
   });
 
   it(framework + ' presents approval text and identifiers as inert text', async () => {

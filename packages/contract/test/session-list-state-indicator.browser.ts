@@ -152,6 +152,24 @@ for (const framework of ['React', 'Angular'] as const) {
     await expectNoViolations(view.host(), { theme: 'dark' });
   });
 
+  it.each([
+    { order: ['new', 'g', 'a', 'f'], expected: 'f', reason: 'first surviving successor in the old order' },
+    { order: ['new', 'a', 'b'], expected: 'b', reason: 'nearest surviving predecessor when all successors are gone' },
+    { order: ['new', 'other'], expected: 'new', reason: 'first new row when all old rows are gone' },
+  ])(`${framework} focuses the $reason`, async ({ order, expected }) => {
+    const view = fixture(framework, sessions);
+    const session = (id: string) => ({ id, label: id });
+    const handle = await view.adapter.mount({
+      label: 'Sessions', emptyLabel: 'None', sessions: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(session),
+    });
+    onTestFinished(() => handle.unmount());
+    const list = page.elementLocator(view.host());
+    list.getByRole('button', { name: 'd', exact: true }).element().focus();
+    view.update({ sessions: order.map(session) });
+    expect(document.activeElement).toBe(list.getByRole('button', { name: expected, exact: true }).element());
+    expect(view.events).toEqual([]);
+  });
+
   it(`${framework} updates one persistent live region with the agent name and literal status`, async () => {
     const view = fixture(framework, indicator);
     const handle = await view.adapter.mount({ agentId: 'builder', agentLabel: 'Builder', data: { kind: 'loading', label: 'Loading' } });

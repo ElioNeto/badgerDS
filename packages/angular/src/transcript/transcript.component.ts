@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, input } from '@angular/core';
-import { logLabels } from './text-window';
+import { logLabels } from './display-text';
 import { type TranscriptNotices, transcriptWindow, type TranscriptState, type TranscriptMessage } from './transcript-data';
 
 @Component({
