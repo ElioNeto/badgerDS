@@ -1,0 +1,6 @@
+.bds-diff { min-inline-size: 0; margin: 0; color: var(--color-text-primary); background: var(--color-surface-base); }
+.bds-diff figcaption { font-weight: var(--font-weight-medium); padding-block: var(--space-2); overflow-wrap: anywhere; }
+.bds-diff__block { padding: var(--space-2) var(--space-3); border-inline-start: var(--stroke-1) solid var(--input-border); }
+.bds-diff__block[data-change="added"] { border-color: var(--color-state-done); }
+.bds-diff__block[data-change="removed"] { border-color: var(--color-state-denied); }
+.bds-diff__text { margin: 0; font-family: var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; }
